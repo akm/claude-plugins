@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01SKkJ2GyTwcNCU48nAAEcb4",
+  "agent_id": "a62e60bb36accce2a",
+  "subagent_type": "claude-code-guide",
+  "task_description": "PreToolUse hook の仕様を調べる",
+  "token_usage": {
+    "input_tokens": 6,
+    "cache_creation_tokens": 78424,
+    "cache_read_tokens": 145287,
+    "output_tokens": 6074,
+    "api_call_count": 3
+  },
+  "started_at": "2026-11-24T14:59:09.938303+09:00",
+  "completed_at": "2026-11-24T15:00:04.770391+09:00"
+}
