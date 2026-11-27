@@ -1,0 +1,35 @@
+<cross-session-message from="local_df8aab4f-9e06-4c1a-88f4-fdb1f3fe249c" from-name="doc-structured 11c (#208): スキーマの差分を 1 件ずつ解消">
+#208 (11c、impl-diff-resolve) は完了した。PR #318 をマージし (8a09ce4d)、#208 は Closes で閉じ、タグ doc-structured--v0.12.0 を公開した (タグから取得した 0.12.0 で version・check --all・impl-diff-resolve --list を確認)。
+
+決めたこと (#208 の決定のコメント https://github.com/akm/claude-plugins/issues/208#issuecomment-7100282481 。利用者と 1 問ずつ 14 問):
+- 1 件は検査 j の項目 (テーブル・カラム・インデックス) の 1 つ。ID は doc-structured の ID。実装だけのテーブルは足すドメインを含めた ID (d-loans-t-fines)、インデックスはテーブルの ID + ":" + カラム名 (d-loans-t-loans:member_id,status)。
+- --planned は planned を付ける、--unplanned は外す、--match-impl は YAML を実装に合わせる (足す・消す・比べる項目を書き換える・planned を外して合わせる)。マイグレーションは書き換えない。--list で件を、依存を満たす順に出力する (決定の一覧に加えた)。
+- 足すテーブルとカラムの定義の文と対応は --definition・--model・--attribute で受け取る。テーブルは --file か、ドメイン直下の schema.yaml に足す。型とデフォルト値は正規化した形 (デフォルト値は二重引用符、PostgreSQL の連番は serial など)。
+- 書き換えは行の単位 (新しいモジュール yaml_edit)。書き換えない行は変えず、消す項目の直前のコメントも消し、インデントはファイルに合わせる。フロースタイルの中は書き換えない。書き換えた後の YAML に検査 h の誤りがあれば元に戻す。
+- YAML に書けない CHECK 制約などは出力して design.md に書くよう伝える (design.md は書き換えない)。
+- スキル impl-diff-resolve は 1 件ずつ質問のダイアログで尋ね、最後に generate してから impl-diff で確認する。スキル check は検査 j の違いをこのスキルの手順に任せ、「実装を直す」件だけマイグレーションの直し方を質問して直す。
+- 規則の文書 doc-structured-impl.md に節「差分の解消」を足した (文面は利用者が承認)。
+
+確認: 実際のプロジェクトのコピーで 16 テーブルを足して impl-diff が成功し、コメントは保たれた (#208 のコメント 7101750915)。スキルの対話は利用者が場面 A・B・C で確認し期待どおり (コメント 7104317966)。テスト 645 件・CI はすべて成功。
+
+別の Issue に分けたもの: #317 (多対多の属性を持つモデルに対応するテーブルを、--model で YAML に足せない。中間テーブルが先に要り、中間テーブルはそのテーブルを参照する。回避は定義の文で足して手で model に書き換える)。
+
+片付け: 作業ツリーの tmp/ の題材・.venv・egg-info・__pycache__、開発用の venv ~/.cache/akm-claude-plugins/doc-structured/checkout、スクラッチパッドのファイルを消した (rm -rf は利用者が端末で実行)。リモートのブランチはマージで消えた。キャッシュの公開版の venv は残した。引き継ぎのメモは共有ノートの 208-doc-structured-impl-diff-resolve.md。
+
+次の sub-issue: 12 (#209、画面) と B1 (#217、スキーマの設計と差分の検査の適用。11c の後に着手できる) が着手できる。ほかに 17・8・9・10・13。
+</cross-session-message>
+
+---
+
+B1 (#217) を始める
+
+---
+
+<cross-session-message from="local_52a30f6d-4882-4ea0-be41-ffb781627422" from-name="doc-structured B1 (#217): スキーマの設計と差分の検査を実際のプロジェクトに適用">
+B1 (#217) は利用者の指示で中断し、プラグイン doc-structured は廃止しました。利用者によると、ikinari-order-v2 は doc-structured が扱う文書の例として挙げただけで、そのプロジェクトを扱うプラグインとして作るつもりは無かったとのことです。
+- 廃止の Issue: akm/claude-plugins#326 (経緯と、ikinari-order-v2 を前提にしていた箇所を、名前を書かずに記録)。
+- ディレクトリ doc-structured/ と参照 (marketplace.json・ワークフロー doc-structured-bin.yml・test-targets.txt・test.yml のコメント・README) を消すドラフトの PR: akm/claude-plugins#327 (Closes #326。マージは利用者)。計画のファイルは記録なので書き換えていない。タグ doc-structured--v0.1.0〜v0.12.0 は残した。
+- 開いていた doc-structured の Issue 25 個を、#326 へのリンクを書いて not planned で閉じた (#192・#203〜#205・#209〜#213・#217〜#221・#231・#236・#237・#243・#282・#283・#306・#307・#312・#315・#317)。#222 は doc-structured に限らない内容なので開いたまま。
+- ikinari-order-v2: Issue #143 を閉じ、動作確認のブランチ A1〜A3 (リモートと手元) と B1 (手元だけ。main をマージしたコミット bf3cbd3 を含む) を消した。B1 の worktree は detached HEAD で残っている。
+- 次の sub-issue はありません。
+</cross-session-message>
