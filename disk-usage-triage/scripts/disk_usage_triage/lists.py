@@ -66,7 +66,7 @@ def display_path(path):
     return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="backslashreplace")
 
 
-def _code(text):
+def code_span(text):
     """Markdown のコードの形。text の中のバッククォートより長いバッククォートで囲む。"""
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * (longest + 1)
@@ -74,7 +74,7 @@ def _code(text):
     return f"{fence}{padded}{fence}"
 
 
-def _cell(text):
+def table_cell(text):
     """表のセルの文字列。| をエスケープし、改行を空白にする。"""
     return (text or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
@@ -378,8 +378,8 @@ def item_view(number, item, result):
 def _table(letter, shown, others):
     lines = [TABLE_HEADER, "| --- | --- | --- | --- | --- |"]
     for item, result in shown:
-        lines.append(f"| {_number(letter, item)} | {_cell(_code(display_path(item['path'])))} | {format_size(item['bytes'])} | "
-                     f"{_cell(judgment_label(result))} | {_cell(result['reason'])} |")
+        lines.append(f"| {_number(letter, item)} | {table_cell(code_span(display_path(item['path'])))} | {format_size(item['bytes'])} | "
+                     f"{table_cell(judgment_label(result))} | {table_cell(result['reason'])} |")
     if others:
         total = sum(item["bytes"] for item, _ in others)
         lines.append(f"| | その他 {len(others)} 項目 | 合計 {format_size(total)} | | |")
@@ -390,7 +390,7 @@ def _dir_notes(data):
     """調べたディレクトリごとの注記。使用量と、項目に入らない使用量 (直下のファイルなど。R5)、結果を出せなかった理由 (R4)。"""
     notes = []
     for result in data["dirs"]:
-        shown = _code(display_path(result["path"]))
+        shown = code_span(display_path(result["path"]))
         if result["status"] != du_scan.STATUS_OK:
             notes.append(f"{shown} は一覧に入れていない ({result['error']})。")
             continue
@@ -735,8 +735,8 @@ def select_show(run):
         for entry in selected:
             result = ctx.judge(entry["path"])
             views.append(item_view(entry["number"], {**entry, "unreadable": []}, result))
-            lines.append(f"| {entry['number']} | {_cell(_code(display_path(entry['path'])))} | {format_size(entry['bytes'])} | "
-                         f"{_cell(judgment_label(result))} |")
+            lines.append(f"| {entry['number']} | {table_cell(code_span(display_path(entry['path'])))} | {format_size(entry['bytes'])} | "
+                         f"{table_cell(judgment_label(result))} |")
         for view in views:
             view.pop("unreadable_count")
         return {"status": "ok", **base, "items": views, "table": "\n".join(lines) if selected else None,
