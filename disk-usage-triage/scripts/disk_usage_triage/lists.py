@@ -619,7 +619,11 @@ def blockers(path, result, ctx, clock):
 
 def _drop_script(tx, run):
     """選んだ項目を変えたときに、通常の実行をする前 (結果のファイルが無い間) の削除のシェルスクリプトと before.json を消す
-    (計画の R10)。前に示した実行のコマンドで、選ぶのをやめた項目を消さないようにするため。消したら True を返す。"""
+    (計画の R10)。前に示した実行のコマンドで、選ぶのをやめた項目を消さないようにするため。消したら True を返す。
+
+    選んだ項目のファイルを書く前に呼ぶ。消すのが失敗しても、選んだ項目は変わらず、古い削除のシェルスクリプトと組のまま
+    残る。選んだ項目を書いてから消すと、選ぶのをやめた項目を含む古い削除のシェルスクリプトだけが残ることがある。
+    """
     from . import script as deletion  # モジュール script は、このモジュールを読み込むので、ここで読み込む
     if os.path.exists(os.path.join(store.home(), run_file(run, deletion.RESULTS))):
         return False
@@ -693,8 +697,8 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
                 current.append({"number": number, "path": path, "bytes": item["bytes"]})
                 base["added"].append(item_view(number, item, result))
             if base["added"]:
+                base["script_removed"] = _drop_script(tx, run)  # 選んだ項目を書く前に消す (関数 _drop_script の docstring)
                 tx.write(run_file(run, SELECTION), {"version": store.VERSION, "items": current})
-                base["script_removed"] = _drop_script(tx, run)
         base["selection"] = _summary(current)
         return {"status": "ok", **base, "errors": []}
     except Rejected as e:
@@ -726,8 +730,8 @@ def select_remove(run, numbers):
                 base["removed"].append({**_short(match["number"], path), "size": format_size(match["bytes"])})
                 removed = True
             if removed:
+                base["script_removed"] = _drop_script(tx, run)  # 選んだ項目を書く前に消す (関数 _drop_script の docstring)
                 tx.write(run_file(run, SELECTION), {"version": store.VERSION, "items": current})
-                base["script_removed"] = _drop_script(tx, run)
         base["selection"] = _summary(current)
         return {"status": "ok", **base, "errors": []}
     except Rejected as e:

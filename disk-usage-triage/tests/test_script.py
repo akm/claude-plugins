@@ -486,6 +486,18 @@ class CreateTest(ScriptCase):
         self.assertFalse(payload["script_removed"], "実行した後は、もう一度実行できるように残す (計画の R41)")
         self.assertTrue(os.path.exists(self.run_file(run, script.SCRIPT)))
 
+    def test_failed_script_removal_keeps_selection(self):
+        """選んだ項目を変えるときに削除のシェルスクリプトを消すのが失敗すると、選んだ項目も変えない。選ぶのをやめた項目を
+        含む古い削除のシェルスクリプトだけが残る状態を作らないため (計画の R10)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        with mock.patch.object(store.os, "remove", side_effect=PermissionError(1, "Operation not permitted")):
+            with self.assertRaises(PermissionError):
+                lists.select_remove(run, ["A1"])
+        selected = self.read_home(os.path.join("runs", run, "selection.json"))["items"]
+        self.assertEqual([item["number"] for item in selected], ["A1", "A2"])
+        self.assertTrue(os.path.exists(self.run_file(run, script.SCRIPT)))
+
     def test_before_json(self):
         """before.json に、入れた項目の ID・パス・一覧の使用量・一覧を作った時刻・種類を書く (計画の KTD13)。"""
         run = self.prepare("A2", "A1")
