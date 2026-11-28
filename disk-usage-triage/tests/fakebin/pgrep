@@ -1,0 +1,14 @@
+#!/bin/sh
+# テストで、pgrep の代わりに実行する偽のコマンド (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U7)。
+# 削除のシェルスクリプトは、アプリのプロセス名ごとに pgrep -x <名前> を実行する (計画の R39)。
+# - FAKE_PGREP_LOG: 受けた名前を 1 行ずつ追記するファイル
+# - FAKE_PGREP_RUNNING: 起動しているとするプロセス名 (改行で区切る)。一致すれば終了コード 0
+# - FAKE_PGREP_EXIT: 一致しないときの終了コード (デフォルトは 1。起動していない)
+name="$2"
+if [ -n "${FAKE_PGREP_LOG:-}" ]; then
+  printf '%s\n' "$name" >> "$FAKE_PGREP_LOG"
+fi
+if [ -n "${FAKE_PGREP_RUNNING:-}" ] && printf '%s\n' "$FAKE_PGREP_RUNNING" | grep -Fxq -- "$name"; then
+  exit 0
+fi
+exit "${FAKE_PGREP_EXIT:-1}"

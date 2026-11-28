@@ -382,6 +382,36 @@ def _user_record(current, normalized, judgment, reason, decided_on):
     return record, previous
 
 
+def add_deletable(tx, paths, *, env, today=None):
+    """ロックを取った tx (store.Transaction) の中で、ディレクトリ paths のそれぞれに、利用者の「消してよい」を記録する (計画の R21)。
+
+    削除のシェルスクリプトを作るときに、モジュール script が、削除のシェルスクリプト・before.json と同じロックの中で呼ぶ。
+    paths は、シンボリックリンクを解決した絶対パス。env は保護の一覧 (judge.environment の返り値)。既にある記録は、関数
+    add_user と同じく、判定・だれが決めたか・日付だけを変えて残す。
+    返り値: (記録ごとの {record, previous} の配列, 誤りの配列)。records.json が壊れているか、記録できないパスが 1 つでもあれば、
+    何も書かずに誤りを返す。
+    """
+    try:
+        current = _check_stored(tx.read(RECORDS))
+    except store.Corrupt as e:
+        return [], [str(e)]
+    decided_on = _today(today)
+    written, errors = [], []
+    for value in paths:
+        normalized, target_errors = _normalize_target({"kind": "directory", "path": value}, env)
+        if target_errors:
+            errors += target_errors
+            continue
+        record, previous = _user_record(current, normalized, "deletable", None, decided_on)
+        current = [r for r in current if r is not previous] + [record]
+        written.append({"record": record, "previous": previous})
+    if errors:
+        return [], errors
+    if written:
+        tx.write(RECORDS, {"version": store.VERSION, "records": current})
+    return written, []
+
+
 def claude_input_errors(data):
     """Claude の判定の入力 (files.md の節「Claude の判定の入力」) の誤りの配列。コマンドは R16 で検査する。"""
     if not isinstance(data, dict):

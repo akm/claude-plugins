@@ -1,0 +1,557 @@
+"""削除のシェルスクリプト (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の R10・R12・R15〜R17・R20・R21・
+R37〜R44・KD1・KD13・KTD6・KTD7・KTD13・KTD15・KTD17)。
+
+選んだ項目から削除のシェルスクリプト (ファイル `disk-usage-triage-delete.sh`) を作り、トリアージのディレクトリに書く。利用者が
+中身を確認してから端末で実行し、Claude は実行しない (計画の KD1)。ファイルの様式と削除のシェルスクリプトの振る舞いの SSOT は、
+文書 `disk-usage-triage/references/files.md` の節「削除のシェルスクリプト (`disk-usage-triage-delete.sh`)」「`script create` の
+記録」「`before.json`」「`results.tsv`」「`log.txt`」。
+
+- 選んだ項目のファイルは判定を持たないので、項目ごとに判定を求め直し、項目を選ぶときと同じ選べない理由の検査
+  (関数 lists.blockers) をもう一度行う。入れられない項目は、入れずに理由を返す (計画の R12)。
+- 削除のシェルスクリプトは、macOS の /bin/bash (版 3.2) で動き、プラグインのファイルに依存しない (計画の R44)。
+- 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
+"""
+
+import datetime
+import os
+import re
+import shlex
+import stat
+import time
+
+from . import commands, lists, records, store
+
+SCRIPT = "disk-usage-triage-delete.sh"
+BEFORE = "before.json"
+RESULTS = "results.tsv"
+LOG = "log.txt"
+KINDS = ("tool", "rm")  # 実行する種類の順 (計画の R43)。git worktree remove・asdf uninstall・Docker は U10〜U12 で足す
+KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm"}
+MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
+RESULT_LINE_KINDS = ("run-start", "item", "run-end", "interrupted")  # files.md の results.tsv の表と同じ順序
+ITEM_RESULTS = ("ok", "failed", "skipped")
+SCRIPT_EXIT_CODES = {0: "失敗した項目が無い", 1: "失敗した項目がある", 2: "冒頭の検査・端末からの入力・引数の誤りで終了した",
+                     130: "中断した"}
+BEFORE_KEYS = ("version", "created_at", "items")  # files.md の before.json のキーの表と同じ順序
+BEFORE_ITEM_KEYS = ("id", "path", "bytes", "measured_at", "kind")
+TABLE_HEADER = "| 順 | 番号 | パス | 使用量 | 判定 | 消し方 |"
+
+_ESCAPES = {"\n": "\\n", "\t": "\\t", "\r": "\\r"}
+_NUMBER = re.compile(r"[A-Z][1-9][0-9]*\Z")  # 選んだ項目の番号 (計画の R9)
+
+
+def printable(text):
+    """削除のシェルスクリプトのコメントと表示に書く文字列。
+
+    制御文字を `\\n`・`\\t`・`\\r`・`\\x7f` の形に、UTF-8 として読めないバイト (surrogate のコードポイント) を `\\xff` の形にする。
+    名前や理由に改行があると、コメントの次の行がコマンドとして実行されるため (計画の KTD7)。
+    """
+    out = []
+    for ch in text:
+        code = ord(ch)
+        if ch in _ESCAPES:
+            out.append(_ESCAPES[ch])
+        elif code < 32 or code == 127:
+            out.append(f"\\x{code:02x}")
+        elif 0xDC80 <= code <= 0xDCFF:  # Python が、UTF-8 として読めないバイトを残すために使う文字
+            out.append(f"\\x{code - 0xDC00:02x}")
+        elif 0xD800 <= code <= 0xDFFF:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _has_control(text):
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
+def _quote(word):
+    return shlex.quote(word)
+
+
+def path(run, name=SCRIPT):
+    """トリアージ run のファイル name の絶対パス。"""
+    return os.path.join(store.home(), lists.run_file(run, name))
+
+
+# --- 作るときの確認 -------------------------------------------------------------------------------------------------
+
+def _identity(item_path):
+    """作った時点の確認 (計画の KTD7)。返り値は (デバイス番号:inode 番号, 入れない理由の配列)。"""
+    try:
+        st = os.lstat(item_path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None, ["パスが無い (選んだ後に消えた)"]
+    except OSError as e:
+        return None, [f"パスを確認できない ({e.strerror})"]
+    if stat.S_ISLNK(st.st_mode):
+        return None, ["パスがシンボリックリンクに置き換わった"]
+    if not stat.S_ISDIR(st.st_mode):
+        return None, ["パスがディレクトリでない"]
+    if os.path.realpath(item_path) != item_path:
+        return None, ["パスの途中に、シンボリックリンクがある"]
+    return f"{st.st_dev}:{st.st_ino}", []
+
+
+def _claude_record(item_path, result, ctx):
+    """項目の消すコマンドが、記録の Claude が書いたツールのコマンドなら、その記録。そうでなければ None。
+
+    records.json の command は、Claude の判定の入力 (judge set) でだけ書かれる。利用者の記録で置き換えた後も残る (計画の R21)。
+    """
+    if result["source"] != "record":
+        return None
+    nearest = ctx.records.nearest(os.path.realpath(item_path))
+    if nearest is None:
+        return None
+    depth, record = nearest
+    if depth != 0 or record["command"] is None or record["command"]["type"] != "tool":
+        return None
+    return record
+
+
+def _prepare(selected, ctx, listed, clock):
+    """選んだ項目 1 つを、削除のシェルスクリプトに入れる形にする。返り値は (項目, 入れない理由の配列)。"""
+    number, item_path = selected["number"], selected["path"]
+    identity, reasons = _identity(item_path)
+    if reasons:
+        return None, reasons
+    result = ctx.judge(item_path)
+    reasons = [blocker["reason"] for blocker in lists.blockers(item_path, result, ctx, clock)]
+    if reasons:
+        return None, reasons
+    command = result["command"]
+    if command is None:
+        return None, ["消すコマンドが決まっていない"]
+    claude = _claude_record(item_path, result, ctx)
+    if claude is not None:
+        errors = commands.command_errors(claude["command"])
+        if errors:
+            return None, [f"Claude が書いたコマンドが、今の版の検査に合わない ({'。'.join(errors)})"]
+    names = result["process_names"]
+    controlled = [name for name in names if _has_control(name)]
+    if controlled:
+        return None, [f"アプリのプロセス名 ({printable(controlled[0])}) が制御文字を含む (pgrep が一致せず、アプリが"
+                      "起動していても消すため)"]
+    return {"number": number, "path": item_path, "bytes": selected["bytes"], "result": result,
+            "kind": "tool" if command["type"] == "tool" else "rm", "command": command, "claude": claude,
+            "identity": identity, "measured_at": listed.get(number[0])["created_at"]}, []
+
+
+def _check_not_run(run):
+    if os.path.exists(path(run, RESULTS)):
+        raise lists.Rejected([f"トリアージ {run} の削除のシェルスクリプトは、もう実行した (結果のファイルがある) ので、作り直さない。"
+                              "新しいトリアージ (run start) で調べ直す"])
+
+
+# --- 削除のシェルスクリプトの中身 -----------------------------------------------------------------------------------
+
+_HEADER = """#!/bin/bash
+# disk-usage-triage が作った削除のシェルスクリプト (トリアージ @RUN@・@COUNT@ 項目)。
+# 利用者が中身を確認してから、端末で実行する。Claude は実行しない。
+#   確認だけ (何も消さない): /bin/bash <このファイル> --dry-run
+#   実行:                    /bin/bash <このファイル>
+# 作ってから 24 時間を過ぎると、何も消さずに終了する。項目ごとに、実行の直前に再確認し、合わなければ実行しない。
+# 結果は results.tsv に、コマンドの出力は log.txt に書く (どちらも、このファイルと同じディレクトリ)。
+
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo 'disk-usage-triage: bash で実行してください (/bin/bash <このファイル>)。何も消さずに終了します。' >&2
+  exit 2
+fi
+"""
+
+# 冒頭の検査・関数の定義。計画の R38〜R42・KTD7 と、files.md の節「削除のシェルスクリプト」の「実行の流れ」
+_BODY = r"""
+refuse() {
+  printf 'disk-usage-triage: %s\n' "$1" >&2
+  exit 2
+}
+
+# --- 冒頭の検査 (計画の R38) ---
+# id は PATH で探す (テストで偽物に置き換えるため)。id が失敗しても root を見落とさないように、bash の変数 EUID も見る
+if [ "${EUID:-}" = 0 ] || [ "$(id -u 2>/dev/null)" = 0 ]; then
+  refuse 'root で実行されたので、何も消さずに終了します。sudo を付けずに、利用者として実行してください。'
+fi
+if [ "${CLAUDECODE:-}" = 1 ]; then
+  refuse 'Claude Code の中から実行されたので、何も消さずに終了します。削除のシェルスクリプトは、利用者が端末で実行するものです。'
+fi
+NOW=$(date +%s 2>/dev/null)
+case "$NOW" in
+  ''|*[!0-9]*) refuse '今の時刻を読めなかったので、何も消さずに終了します。' ;;
+esac
+if [ $((NOW - CREATED_AT)) -gt "$MAX_AGE" ]; then
+  refuse '作ってから 24 時間を過ぎたので、何も消さずに終了します。Claude に、削除のシェルスクリプトを作り直すよう依頼してください。'
+fi
+
+DRY_RUN=0
+if [ "$#" -gt 1 ]; then
+  refuse '引数が多すぎます。使える引数は --dry-run だけです。何も消さずに終了します。'
+fi
+case "${1:-}" in
+  '') ;;
+  --dry-run) DRY_RUN=1 ;;
+  *) refuse "知らない引数 ($1) です。使える引数は --dry-run だけです。何も消さずに終了します。" ;;
+esac
+
+# --- 端末からの入力 (計画の R38。--dry-run では行わない) ---
+if [ "$DRY_RUN" -eq 0 ]; then
+  printf '次の %s 項目を消します。\n' "$ITEM_COUNT"
+  for id in $ITEM_IDS; do
+    printf '  %s  %s\n      %s\n' "$id" "$(item_label "$id")" "$(item_command "$id")"
+  done
+  printf '消すなら、項目の数 (%s) を入力して Enter を押してください。中止するときは、何も入力せずに Enter を押してください: ' "$ITEM_COUNT"
+  ANSWER=''
+  if ! { read -r ANSWER < /dev/tty; } 2>/dev/null; then
+    echo
+    refuse '端末から入力を読めなかったので、何も消さずに終了します。端末で実行してください。'
+  fi
+  if [ -z "$ANSWER" ]; then
+    refuse '中止しました。何も消していません。'
+  fi
+  if [ "$ANSWER" != "$ITEM_COUNT" ]; then
+    refuse "入力 ($ANSWER) が項目の数 ($ITEM_COUNT) と違うので、何も消さずに終了します。"
+  fi
+fi
+
+if [ -z "${HOME:-}" ] || ! cd "$HOME"; then
+  refuse 'ホームディレクトリに移動できなかったので、何も消さずに終了します。'
+fi
+
+# デバイス番号と inode 番号を読む。stat は GNU と BSD で引数が違い、GNU coreutils の stat が PATH で先に見つかることがあるので、
+# /usr/bin/stat を絶対パスで呼ぶ (計画の KTD7)
+if [ "$(/usr/bin/uname)" = Darwin ]; then
+  STAT_FLAG=-f
+else
+  STAT_FLAG=-c
+fi
+identity() {
+  /usr/bin/stat "$STAT_FLAG" '%d:%i' "$1" 2>/dev/null
+}
+
+# ディスクの空き (バイト)。読めなければ空にする
+disk_free() {
+  local available
+  available=$(/bin/df -P -k "$HOME" 2>/dev/null | { read -r _; read -r _ _ _ available _; printf '%s' "$available"; })
+  case "$available" in
+    ''|*[!0-9]*) ;;
+    *) printf '%s' "$((available * 1024))" ;;
+  esac
+}
+
+OK_COUNT=0
+FAILED_COUNT=0
+SKIPPED_COUNT=0
+RUN_COUNT=0
+FAILED_LINES=''
+SKIPPED_LINES=''
+
+on_interrupt() {
+  printf 'interrupted\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"
+  echo
+  printf 'disk-usage-triage: 中断しました。ここまでの結果は %s にあります。\n' "$RESULTS" >&2
+  exit 130
+}
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo '確認だけを行います (--dry-run)。何も消さず、結果のファイルにも書きません。'
+else
+  trap on_interrupt INT TERM
+  if ! printf 'run-start\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"; then
+    refuse "結果のファイル ($RESULTS) に書けなかったので、何も消さずに終了します。"
+  fi
+fi
+
+# 実行しなかった項目。引数は、番号・理由
+skip() {
+  SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+  SKIPPED_LINES="$SKIPPED_LINES  $1  $(item_label "$1"): $2"$'\n'
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '実行しない  %s  %s (%s)\n' "$1" "$(item_label "$1")" "$2"
+  else
+    printf 'skipped  %s  %s (%s)\n' "$1" "$(item_label "$1")" "$2"
+    printf 'item\t%s\tskipped\t\t%s\t%s\n' "$1" "$(date +%s)" "$2" >> "$RESULTS"
+  fi
+}
+
+# 実行した項目。引数は、番号・終了コード
+finish() {
+  local result
+  if [ "$2" -eq 0 ]; then
+    result=ok
+    OK_COUNT=$((OK_COUNT + 1))
+    printf 'ok       %s  %s\n' "$1" "$(item_label "$1")"
+  else
+    result=failed
+    FAILED_COUNT=$((FAILED_COUNT + 1))
+    FAILED_LINES="$FAILED_LINES  $1  $(item_label "$1") (終了コード $2)"$'\n'
+    printf 'failed   %s  %s (終了コード %s)\n' "$1" "$(item_label "$1")" "$2"
+  fi
+  printf 'item\t%s\t%s\t%s\t%s\t\n' "$1" "$result" "$2" "$(date +%s)" >> "$RESULTS"
+}
+
+# 項目を 1 つ処理する。実行の直前に再確認をし (計画の R39)、合えばコマンドを実行する。引数は、番号・パス・作った時点の
+# デバイス番号と inode 番号・アプリのプロセス名の数・プロセス名・実行するコマンド
+item() {
+  local id="$1" path="$2" expected="$3" count="$4" reason='' actual name code
+  shift 4
+  if [ -L "$path" ]; then
+    reason='シンボリックリンクに置き換わった'
+  elif [ ! -e "$path" ]; then
+    reason='パスが無い'
+  elif [ ! -d "$path" ]; then
+    reason='ディレクトリでない'
+  else
+    actual=$(identity "$path")
+    if [ -z "$actual" ]; then
+      reason='デバイス番号と inode 番号を読めなかった'
+    elif [ "$actual" != "$expected" ]; then
+      reason='作った後に、別のディレクトリに置き換わった。デバイス番号と inode 番号が違う'
+    fi
+  fi
+  while [ "$count" -gt 0 ]; do
+    name="$1"
+    shift
+    count=$((count - 1))
+    if [ -n "$reason" ]; then
+      continue
+    fi
+    pgrep -x "$name" > /dev/null 2>&1
+    code=$?
+    if [ "$code" -eq 0 ]; then
+      reason="アプリ $name が起動している。アプリを終了してから、もう一度実行する"
+    elif [ "$code" -ne 1 ]; then
+      reason="アプリ $name が起動しているかを確認できなかった。pgrep の終了コードは $code"
+    fi
+  done
+  if [ -n "$reason" ]; then
+    skip "$id" "$reason"
+    return
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    RUN_COUNT=$((RUN_COUNT + 1))
+    printf '実行する    %s  %s\n            %s\n' "$id" "$(item_label "$id")" "$(item_command "$id")"
+    return
+  fi
+  printf '=== %s %s %s\n' "$(date +%s)" "$id" "$(item_command "$id")" >> "$LOG"
+  "$@" < /dev/null >> "$LOG" 2>&1
+  finish "$id" "$?"
+}
+"""
+
+_FOOTER = r"""
+# --- 集計 (計画の R40) ---
+if [ "$DRY_RUN" -eq 1 ]; then
+  printf '\n再確認に合った項目: %s・合わなかった項目: %s\n' "$RUN_COUNT" "$SKIPPED_COUNT"
+  if [ -n "$SKIPPED_LINES" ]; then
+    printf '再確認に合わなかった項目 (実行しない):\n%s' "$SKIPPED_LINES"
+  fi
+  exit 0
+fi
+trap - INT TERM
+printf 'run-end\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"
+printf '\n成功: %s・失敗: %s・実行しなかった: %s\n' "$OK_COUNT" "$FAILED_COUNT" "$SKIPPED_COUNT"
+if [ -n "$FAILED_LINES" ]; then
+  printf '失敗した項目 (コマンドの出力は %s にあります):\n%s' "$LOG" "$FAILED_LINES"
+fi
+if [ -n "$SKIPPED_LINES" ]; then
+  printf '実行しなかった項目:\n%s' "$SKIPPED_LINES"
+fi
+if [ "$FAILED_COUNT" -gt 0 ]; then
+  exit 1
+fi
+exit 0
+"""
+
+
+def _label(entry):
+    return f"{printable(lists.display_path(entry['path']))}  {lists.format_size(entry['bytes'])}"
+
+
+def _command_text(entry):
+    return printable(" ".join(_quote(word) for word in commands.argv(entry["command"])))
+
+
+def _case_function(name, entries, value):
+    lines = [f"{name}() {{", '  case "$1" in']
+    lines += [f"    {entry['number']}) printf '%s' {_quote(value(entry))} ;;" for entry in entries]
+    lines += ["  esac", "}"]
+    return "\n".join(lines)
+
+
+def _comments(entry):
+    """項目の説明のコメントの行 (計画の R16・KTD7)。"""
+    result = entry["result"]
+    lines = [f"# {entry['number']}  {_label(entry)}  {printable(lists.judgment_label(result))}"]
+    if result["reason"]:
+        lines.append(f"#     理由: {printable(result['reason'])}")
+    if result["impact"]:
+        lines.append(f"#     影響: {printable(result['impact'])}")
+    if result["process_names"]:
+        names = "・".join(printable(name) for name in result["process_names"])
+        lines.append(f"#     アプリ: {names} (起動していれば実行しない)")
+    claude = entry["claude"]
+    if claude is not None:
+        basis = "・".join(printable(text) for text in claude["basis"])
+        lines.append(f"#     Claude が調べて書いたコマンド (記録した日: {claude['decided_on']}。根拠: {basis})")
+    return lines
+
+
+def _call(entry):
+    names = entry["result"]["process_names"]
+    head = ["item", entry["number"], entry["path"], entry["identity"], str(len(names)), *names]
+    return " ".join(_quote(word) for word in head) + " \\\n  " + " ".join(_quote(w) for w in commands.argv(entry["command"]))
+
+
+def render(run, entries, created_at):
+    """削除のシェルスクリプトの中身。entries は実行する順の項目、created_at は作った時刻 (datetime)。"""
+    head = _HEADER.replace("@RUN@", run).replace("@COUNT@", str(len(entries)))
+    variables = [
+        f"CREATED_AT={int(created_at.timestamp())}",
+        f"MAX_AGE={MAX_AGE_SECONDS}",
+        f"RUN_ID={_quote(run)}",
+        f"ITEM_COUNT={len(entries)}",
+        f"ITEM_IDS={_quote(' '.join(entry['number'] for entry in entries))}",
+        f"RUN_DIR={_quote(os.path.dirname(path(run)))}",
+        f'RESULTS="$RUN_DIR/{RESULTS}"',
+        f'LOG="$RUN_DIR/{LOG}"',
+    ]
+    parts = [head, "\n".join(variables), "",
+             "# 項目の表示 (端末からの入力の前・--dry-run・結果の表示に使う)",
+             _case_function("item_label", entries, _label), "",
+             _case_function("item_command", entries, _command_text),
+             _BODY.rstrip("\n"), "", "# --- 項目 (計画の R43 の順) ---"]
+    for index, kind in enumerate(kind for kind in KINDS if any(entry["kind"] == kind for entry in entries)):
+        parts += ["", f"# --- {index + 1}. {KIND_LABELS[kind]} ---"]
+        for entry in (entry for entry in entries if entry["kind"] == kind):
+            parts += [""] + _comments(entry) + [_call(entry)]
+    return "\n".join(parts) + "\n" + _FOOTER
+
+
+# --- before.json ----------------------------------------------------------------------------------------------------
+
+def before_errors(data):
+    """before.json の中身の形の誤りの配列 (files.md の節「`before.json`」)。"""
+    if not isinstance(data, dict) or list(data) != list(BEFORE_KEYS):
+        return [f"キーが {'・'.join(BEFORE_KEYS)} のオブジェクトでない"]
+    errors = []
+    try:
+        datetime.datetime.fromisoformat(data["created_at"])
+    except (TypeError, ValueError):
+        errors.append("created_at が ISO 8601 の時刻でない")
+    if not isinstance(data["items"], list):
+        return errors + ["items が配列でない"]
+    for index, item in enumerate(data["items"]):
+        where = f"items[{index}]"
+        if not isinstance(item, dict) or list(item) != list(BEFORE_ITEM_KEYS):
+            errors.append(f"{where} が、キー {'・'.join(BEFORE_ITEM_KEYS)} だけを持つオブジェクトでない")
+            continue
+        if not isinstance(item["id"], str) or not _NUMBER.match(item["id"]):
+            errors.append(f"{where} の id が番号の形でない")
+        if not isinstance(item["path"], str) or not os.path.isabs(item["path"]):
+            errors.append(f"{where} の path が絶対パスでない")
+        if type(item["bytes"]) is not int or item["bytes"] < 0:
+            errors.append(f"{where} の bytes が 0 以上の整数でない")
+        try:
+            datetime.datetime.fromisoformat(item["measured_at"])
+        except (TypeError, ValueError):
+            errors.append(f"{where} の measured_at が ISO 8601 の時刻でない")
+        if item["kind"] not in KINDS:
+            errors.append(f"{where} の kind が {'・'.join(KINDS)} のどれでもない")
+    return errors
+
+
+def _before(entries, created_at):
+    return {"version": store.VERSION, "created_at": created_at.isoformat(timespec="seconds"),
+            "items": [{"id": entry["number"], "path": entry["path"], "bytes": entry["bytes"],
+                       "measured_at": entry["measured_at"], "kind": entry["kind"]} for entry in entries]}
+
+
+# --- 出力 -----------------------------------------------------------------------------------------------------------
+
+def _item_view(order, entry):
+    result = entry["result"]
+    return {"order": order, "number": entry["number"], "path": entry["path"],
+            "display": lists.display_path(entry["path"]), "bytes": entry["bytes"],
+            "size": lists.format_size(entry["bytes"]), "judgment": result["judgment"],
+            "judgment_label": lists.judgment_label(result), "reason": result["reason"], "kind": entry["kind"],
+            "command_text": lists.command_text(entry["command"]), "impact": result["impact"],
+            "process_names": list(result["process_names"]), "claude_command": entry["claude"] is not None}
+
+
+def _table(views):
+    lines = [TABLE_HEADER, "| --- | --- | --- | --- | --- | --- |"]
+    for view in views:
+        command = lists.code_span(view["command_text"])
+        if view["claude_command"]:
+            command += " (Claude が書いたコマンド)"
+        lines.append(f"| {view['order']} | {view['number']} | {lists.table_cell(lists.code_span(view['display']))} | "
+                     f"{view['size']} | {lists.table_cell(view['judgment_label'])} | {lists.table_cell(command)} |")
+    return "\n".join(lines)
+
+
+def _previous(previous):
+    if previous is None:
+        return None
+    return {key: previous[key] for key in ("judgment", "decided_by", "decided_on")}
+
+
+def create(run, *, now=None, today=None, clock=time.monotonic):
+    """サブコマンド script create。選んだ項目から削除のシェルスクリプトを作る (計画の R10・R12・R21・R37・KTD7・KTD13・KTD17)。
+
+    now は作った時刻 (datetime。テストで使う)、today は記録に書く日付、clock は下の探索の時間の上限に使う時計。
+    """
+    base = {"run": run, "script": None, "commands": None, "table": None, "items": [], "claude_commands": [],
+            "excluded": [], "recorded": [], "summary": None}
+    excluded = []
+    try:
+        lists.check_run(run)
+        _check_not_run(run)
+        ctx = lists.load_context()
+        selected = lists.read_selection(run)
+        if not selected:
+            raise lists.Rejected(["選んだ項目が無い。select add で消す項目を選んでから作る"])
+        listed = lists.Lists(run)
+        entries = []
+        for item in selected:
+            entry, reasons = _prepare(item, ctx, listed, clock)
+            if reasons:
+                excluded.append({"number": item["number"], "display": lists.display_path(item["path"]), "reasons": reasons})
+            else:
+                entries.append(entry)
+        if not entries:
+            raise lists.Rejected(["削除のシェルスクリプトに入れられる項目が無いので、作らない"]
+                                 + [f"{e['number']} ({e['display']}): {'。'.join(e['reasons'])}" for e in excluded])
+        entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
+        moment = now or datetime.datetime.now().astimezone()
+        text = render(run, entries, moment)
+        # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目は記録しない (計画の R21)
+        targets = [entry for entry in entries
+                   if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")]
+        with store.transaction() as tx:
+            _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
+            written, errors = records.add_deletable(tx, [entry["path"] for entry in targets], env=ctx.env, today=today)
+            if errors:
+                raise lists.Rejected(errors)
+            tx.write_text(lists.run_file(run, SCRIPT), text)
+            tx.write(lists.run_file(run, BEFORE), _before(entries, moment))
+        views = [_item_view(order, entry) for order, entry in enumerate(entries, start=1)]
+        script_path = path(run)
+        total = sum(entry["bytes"] for entry in entries)
+        expires_at = moment + datetime.timedelta(seconds=MAX_AGE_SECONDS)
+        return {"status": "ok", **base,
+                "script": {"path": script_path, "created_at": moment.isoformat(timespec="seconds"),
+                           "expires_at": expires_at.isoformat(timespec="seconds")},
+                "commands": {"dry_run": f"/bin/bash {_quote(script_path)} --dry-run",
+                             "run": f"/bin/bash {_quote(script_path)}"},
+                "table": _table(views), "items": views,
+                "claude_commands": [{"number": view["number"], "display": view["display"],
+                                     "command_text": view["command_text"], "impact": entry["claude"]["impact"],
+                                     "reason": entry["claude"]["reason"], "decided_on": entry["claude"]["decided_on"]}
+                                    for view, entry in zip(views, entries) if entry["claude"] is not None],
+                "excluded": excluded,
+                "recorded": [{"number": entry["number"], "display": lists.display_path(entry["path"]),
+                              "previous": _previous(item["previous"])} for entry, item in zip(targets, written)],
+                "summary": {"count": len(entries), "bytes": total, "size": lists.format_size(total)},
+                "errors": []}
+    except lists.Rejected as e:
+        return {"status": "unsatisfied", **base, "excluded": excluded, "errors": e.errors}

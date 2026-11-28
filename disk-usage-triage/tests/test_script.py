@@ -1,0 +1,631 @@
+#!/usr/bin/env python3
+"""削除のシェルスクリプト (ファイル `disk-usage-triage/scripts/disk_usage_triage/script.py`) のテスト (計画
+docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U7)。
+
+偽の du (ファイル `disk-usage-triage/tests/fakebin/du`) で一覧を作って項目を選び、サブコマンド script create で削除の
+シェルスクリプトを作る。作った削除のシェルスクリプトは、一時ディレクトリと偽のコマンド (ディレクトリ
+`disk-usage-triage/tests/fakebin` の id・date・pgrep・tool) を使い、/bin/bash で実際に実行して検査する (計画の U7 の Approach の 2。
+macOS では版 3.2 の bash で動くことも確認する)。通常の実行は、端末から項目の数を入力させるので、Python の標準ライブラリ pty で
+疑似端末を用意する。環境変数 CLAUDECODE は消してから実行する (Claude Code の中でテストを実行すると付いているため)。
+
+  python3 -m unittest discover -s disk-usage-triage/tests
+"""
+
+import json
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import time
+import unittest
+
+from test_lists import ListsCase, user_record
+from triage_case import HERE
+
+from disk_usage_triage import script  # noqa: E402
+
+FAKEBIN = os.path.join(HERE, "fakebin")
+PLUGIN = os.path.realpath(os.path.join(HERE, ".."))
+TOOLS = ("brew", "go", "npm", "pip", "pnpm", "uv", "xcrun")  # 偽のツールのコマンドの名前 (定数 commands.ALLOWED の実行ファイル)
+PROMPT = "中止するときは".encode("utf-8")  # 端末からの入力を求める文の一部
+SPECIAL = "it's a 日本語 dir"  # 空白・クォート・日本語を含む名前
+UV_PRUNE = {"type": "tool", "args": ["uv", "cache", "prune", "--cache-dir", "{path}"]}
+
+
+def claude_record(path, judgment="deletable", command=None, process_names=(), decided_on="2026-11-27"):
+    """records.json の、Claude の記録。"""
+    return {"target": {"kind": "directory", "path": path}, "judgment": judgment, "decided_by": "claude",
+            "decided_on": decided_on, "reason": "テストのアプリのキャッシュ", "impact": "次に起動したときに作り直す",
+            "basis": ["https://example.com/docs/cache"], "command": command or {"type": "rm"},
+            "process_names": list(process_names)}
+
+
+def run_in_terminal(argv, env, answer, *, interrupt_when=None, timeout=60):
+    """argv を、疑似端末を制御端末にした子プロセスで実行する。返り値は (終了コード, 端末に出た文字列)。
+
+    端末からの入力を求める文が出たら answer と改行を入力する。interrupt_when は、入力した後に呼ぶ関数で、真を返したら Ctrl-C
+    (端末が、前面のプロセスグループに INT を送る) を入力する。
+    """
+    pid, fd = pty.fork()
+    if pid == 0:  # 子プロセス
+        try:
+            os.execve(argv[0], argv, env)
+        finally:
+            os._exit(127)
+    output = b""
+    answered = interrupted = False
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            if time.monotonic() > deadline:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+                raise AssertionError("削除のシェルスクリプトが時間の上限までに終了しなかった: "
+                                     + output.decode("utf-8", errors="replace"))
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if ready:
+                try:
+                    output += os.read(fd, 65536)
+                except OSError:  # Linux では、子プロセスが端末を閉じると EIO になる
+                    pass
+            if not answered and PROMPT in output:
+                os.write(fd, answer.encode("utf-8") + b"\n")
+                answered = True
+            if answered and interrupt_when is not None and not interrupted and interrupt_when():
+                os.write(fd, b"\x03")
+                interrupted = True
+            done, status = os.waitpid(pid, os.WNOHANG)
+            if done:
+                break
+        while select.select([fd], [], [], 0.05)[0]:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+    finally:
+        os.close(fd)
+    return os.waitstatus_to_exitcode(status), output.decode("utf-8", errors="replace")
+
+
+class ScriptCase(ListsCase):
+    """調べるディレクトリ ~/Library/Caches の下に、次の 4 つの項目のディレクトリを作る。一覧 A の番号は使用量の順。
+
+    A1 go-build (判定表のツールのコマンド go clean -cache)・A2 Homebrew (判定表の rm)・A3 com.example.app (Claude の記録の rm)・
+    A4 SPECIAL (Claude の記録の rm)
+    """
+
+    ENTRIES = (("go-build", 4000), ("Homebrew", 3000), ("com.example.app", 2000), (SPECIAL, 1000))
+
+    def setUp(self):
+        super().setUp()
+        self.bin = self.make_dir("fake-bin")
+        for name in ("id", "date", "pgrep"):
+            os.symlink(os.path.join(FAKEBIN, name), os.path.join(self.bin, name))
+        for name in TOOLS:
+            os.symlink(os.path.join(FAKEBIN, "tool"), os.path.join(self.bin, name))
+        self.tool_log = os.path.join(self.root, "tool.log")
+        self.pgrep_log = os.path.join(self.root, "pgrep.log")
+        self.paths = {name: os.path.join(self.caches, name) for name, _ in self.ENTRIES}
+        self.numbers = {name: f"A{index}" for index, (name, _) in enumerate(self.ENTRIES, start=1)}
+        for path in self.paths.values():
+            os.makedirs(path)
+            with open(os.path.join(path, "data.bin"), "wb") as f:
+                f.write(b"x" * 100)
+
+    def default_records(self, **example_options):
+        return [claude_record(self.paths["com.example.app"], **example_options), claude_record(self.paths[SPECIAL])]
+
+    def prepare(self, *numbers, records=None, developer=()):
+        """記録を書き、最初の一覧を作り、numbers の項目を選ぶ。返り値はトリアージの ID。"""
+        self.write_records(*(self.default_records() if records is None else records))
+        run, _ = self.first_list(list(self.ENTRIES), developer)
+        if numbers:
+            self.select(run, *numbers)
+        return run
+
+    def select(self, run, *numbers):
+        code, payload, stderr = self.cli("select", "add", "--run", run, *numbers)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(payload["rejected"], [], "テストの準備で選ぶ項目は、どれも選べること")
+        return payload
+
+    def create(self, run, expected=0):
+        code, payload, stderr = self.cli("script", "create", "--run", run)
+        self.assertEqual(code, expected, f"{stderr}\n{json.dumps(payload, ensure_ascii=False, indent=1)}")
+        return payload
+
+    def run_file(self, run, name):
+        return os.path.join(self.home, "runs", run, name)
+
+    def script_text(self, run):
+        with open(self.run_file(run, script.SCRIPT), encoding="utf-8", errors="surrogateescape") as f:
+            return f.read()
+
+    def created_at(self, run):
+        return int(re.search(r"^CREATED_AT=([0-9]+)$", self.script_text(run), re.MULTILINE).group(1))
+
+    def results(self, run):
+        """results.tsv の行 (タブで区切った列の配列) の配列。無ければ None。"""
+        path = self.run_file(run, script.RESULTS)
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return [line.rstrip("\n").split("\t") for line in f]
+
+    def tool_calls(self):
+        """偽のツールのコマンドの呼び出しの配列。要素は {name, stdin, env, args}。"""
+        if not os.path.exists(self.tool_log):
+            return []
+        calls = []
+        with open(self.tool_log, encoding="utf-8") as f:
+            for line in f:
+                fields = line.rstrip("\n").split("\t")
+                calls.append({"name": fields[1], "stdin": fields[2],
+                              "env": dict(zip(("GOCACHE", "GOMODCACHE", "HOMEBREW_CACHE"), fields[3:6])),
+                              "args": fields[6:]})
+        return calls
+
+    def script_env(self, **extra):
+        """削除のシェルスクリプトを実行する環境変数。CLAUDECODE を消し、偽のコマンドのディレクトリを環境変数 PATH の先頭に足す。"""
+        dropped = ("CLAUDECODE", "GOCACHE", "GOMODCACHE", "HOMEBREW_CACHE")
+        env = {k: v for k, v in os.environ.items() if k not in dropped and not k.startswith("FAKE_")}
+        env.update(PATH=f"{self.bin}:/usr/bin:/bin", HOME=self.user_home, FAKE_TOOL_LOG=self.tool_log,
+                   FAKE_PGREP_LOG=self.pgrep_log)
+        env.update(extra)
+        return env
+
+    def run_detached(self, run, *args, shell="/bin/bash", **extra):
+        """制御端末の無いプロセス (新しいセッション) で実行する。返り値は subprocess.CompletedProcess。"""
+        return subprocess.run([shell, self.run_file(run, script.SCRIPT), *args], env=self.script_env(**extra),
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, start_new_session=True,
+                              timeout=60)
+
+    def dry_run(self, run, **extra):
+        return self.run_detached(run, "--dry-run", **extra)
+
+    def run_terminal(self, run, answer, *, interrupt_when=None, **extra):
+        return run_in_terminal(["/bin/bash", self.run_file(run, script.SCRIPT)], self.script_env(**extra), answer,
+                               interrupt_when=interrupt_when)
+
+
+class CreateTest(ScriptCase):
+    """サブコマンド script create (計画の R10・R12・R16・R17・R20・R21・R43・KTD7・KTD13・KTD17)。"""
+
+    def test_creates_script_in_order(self):
+        """ツールのコマンド → rm の順に並べ、同じ種類は使用量の多い順にする (計画の R43)。"""
+        run = self.prepare("A3", "A2", "A1")
+        payload = self.create(run)
+        self.assertEqual([item["number"] for item in payload["items"]], ["A1", "A2", "A3"])
+        self.assertEqual([item["kind"] for item in payload["items"]], ["tool", "rm", "rm"])
+        self.assertEqual([item["order"] for item in payload["items"]], [1, 2, 3])
+        self.assertEqual(payload["summary"], {"count": 3, "bytes": (4000 + 3000 + 2000) * 1024,
+                                              "size": "9.2 MB"})
+        path = self.run_file(run, script.SCRIPT)
+        self.assertEqual(payload["script"]["path"], path, "削除のシェルスクリプトの絶対パスを出力する (計画の KTD17)")
+        self.assertEqual(payload["commands"], {"dry_run": f"/bin/bash {path} --dry-run", "run": f"/bin/bash {path}"})
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600, "実行の権限を付けない")
+        text = self.script_text(run)
+        self.assertTrue(text.startswith("#!/bin/bash\n"))
+        self.assertLess(text.index("item A1 "), text.index("item A2 "))
+        self.assertLess(text.index("item A2 "), text.index("item A3 "))
+        self.assertTrue(payload["table"].startswith("| 順 | 番号 | パス | 使用量 | 判定 | 消し方 |"))
+        self.assertEqual(payload["excluded"], [])
+
+    def test_script_does_not_depend_on_plugin(self):
+        """削除のシェルスクリプトに、プラグインのディレクトリのパスが含まれない (計画の R44)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        self.assertNotIn(PLUGIN, self.script_text(run))
+
+    def test_command_text_is_the_command_in_script(self):
+        """一覧と削除のシェルスクリプトで、消すコマンドを同じ形で示す (計画の KTD7)。"""
+        run = self.prepare("A1", "A2")
+        payload = self.create(run)
+        go_build, homebrew = payload["items"]
+        self.assertEqual(go_build["command_text"], f"/usr/bin/env GOCACHE={self.paths['go-build']} go clean -cache")
+        self.assertEqual(homebrew["command_text"], f"/bin/rm -rf -- {self.paths['Homebrew']}")
+        text = self.script_text(run)
+        for item in payload["items"]:
+            self.assertIn(item["command_text"], text)
+
+    def test_claude_command_is_marked(self):
+        """Claude が書いたコマンドの前に、そのことのコメントを書き、出力でコマンドと影響を示す (計画の R16・Risks)。"""
+        records = self.default_records(command=UV_PRUNE)
+        run = self.prepare("A3", "A2", records=records)
+        payload = self.create(run)
+        example = next(item for item in payload["items"] if item["number"] == "A3")
+        self.assertEqual(example["kind"], "tool")
+        self.assertTrue(example["claude_command"])
+        self.assertFalse(next(item for item in payload["items"] if item["number"] == "A2")["claude_command"])
+        self.assertEqual(payload["claude_commands"], [
+            {"number": "A3", "display": "~/Library/Caches/com.example.app", "command_text": example["command_text"],
+             "impact": "次に起動したときに作り直す", "reason": "テストのアプリのキャッシュ", "decided_on": "2026-11-27"}])
+        text = self.script_text(run)
+        before = text[:text.index("item A3 ")].rsplit("\n\n", 1)[1]
+        self.assertIn("Claude が調べて書いたコマンド", before)
+
+    def test_claude_command_failing_check_is_excluded(self):
+        """記録の後に検査に合わなくなったコマンドは、削除のシェルスクリプトに入れずに理由を返す (計画の R20)。"""
+        broken = {"type": "tool", "args": ["uv", "cache", "prune", "--cache-dir", "{path}", "--verbose"]}
+        run = self.prepare("A3", "A2", records=self.default_records(command=broken))
+        payload = self.create(run)
+        self.assertEqual([item["number"] for item in payload["items"]], ["A2"])
+        self.assertEqual([entry["number"] for entry in payload["excluded"]], ["A3"])
+        self.assertIn("検査に合わない", payload["excluded"][0]["reasons"][0])
+        self.assertNotIn("item A3 ", self.script_text(run))
+        record = next(r for r in self.read_home("records.json")["records"]
+                      if r["target"]["path"] == self.paths["com.example.app"])
+        self.assertEqual(record["decided_by"], "claude", "入れなかった項目は記録しない")
+
+    def test_keep_recorded_after_selection_is_excluded(self):
+        """選んだ後に「残す」と記録した項目と、「残す」の項目を含むようになった親は入れない (計画の R12)。"""
+        run = self.prepare("A3", "A2", "A1")
+        code, payload, stderr = self.cli("records", "add", "--run", run, "--item", "A3", "--input-file",
+                                         self.write_input({"judgment": "keep"}))
+        self.assertEqual(code, 0, stderr)
+        kept_child = self.make_dir("user-home", "Library", "Caches", "Homebrew", "keep-me")
+        records = self.read_home("records.json")["records"] + [user_record(kept_child, "keep")]
+        self.write_records(*records)
+        payload = self.create(run)
+        self.assertEqual([item["number"] for item in payload["items"]], ["A1"])
+        reasons = {entry["number"]: " ".join(entry["reasons"]) for entry in payload["excluded"]}
+        self.assertIn("残す", reasons["A3"])
+        self.assertIn("keep-me", reasons["A2"])
+        selected = self.read_home(os.path.join("runs", run, "selection.json"))["items"]
+        self.assertEqual(len(selected), 3, "入れなかった項目を、選んだ項目から外さない")
+
+    def test_nothing_to_include(self):
+        run = self.prepare("A3")
+        self.write_records(user_record(self.paths["com.example.app"], "keep"), claude_record(self.paths[SPECIAL]))
+        before = self.read_home("records.json")
+        code, payload, stderr = self.cli("script", "create", "--run", run)
+        self.assertEqual(code, 3, stderr)
+        self.assertIn("入れられる項目が無い", payload["errors"][0])
+        self.assertEqual([entry["number"] for entry in payload["excluded"]], ["A3"])
+        self.assertFalse(os.path.exists(self.run_file(run, script.SCRIPT)))
+        self.assertFalse(os.path.exists(self.run_file(run, script.BEFORE)))
+        self.assertEqual(self.read_home("records.json"), before)
+
+    def test_empty_selection(self):
+        run = self.prepare()
+        code, payload, _ = self.cli("script", "create", "--run", run)
+        self.assertEqual(code, 3)
+        self.assertIn("選んだ項目が無い", payload["errors"][0])
+
+    def test_corrupt_records(self):
+        """壊れた records.json があると、削除のシェルスクリプトを作らない (計画の U7 の Test scenarios)。"""
+        run = self.prepare("A2")
+        self.write_home_text("records.json", "{")
+        code, payload, _ = self.cli("script", "create", "--run", run)
+        self.assertEqual(code, 3)
+        self.assertIn("records.json", payload["errors"][0])
+        self.assertFalse(os.path.exists(self.run_file(run, script.SCRIPT)))
+
+    def test_missing_symlink_and_non_directory_are_excluded(self):
+        """作るときに、パスが無いか、シンボリックリンクか、ディレクトリでなければ入れない (計画の KTD7)。"""
+        run = self.prepare("A1", "A2", "A3", "A4")
+        shutil.rmtree(self.paths["go-build"])
+        moved = os.path.join(self.root, "moved")
+        os.rename(self.paths["Homebrew"], moved)
+        os.symlink(moved, self.paths["Homebrew"])
+        shutil.rmtree(self.paths["com.example.app"])
+        with open(self.paths["com.example.app"], "w", encoding="utf-8") as f:
+            f.write("file")
+        payload = self.create(run)
+        self.assertEqual([item["number"] for item in payload["items"]], ["A4"])
+        reasons = {entry["number"]: entry["reasons"][0] for entry in payload["excluded"]}
+        self.assertIn("無い", reasons["A1"])
+        self.assertIn("シンボリックリンク", reasons["A2"])
+        self.assertIn("ディレクトリでない", reasons["A3"])
+
+    def test_process_name_with_control_character_is_excluded(self):
+        """プロセス名が制御文字を含む項目は入れない (計画の R17)。"""
+        run = self.prepare("A3", "A2", records=self.default_records(process_names=["Ex\nample"]))
+        payload = self.create(run)
+        self.assertEqual([item["number"] for item in payload["items"]], ["A2"])
+        self.assertIn("制御文字", payload["excluded"][0]["reasons"][0])
+
+    def test_records_deletable(self):
+        """判定表と同じ判定の項目は記録せず、それ以外のディレクトリの項目を「消してよい」と記録する (計画の R21)。"""
+        developer_xcode = self.make_dir("user-home", "Library", "Developer", "Xcode")
+        support = self.make_dir("user-home", "Library", "Developer", "Xcode", "iOS DeviceSupport")
+        run = self.prepare(records=self.default_records(command=UV_PRUNE), developer=[("Xcode", 500)])
+        self.du_responses([self.du(developer_xcode, [("iOS DeviceSupport", 400)])])
+        self.scan_ok(run, "--item", "A5")
+        self.select(run, "A1", "A2", "A3", "A4", "B1")
+        code, _, stderr = self.cli("select", "remove", "--run", run, "A4")
+        self.assertEqual(code, 0, stderr)
+        payload = self.create(run)
+        self.assertEqual(sorted(entry["number"] for entry in payload["recorded"]), ["A3", "B1"])
+        stored = {r["target"]["path"]: r for r in self.read_home("records.json")["records"]}
+        self.assertNotIn(self.paths["go-build"], stored, "判定表のツールのコマンドの「消してよい」は記録しない")
+        self.assertNotIn(self.paths["Homebrew"], stored, "判定表の rm の「消してよい」は記録しない")
+        example = stored[self.paths["com.example.app"]]
+        self.assertEqual((example["judgment"], example["decided_by"]), ("deletable", "user"))
+        self.assertEqual(example["command"], UV_PRUNE, "Claude が書いたコマンドを残す")
+        self.assertEqual(example["reason"], "テストのアプリのキャッシュ")
+        self.assertEqual((stored[support]["judgment"], stored[support]["decided_by"]), ("deletable", "user"),
+                         "判定表で「確認が要る」の項目は記録する")
+        self.assertEqual(stored[self.paths[SPECIAL]]["decided_by"], "claude", "選ぶのをやめた項目は記録しない")
+
+    def test_recreate_before_run_and_refuse_after(self):
+        """通常の実行をする前は作り直せ、実行した後 (results.tsv がある) は作らない (計画の R10)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        code, _, stderr = self.cli("select", "remove", "--run", run, "A1")
+        self.assertEqual(code, 0, stderr)
+        payload = self.create(run)
+        self.assertEqual([item["number"] for item in payload["items"]], ["A2"])
+        self.assertNotIn("item A1 ", self.script_text(run))
+        self.assertEqual([item["id"] for item in self.read_home(os.path.join("runs", run, script.BEFORE))["items"]],
+                         ["A2"])
+        with open(self.run_file(run, script.RESULTS), "w", encoding="utf-8") as f:
+            f.write("run-start\t1\t2\n")
+        code, payload, _ = self.cli("script", "create", "--run", run)
+        self.assertEqual(code, 3)
+        self.assertIn("新しいトリアージ", payload["errors"][0])
+
+    def test_before_json(self):
+        """before.json に、入れた項目の ID・パス・一覧の使用量・一覧を作った時刻・種類を書く (計画の KTD13)。"""
+        run = self.prepare("A2", "A1")
+        self.create(run)
+        before = self.read_home(os.path.join("runs", run, script.BEFORE))
+        listed = self.read_home(os.path.join("runs", run, "lists", "A.json"))
+        self.assertEqual(list(before), list(script.BEFORE_KEYS))
+        self.assertEqual(before["items"], [
+            {"id": "A1", "path": self.paths["go-build"], "bytes": 4000 * 1024, "measured_at": listed["created_at"],
+             "kind": "tool"},
+            {"id": "A2", "path": self.paths["Homebrew"], "bytes": 3000 * 1024, "measured_at": listed["created_at"],
+             "kind": "rm"}])
+        self.assertEqual(script.before_errors(before), [])
+
+    def test_comment_escapes_control_characters(self):
+        """コメントに書く文字列の改行は \\n の形にする。コメントの次の行が、コマンドとして実行されないため (計画の KTD7)。
+
+        記録の理由 (Claude が書く) に改行とコマンドを入れて試す。名前に改行を含むディレクトリは、偽の du の出力 (1 行に 1 つの
+        項目) で作れないので、関数 printable を直接試す。
+        """
+        victim = self.make_dir("victim")
+        records = self.default_records()
+        records[0]["reason"] = f"一行目\n/bin/rm -rf {victim}"
+        run = self.prepare("A3", records=records)
+        self.create(run)
+        text = self.script_text(run)
+        self.assertIn(f"一行目\\n/bin/rm -rf {victim}", text)
+        for line in text.splitlines():
+            self.assertFalse(line.startswith(f"/bin/rm -rf {victim}"), "理由の改行の後ろが、行の先頭に出ないこと")
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        self.assertTrue(os.path.isdir(victim))
+        self.assertEqual(script.printable("a\nb\tc\x7fd\udcffe"), "a\\nb\\tc\\x7fd\\xffe")
+
+
+class RefuseTest(ScriptCase):
+    """冒頭の検査で、何も消さずに終了する (計画の R38)。"""
+
+    def setUp(self):
+        super().setUp()
+        self.run_id = self.prepare("A2")
+        self.create(self.run_id)
+
+    def assert_nothing_done(self):
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        self.assertIsNone(self.results(self.run_id))
+
+    def test_root(self):
+        for args in ((), ("--dry-run",)):
+            with self.subTest(args=args):
+                completed = self.run_detached(self.run_id, *args, FAKE_ID_U="0")
+                self.assertEqual(completed.returncode, 2, completed.stderr)
+                self.assertIn("root", completed.stderr)
+        self.assert_nothing_done()
+
+    def test_claude_code(self):
+        completed = self.dry_run(self.run_id, CLAUDECODE="1")
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("Claude Code の中から実行された", completed.stderr)
+        self.assertNotIn("CLAUDECODE", completed.stderr + completed.stdout, "環境変数の名前を示さない (計画の R38)")
+        code, output = self.run_terminal(self.run_id, "1", CLAUDECODE="1")
+        self.assertEqual(code, 2, output)
+        self.assert_nothing_done()
+
+    def test_after_24_hours(self):
+        created = self.created_at(self.run_id)
+        completed = self.dry_run(self.run_id, FAKE_DATE_S=str(created + 86401))
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("24 時間", completed.stderr)
+        self.assertIn("作り直す", completed.stderr)
+        completed = self.dry_run(self.run_id, FAKE_DATE_S=str(created + 86400))
+        self.assertEqual(completed.returncode, 0, "ちょうど 24 時間は、まだ過ぎていない")
+        self.assert_nothing_done()
+
+    def test_not_bash(self):
+        shell = shutil.which("dash") or shutil.which("zsh")
+        if shell is None:
+            self.skipTest("dash も zsh も無い")
+        completed = self.run_detached(self.run_id, shell=shell)
+        self.assertEqual(completed.returncode, 2, completed.stderr)
+        self.assertIn("bash", completed.stderr)
+        self.assert_nothing_done()
+
+    def test_unknown_argument(self):
+        for args in (("--force",), ("--dry-run", "--dry-run")):
+            with self.subTest(args=args):
+                completed = self.run_detached(self.run_id, *args)
+                self.assertEqual(completed.returncode, 2)
+        self.assert_nothing_done()
+
+    def test_no_terminal(self):
+        """制御端末の無い環境では、何も消さずに終了する (子プロセスを新しいセッションで起動して作る)。"""
+        completed = self.run_detached(self.run_id)
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("端末", completed.stderr)
+        self.assert_nothing_done()
+
+    def test_wrong_count(self):
+        for answer in ("2", "", "１"):
+            with self.subTest(answer=answer):
+                code, output = self.run_terminal(self.run_id, answer)
+                self.assertEqual(code, 2, output)
+        self.assert_nothing_done()
+
+
+class RunTest(ScriptCase):
+    """通常の実行と --dry-run (計画の R39〜R43・KTD7)。"""
+
+    def test_runs_items(self):
+        run = self.prepare("A1", "A2", "A3")
+        self.create(run)
+        code, output = self.run_terminal(run, "3")
+        self.assertEqual(code, 0, output)
+        self.assertIn("次の 3 項目を消します", output)
+        self.assertIn("A2  ~/Library/Caches/Homebrew", output, "入力の前に、項目ごとに 1 行を表示する")
+        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
+        self.assertFalse(os.path.exists(self.paths["com.example.app"]))
+        self.assertTrue(os.path.isdir(self.paths[SPECIAL]), "選んでいない項目は消さない")
+        self.assertEqual(self.tool_calls(), [
+            {"name": "go", "stdin": "notty", "env": {"GOCACHE": self.paths["go-build"], "GOMODCACHE": "<unset>",
+                                                     "HOMEBREW_CACHE": "<unset>"}, "args": ["clean", "-cache"]}],
+            "ツールのコマンドを、環境変数を付けて、標準入力を端末にせずに実行する")
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "item", "item", "item", "run-end"])
+        for line in (lines[0], lines[-1]):
+            self.assertRegex(line[1], r"\A[0-9]+\Z")
+            self.assertRegex(line[2], r"\A[0-9]+\Z", "ディスクの空きをバイトで書く")
+        self.assertEqual([line[1:4] for line in lines[1:4]], [["A1", "ok", "0"], ["A2", "ok", "0"], ["A3", "ok", "0"]])
+        self.assertEqual([line[5] for line in lines[1:4]], ["", "", ""])
+        with open(self.run_file(run, script.LOG), encoding="utf-8") as f:
+            log = f.read()
+        self.assertRegex(log, r"=== [0-9]+ A1 /usr/bin/env GOCACHE=")
+        self.assertIn("fake-tool: go の標準出力", log)
+        self.assertIn("fake-tool: go の標準エラー出力", log)
+        self.assertIn("成功: 3・失敗: 0・実行しなかった: 0", output)
+
+    def test_special_characters(self):
+        """空白・クォート・日本語を含むパスを、1 つの引数として消す。"""
+        sibling = self.make_dir("user-home", "Library", "Caches", "it's a")
+        run = self.prepare("A4")
+        self.create(run)
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.exists(self.paths[SPECIAL]))
+        self.assertTrue(os.path.isdir(sibling))
+
+    def test_replaced_directories_are_skipped(self):
+        """作った後にシンボリックリンクか、別のディレクトリに置き換わった項目は実行しない (計画の R39)。"""
+        run = self.prepare("A1", "A2", "A3")
+        self.create(run)
+        target = self.make_dir("elsewhere")
+        with open(os.path.join(target, "keep.txt"), "w", encoding="utf-8") as f:
+            f.write("keep")
+        shutil.rmtree(self.paths["go-build"])
+        os.symlink(target, self.paths["go-build"])
+        os.rename(self.paths["Homebrew"], os.path.join(self.root, "old-homebrew"))
+        os.mkdir(self.paths["Homebrew"])  # 元のディレクトリを残したまま作るので、inode 番号は違う
+        code, output = self.run_terminal(run, "3")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.tool_calls(), [], "ツールのコマンドの項目も、ディレクトリを確認する")
+        self.assertTrue(os.path.exists(os.path.join(target, "keep.txt")))
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
+        self.assertEqual(items["A1"][2:4], ["skipped", ""])
+        self.assertIn("シンボリックリンク", items["A1"][5])
+        self.assertEqual(items["A2"][2], "skipped")
+        self.assertIn("inode", items["A2"][5])
+        self.assertEqual(items["A3"][2], "ok")
+        self.assertIn("実行しなかった項目", output)
+
+    def test_running_app_is_skipped(self):
+        """アプリが起動していれば実行せず、終了してから実行し直すよう示す (計画の R39)。"""
+        records = self.default_records(process_names=["Example"])
+        run = self.prepare("A3", "A2", records=records)
+        self.create(run)
+        code, output = self.run_terminal(run, "2", FAKE_PGREP_RUNNING="Example")
+        self.assertEqual(code, 0, output)
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
+        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
+        self.assertEqual(items["A3"][2], "skipped")
+        self.assertIn("終了してから", items["A3"][5])
+        self.assertIn("終了してから", output)
+        with open(self.pgrep_log, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "Example\n")
+
+    def test_unknown_app_state_is_skipped(self):
+        records = self.default_records(process_names=["Example"])
+        run = self.prepare("A3", records=records)
+        self.create(run)
+        code, output = self.run_terminal(run, "1", FAKE_PGREP_EXIT="2")
+        self.assertEqual(code, 0, output)
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        item = next(line for line in self.results(run) if line[0] == "item")
+        self.assertIn("確認できなかった", item[5])
+
+    def test_failure_continues(self):
+        """1 つの項目が失敗しても次の項目を続け、最後に数と失敗した項目を示す (計画の R40)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        code, output = self.run_terminal(run, "2", FAKE_TOOL_EXIT="7")
+        self.assertEqual(code, 1, output)
+        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
+        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
+        self.assertEqual(items["A1"][2:4], ["failed", "7"])
+        self.assertEqual(items["A2"][2:4], ["ok", "0"])
+        self.assertIn("成功: 1・失敗: 1・実行しなかった: 0", output)
+        self.assertIn("失敗した項目", output)
+        self.assertIn("終了コード 7", output)
+
+    def test_interrupt(self):
+        """実行中に Ctrl-C で中断すると、中断の行にディスクの空きを書いて終了する (計画の R41)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        code, output = self.run_terminal(run, "2", interrupt_when=lambda: bool(self.tool_calls()),
+                                         FAKE_TOOL_SLEEP="30")
+        self.assertEqual(code, 130, output)
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]), "中断の後の項目は実行しない")
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "interrupted"])
+        self.assertRegex(lines[1][2], r"\A[0-9]+\Z")
+        self.assertIn("中断しました", output)
+
+    def test_dry_run(self):
+        """--dry-run は、再確認の結果と実行するコマンドを示し、何も消さず、何も書かない (計画の R42)。"""
+        run = self.prepare("A1", "A2", "A3")
+        payload = self.create(run)
+        moved = os.path.join(self.root, "moved")
+        os.rename(self.paths["com.example.app"], moved)
+        os.symlink(moved, self.paths["com.example.app"])
+        completed = self.dry_run(run)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        for item in payload["items"][:2]:
+            self.assertIn(item["command_text"], completed.stdout)
+        self.assertIn("シンボリックリンク", completed.stdout)
+        self.assertIn("再確認に合った項目: 2・合わなかった項目: 1", completed.stdout)
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        self.assertEqual(self.tool_calls(), [])
+        self.assertIsNone(self.results(run))
+        self.assertFalse(os.path.exists(self.run_file(run, script.LOG)))
+
+    def test_run_again_appends(self):
+        """同じ削除のシェルスクリプトをもう一度実行すると、開始の行から追記し、消した項目は実行しない (計画の R41)。"""
+        run = self.prepare("A2")
+        self.create(run)
+        self.assertEqual(self.run_terminal(run, "1")[0], 0)
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "item", "run-end"] * 2)
+        self.assertEqual(lines[1][2], "ok")
+        self.assertEqual(lines[4][2], "skipped")
+        self.assertIn("無い", lines[4][5])
+
+
+if __name__ == "__main__":
+    unittest.main()

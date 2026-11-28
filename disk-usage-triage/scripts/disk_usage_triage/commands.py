@@ -171,6 +171,25 @@ def name_errors(command, name):
     return []
 
 
+# rm の項目を消すコマンド。-f は、書き込みを禁止したファイルで rm が端末に確認を求め、実行が返らなくなることを防ぐため
+RM = ("/bin/rm", "-rf", "--")
+ENV = "/usr/bin/env"  # 環境変数のあるツールのコマンドを実行するコマンド
+
+
+def argv(command):
+    """消すコマンド (項目に使う形。rm は {type, path}、tool は {type, args, env}) を、削除のシェルスクリプトで実行する引数の
+    配列にする (計画の KTD7)。
+
+    rm は `/bin/rm -rf -- <パス>`、環境変数のあるツールのコマンドは `/usr/bin/env <名前>=<値> <コマンド>`。rm と env を絶対パスで
+    呼ぶのは、PATH で別のものに置き換わると、消す対象が変わるため。ツールのコマンドは、利用者の asdf の shim などを使うために
+    PATH で探す。
+    """
+    if command["type"] == "rm":
+        return [*RM, command["path"]]
+    env = [f"{name}={value}" for name, value in command.get("env", {}).items()]
+    return ([ENV, *env] if env else []) + list(command["args"])
+
+
 def command_errors(command):
     """消すコマンド command の誤りの配列 (計画の R16)。
 

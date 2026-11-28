@@ -7,8 +7,8 @@
 このプラグインで使う部分 (場所・読み取り・ロック・書き込み) だけを持つ形にしたもの。プラグインは別々に配布するので、
 ファイルは共有しない。
 
-書き込みは、関数 `transaction` が返す `Transaction` の `write` だけで行う。ファイル `lock` の排他ロックを取ってから、同じ
-ディレクトリの一時ファイルに書いて `os.replace` で名前を変える。
+書き込みは、関数 `transaction` が返す `Transaction` の `write` (JSON のファイル) と `write_text` (削除のシェルスクリプト)
+だけで行う。ファイル `lock` の排他ロックを取ってから、同じディレクトリの一時ファイルに書いて `os.replace` で名前を変える。
 
 読み取りは、ファイルが無いことと壊れていることを区別する。無ければ None を返し、壊れていれば `Corrupt` を送出する。壊れた
 ファイルを空として扱うと、利用者が書いた内容を上書きして失うことがあるため (ファイル
@@ -91,15 +91,15 @@ def read(name):
     return _read_file(os.path.join(home(), name))
 
 
-def _write_atomic(path, data):
-    """同じディレクトリの一時ファイルに書いてから名前を変える。途中で失敗したら一時ファイルを消し、元のファイルを残す。"""
+def _write_atomic(path, content):
+    """バイト列 content を、同じディレクトリの一時ファイルに書いてから名前を変える。途中で失敗したら一時ファイルを消し、元の
+    ファイルを残す。一時ファイルは tempfile.mkstemp が作るので、ファイルのモードは 0600 になる。"""
     directory = os.path.dirname(path)
     os.makedirs(directory, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.", suffix=".tmp", dir=directory)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(dumps(data))
-            f.write("\n")
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
             f.flush()
             os.fsync(f.fileno())
         os.replace(temporary, path)
@@ -119,7 +119,16 @@ class Transaction:
         return _read_file(os.path.join(self.directory, name))
 
     def write(self, name, data):
-        _write_atomic(os.path.join(self.directory, name), data)
+        """JSON のファイルを書く。"""
+        _write_atomic(os.path.join(self.directory, name), (dumps(data) + "\n").encode("utf-8"))
+
+    def write_text(self, name, text):
+        """テキストのファイル (削除のシェルスクリプト) を、モード 0600 で書く。
+
+        text の surrogate のコードポイントは、元のバイトに戻して書く。UTF-8 として読めない名前のパスを、削除のシェルスクリプトの
+        中で元のパスとして使うため (計画の KTD7)。
+        """
+        _write_atomic(os.path.join(self.directory, name), text.encode("utf-8", errors="surrogateescape"))
 
 
 @contextlib.contextmanager

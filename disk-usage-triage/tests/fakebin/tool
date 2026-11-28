@@ -1,0 +1,26 @@
+#!/bin/sh
+# テストで、ツールのコマンド (go・npm など) の代わりに実行する偽のコマンド (計画
+# docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U7)。テストは、ツールの名前のシンボリックリンクをこのファイルに
+# 向け、そのディレクトリを環境変数 PATH の先頭に足す。何も消さない。
+# - FAKE_TOOL_LOG: 呼び出しごとに、タブで区切った 1 行を追記するファイル。列は、call・コマンドの名前・標準入力が端末か
+#   (tty か notty)・環境変数 GOCACHE・GOMODCACHE・HOMEBREW_CACHE の値 (無ければ <unset>)・引数
+# - FAKE_TOOL_EXIT: 終了コード (デフォルトは 0)
+# - FAKE_TOOL_SLEEP: 終了する前に待機する秒数 (中断を試すため)
+# 標準出力と標準エラー出力に、1 行ずつ書く (ログのファイルに書かれることを試すため)。
+if [ -t 0 ]; then stdin=tty; else stdin=notty; fi
+if [ -n "${FAKE_TOOL_LOG:-}" ]; then
+  {
+    printf 'call\t%s\t%s\t%s\t%s\t%s' "$(basename "$0")" "$stdin" "${GOCACHE-<unset>}" "${GOMODCACHE-<unset>}" \
+      "${HOMEBREW_CACHE-<unset>}"
+    for arg in "$@"; do
+      printf '\t%s' "$arg"
+    done
+    printf '\n'
+  } >> "$FAKE_TOOL_LOG"
+fi
+echo "fake-tool: $(basename "$0") の標準出力"
+echo "fake-tool: $(basename "$0") の標準エラー出力" >&2
+if [ -n "${FAKE_TOOL_SLEEP:-}" ]; then
+  sleep "$FAKE_TOOL_SLEEP"
+fi
+exit "${FAKE_TOOL_EXIT:-0}"

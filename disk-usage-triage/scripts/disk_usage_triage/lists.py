@@ -18,7 +18,7 @@ import re
 import shlex
 import time
 
-from . import config, judge, records, scan as du_scan, store
+from . import commands, config, judge, records, scan as du_scan, store
 
 RUNS = "runs"
 LISTS = "lists"
@@ -94,14 +94,11 @@ def judgment_label(result):
 
 
 def command_text(command):
-    """消すコマンドの表示。ツールのコマンドは環境変数を前に付けた形、rm は rm -rf <パス>。削除のシェルスクリプトで実行する形は U7 で決める。"""
+    """消すコマンドの表示。削除のシェルスクリプトで実行する形 (関数 commands.argv) を、引数ごとにシェルのクォートを付けて並べる
+    (計画の KTD7)。UTF-8 として読めないバイトは \\xff の形にする。"""
     if command is None:
         return None
-    if command["type"] == "rm":
-        words = ["rm", "-rf", command["path"]]
-    else:
-        words = [f"{name}={value}" for name, value in command.get("env", {}).items()] + list(command["args"])
-    text = " ".join(shlex.quote(word) for word in words)
+    text = " ".join(shlex.quote(word) for word in commands.argv(command))
     return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="backslashreplace")
 
 

@@ -19,6 +19,7 @@ references/files.md にある。
   select remove --run <ID> <番号>... 選んだ項目から外す
   select show --run <ID>            選んだ項目を表示する
   judge set --run <ID> <番号> --input-file <ファイル>  一覧の項目に、Claude の判定を記録する
+  script create --run <ID>          選んだ項目から、削除のシェルスクリプトを作る
   hook pre-tool-use                 hook PreToolUse が実行する。削除のシェルスクリプトの実行と書き換えを拒否する
 
 終了コード (計画の KTD14):
@@ -152,6 +153,11 @@ def cmd_select_show(args):
 def cmd_judge_set(args):
     from disk_usage_triage import lists
     return _emit_status(lists.judge_set(args.run, args.number, args.input_file))
+
+
+def cmd_script_create(args):
+    from disk_usage_triage import script
+    return _emit_status(script.create(args.run))
 
 
 def cmd_hook_pre_tool_use(args):
@@ -394,6 +400,36 @@ def build_parser():
     p.add_argument("number", metavar="番号", help="判定を記録する一覧の項目の番号 (例: A3)")
     p.add_argument("--input-file", required=True,
                    help="Claude が Write ツールで書いた入力の JSON のファイル (config show の inputs_dir の下に置く)")
+
+    g = groups.add_parser("script", help="削除のシェルスクリプトを作る").add_subparsers(dest="command", required=True)
+    p = _add(g, "create", cmd_script_create,
+             "選んだ項目から、削除のシェルスクリプト (トリアージのディレクトリのファイル disk-usage-triage-delete.sh) を作る。\n"
+             "利用者が中身を確認してから端末で実行するもので、Claude は実行しない。選んだ項目ごとに、判定を求め直し、select add と\n"
+             "同じ選べない理由の検査をもう一度行い、選べない項目は入れずに理由を excluded に書く (選んだ項目からは外さない)。\n"
+             "入れたディレクトリの項目は、今の判定が判定表の「消してよい」の項目を除いて、利用者の「消してよい」として記録する。\n"
+             "通常の実行をする前 (結果のファイルが無い間) は作り直せ、作り直すと削除のシェルスクリプトを置き換える。\n"
+             "様式と削除のシェルスクリプトの振る舞いは、文書 references/files.md の節「削除のシェルスクリプト」にある。\n"
+             "項目の下にアプリの worktree があるかを、項目ごとに時間の上限 (設定の timeout_seconds 秒) の中で探すので、全体では\n"
+             f"{_BACKGROUND}",
+             "  run              トリアージの ID\n"
+             "  script           削除のシェルスクリプト {path (絶対パス), created_at, expires_at (この時刻を過ぎると実行しても\n"
+             "                   何も消さない)}。作らなかったときは null\n"
+             "  commands         利用者が端末で実行するコマンド {dry_run, run}。作らなかったときは null。Claude は会話で示すだけで、\n"
+             "                   ツールの入力には書かない\n"
+             "  table            入れた項目の表 (Markdown。実行する順)。スキルはそのまま示す。作らなかったときは null\n"
+             "  items            入れた項目の配列 (実行する順)。要素は {order, number, path, display, bytes, size, judgment,\n"
+             "                   judgment_label, reason, kind (tool か rm), command_text, impact, process_names, claude_command}\n"
+             "  claude_commands  Claude が書いたコマンドの項目の配列。要素は {number, display, command_text, impact, reason,\n"
+             "                   decided_on}\n"
+             "  excluded         入れなかった項目の配列。要素は {number, display, reasons (理由の配列)}\n"
+             "  recorded         利用者の「消してよい」を記録した項目の配列。要素は {number, display, previous (置き換えた記録の\n"
+             "                   {judgment, decided_by, decided_on}。無かったときは null)}\n"
+             "  summary          入れた項目の全体 {count, bytes, size}。作らなかったときは null\n"
+             "  errors           作らなかった理由の配列",
+             _exit_help("作った (入れなかった項目があっても、excluded に理由を書いて 0 で終了する)",
+                        "トリアージが無い・設定か記録が無いか壊れている・一覧か選んだ項目のファイルが壊れている・\n"
+                        "     選んだ項目が無い・入れられる項目が無い・削除のシェルスクリプトを実行した後 (新しいトリアージで調べ直す)"))
+    p.add_argument("--run", required=True, help=_RUN_HELP)
 
     g = groups.add_parser("hook", help="hook が実行する").add_subparsers(dest="command", required=True)
     _add(g, "pre-tool-use", cmd_hook_pre_tool_use,

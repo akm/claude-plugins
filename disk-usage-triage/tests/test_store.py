@@ -97,6 +97,16 @@ class AtomicWriteTest(TriageCase):
         self.assertIn("caf\\udcff", text)
         self.assertIn("値", text, "日本語はエスケープしないこと")
 
+    def test_write_text(self):
+        """テキストのファイル (削除のシェルスクリプト) は、モード 0600 で書き、surrogate のコードポイントを元のバイトに戻して書く
+        (計画の KTD7)。"""
+        with store.transaction() as tx:
+            tx.write_text("script.sh", "#!/bin/bash\n# 値 caf\udcff\n")
+        path = os.path.join(self.home, "script.sh")
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), "#!/bin/bash\n# 値 caf".encode("utf-8") + b"\xff\n")
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
     def test_dumps_escapes_only_surrogates(self):
         self.assertEqual(store.dumps({"a": "\udc80値\udcff"}), '{\n  "a": "\\udc80値\\udcff"\n}')
 

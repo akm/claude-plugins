@@ -9,6 +9,8 @@
   定数と検査に一致する (計画の U4)
 - 文書 `disk-usage-triage/references/files.md` の一覧と選んだ項目のキーの表と例が、モジュール lists の定数と検査に一致する
   (計画の U6)
+- 文書 `disk-usage-triage/references/files.md` の削除のシェルスクリプト・`before.json`・`results.tsv` の表と例が、モジュール
+  script の定数と検査に一致する (計画の U7)
 - 時間の上限を使うサブコマンドの --help に、Bash ツールのバックグラウンドで実行することが書いてある (計画の KTD15)
 - 入口 (ファイル `disk-usage-triage/scripts/disk_usage_triage.py`) の docstring のサブコマンドの一覧と、サブコマンドごとの
   --help が、引数・出力・終了コードを示す (計画の KTD14)
@@ -32,7 +34,7 @@ from unittest import mock
 
 from triage_case import ENTRY, HERE
 
-from disk_usage_triage import config, judge, lists, records  # noqa: E402
+from disk_usage_triage import config, judge, lists, records, script  # noqa: E402
 
 REFERENCES = os.path.join(HERE, "..", "references")
 
@@ -186,6 +188,37 @@ class ListsDocTest(unittest.TestCase):
         self.assertEqual(lists.selection_errors(examples[0]), [], "例が様式どおりであること")
 
 
+class ScriptDocTest(unittest.TestCase):
+    """文書 references/files.md の削除のシェルスクリプトとその結果の節 (様式の SSOT) と、モジュール script の定数と検査が
+    一致する (計画の U7)。"""
+
+    def setUp(self):
+        self.doc = read_reference("files.md")
+
+    def test_before_keys_and_example(self):
+        text = section(self.doc, "### `before.json`")
+        self.assertEqual(key_names(text)[:len(script.BEFORE_KEYS)], list(script.BEFORE_KEYS))
+        self.assertEqual(key_names(text, "項目のキー:"), list(script.BEFORE_ITEM_KEYS))
+        examples = json_blocks(text)
+        self.assertEqual(len(examples), 1)
+        self.assertEqual(script.before_errors(examples[0]), [], "例が様式どおりであること")
+        kinds = re.findall(r"`([a-z]+)`", dict(table_rows(text.split("項目のキー:", 1)[1], "| キー | 値 |"))["`kind`"])
+        self.assertEqual(kinds, list(script.KINDS))
+
+    def test_result_lines(self):
+        text = section(self.doc, "### `results.tsv`")
+        kinds = [cells[0].strip("`") for cells in table_rows(text, "| 行の種類 (1 列目) | 2 列目以降 |")]
+        self.assertEqual(kinds, list(script.RESULT_LINE_KINDS))
+        results = re.search(r"結果は、((?:`[a-z]+` \([^)]*\)・?)+) のどれか", text).group(1)
+        self.assertEqual(re.findall(r"`([a-z]+)`", results), list(script.ITEM_RESULTS))
+
+    def test_script_exit_codes(self):
+        text = section(self.doc, "### 削除のシェルスクリプト (`disk-usage-triage-delete.sh`)")
+        codes = [int(cells[0]) for cells in table_rows(text, "| 終了コード | 意味 |")]
+        self.assertEqual(codes, list(script.SCRIPT_EXIT_CODES))
+        self.assertIn(f"{script.MAX_AGE_SECONDS:,} 秒", text)
+
+
 class JudgmentTableDocTest(unittest.TestCase):
     """文書 references/judgment-table.md (判定表の様式の SSOT) と、モジュール judge の定数と検査が一致する (計画の U3)。"""
 
@@ -244,7 +277,7 @@ class SkillListingDocTest(unittest.TestCase):
                 self.assertRegex(front, r"\ndescription: .+\n")
 
 
-GROUPS = ("config", "records", "run", "list", "select", "judge", "hook")  # 下にサブコマンドを持つグループ
+GROUPS = ("config", "records", "run", "list", "select", "judge", "script", "hook")  # 下にサブコマンドを持つグループ
 
 
 def entry_subcommands():
@@ -292,9 +325,9 @@ class EntryHelpTest(unittest.TestCase):
                 self.assertEqual(codes, ["0", "3", "4"], "終了コードは 0・3・4 の 3 つを示すこと")
 
     def test_background_subcommands(self):
-        """時間の上限を使うサブコマンド (du を実行する scan と、下の階層を探す select add) の --help に、Bash ツールの
-        バックグラウンドで実行することを書く。ほかのサブコマンドには書かない (計画の KTD15)。"""
-        background = {("scan",), ("select", "add")}
+        """時間の上限を使うサブコマンド (du を実行する scan と、下の階層を探す select add・script create) の --help に、Bash
+        ツールのバックグラウンドで実行することを書く。ほかのサブコマンドには書かない (計画の KTD15)。"""
+        background = {("scan",), ("select", "add"), ("script", "create")}
         for entry in entry_subcommands():
             with self.subTest(command=" ".join(entry)):
                 text = run_entry(*entry, "--help").stdout
