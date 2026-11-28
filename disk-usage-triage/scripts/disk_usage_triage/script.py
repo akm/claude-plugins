@@ -495,6 +495,24 @@ def _previous(previous):
     return {key: previous[key] for key in ("judgment", "decided_by", "decided_on")}
 
 
+def _require_entries(entries, excluded):
+    """入れられる項目が 1 つも無ければ、作らないことと、入れなかった項目ごとの理由を示す lists.Rejected を送出する。"""
+    if not entries:
+        raise lists.Rejected(["削除のシェルスクリプトに入れられる項目が無いので、作らない"]
+                             + [f"{e['number']} ({e['display']}): {'。'.join(e['reasons'])}" for e in excluded])
+
+
+def _still_same(entry, excluded):
+    """項目が、作るときの確認と同じディレクトリのままか。違えば、理由を excluded に足して False を返す。"""
+    identity, reasons = _identity(entry["path"])
+    if not reasons and identity != entry["identity"]:
+        reasons = ["作るときの確認の後に、別のディレクトリに置き換わった"]
+    if reasons:
+        excluded.append({"number": entry["number"], "display": lists.display_path(entry["path"]), "reasons": reasons})
+        return False
+    return True
+
+
 def create(run, *, now=None, today=None, clock=time.monotonic):
     """サブコマンド script create。選んだ項目から削除のシェルスクリプトを作る (計画の R10・R12・R21・R37・KTD7・KTD13・KTD17)。
 
@@ -518,22 +536,24 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
                 excluded.append({"number": item["number"], "display": lists.display_path(item["path"]), "reasons": reasons})
             else:
                 entries.append(entry)
-        if not entries:
-            raise lists.Rejected(["削除のシェルスクリプトに入れられる項目が無いので、作らない"]
-                                 + [f"{e['number']} ({e['display']}): {'。'.join(e['reasons'])}" for e in excluded])
-        entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
-        moment = now or datetime.datetime.now().astimezone()
-        text = render(run, entries, moment)
-        # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目は記録しない (計画の R21)
-        targets = [entry for entry in entries
-                   if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")]
-        # 親のディレクトリの記録で判定が決まった項目の新しい記録には、その判定のプロセス名と影響を持たせる (計画の R21)
-        inherit = {entry["path"]: {"process_names": list(entry["result"]["process_names"]),
-                                   "impact": entry["result"]["impact"]}
-                   for entry in targets
-                   if entry["result"]["source"] == "record" and entry["result"]["record"]["path"] != entry["path"]}
+        _require_entries(entries, excluded)
         with store.transaction() as tx:
             _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
+            # 作るときの確認の後 (ほかの項目の下を探している間など) に、項目のディレクトリが消えるか置き換わることがある
+            # ので、ロックの中でもう一度確認し、合わない項目は入れずに理由を返す
+            entries = [entry for entry in entries if _still_same(entry, excluded)]
+            _require_entries(entries, excluded)
+            entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
+            moment = now or datetime.datetime.now().astimezone()
+            text = render(run, entries, moment)
+            # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目は記録しない (計画の R21)
+            targets = [entry for entry in entries
+                       if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")]
+            # 親のディレクトリの記録で判定が決まった項目の新しい記録には、その判定のプロセス名と影響を持たせる (計画の R21)
+            inherit = {entry["path"]: {"process_names": list(entry["result"]["process_names"]),
+                                       "impact": entry["result"]["impact"]}
+                       for entry in targets
+                       if entry["result"]["source"] == "record" and entry["result"]["record"]["path"] != entry["path"]}
             data, written, errors = records.prepare_deletable(tx, [entry["path"] for entry in targets], env=ctx.env,
                                                               today=today, inherit=inherit)
             if errors:

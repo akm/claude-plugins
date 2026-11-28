@@ -27,7 +27,7 @@ from unittest import mock
 from test_lists import ListsCase, user_record
 from triage_case import HERE
 
-from disk_usage_triage import records, script, store  # noqa: E402
+from disk_usage_triage import lists, records, script, store  # noqa: E402
 
 FAKEBIN = os.path.join(HERE, "fakebin")
 PLUGIN = os.path.realpath(os.path.join(HERE, ".."))
@@ -390,6 +390,27 @@ class CreateTest(ScriptCase):
         payload = self.create(run)  # 作り直すと、項目そのものの記録で判定が決まる
         self.assertEqual(payload["items"][0]["process_names"], ["Example"])
         self.assertRegex(self.script_text(run), r"(?m)^item B1 \S+ \S+ 1 Example \\$")
+
+    def test_item_removed_during_create_is_excluded(self):
+        """作るときの確認の後に項目のディレクトリが消えると、その項目だけを入れずに理由を返し、ほかの項目で作る
+        (files.md の節「削除のシェルスクリプト」の「作る・作り直す」)。"""
+        run = self.prepare("A2", "A3")
+        original = lists.blockers
+
+        def blockers(path, result, ctx, clock):  # A3 の下を探している間に、A2 のディレクトリが消える
+            if path == self.paths["com.example.app"]:
+                shutil.rmtree(self.paths["Homebrew"])
+            return original(path, result, ctx, clock)
+
+        with mock.patch.object(lists, "blockers", side_effect=blockers):
+            result = script.create(run)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual([item["number"] for item in result["items"]], ["A3"])
+        self.assertEqual([entry["number"] for entry in result["excluded"]], ["A2"])
+        self.assertIn("無い", result["excluded"][0]["reasons"][0])
+        self.assertNotIn("item A2 ", self.script_text(run))
+        self.assertEqual([item["id"] for item in self.read_home(os.path.join("runs", run, script.BEFORE))["items"]],
+                         ["A3"])
 
     def test_failed_script_write_keeps_records(self):
         """削除のシェルスクリプトの書き込みが失敗すると、記録は変わらず、削除のシェルスクリプトも無い (計画の KTD13)。"""
