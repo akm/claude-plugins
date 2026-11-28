@@ -373,6 +373,24 @@ class CreateTest(ScriptCase):
         self.assertEqual(code, 3)
         self.assertIn("新しいトリアージ", payload["errors"][0])
 
+    def test_new_record_keeps_parent_process_names(self):
+        """親のディレクトリの記録 (プロセス名付き) で判定が決まった項目を記録すると、新しい記録にプロセス名と影響を
+        引き継ぐ。作り直した削除のシェルスクリプトにも、アプリの起動の再確認が残る (計画の R21・R39)。"""
+        example = self.paths["com.example.app"]
+        child = self.make_dir("user-home", "Library", "Caches", "com.example.app", "Cache")
+        run = self.prepare(records=self.default_records(process_names=["Example"]))
+        self.du_responses([self.du(example, [("Cache", 50)])])
+        self.scan_ok(run, "--item", "A3")
+        self.select(run, "B1")
+        self.create(run)
+        stored = {r["target"]["path"]: r for r in self.read_home("records.json")["records"]}
+        self.assertEqual((stored[child]["decided_by"], stored[child]["judgment"]), ("user", "deletable"))
+        self.assertEqual(stored[child]["process_names"], ["Example"])
+        self.assertEqual(stored[child]["impact"], "次に起動したときに作り直す")
+        payload = self.create(run)  # 作り直すと、項目そのものの記録で判定が決まる
+        self.assertEqual(payload["items"][0]["process_names"], ["Example"])
+        self.assertRegex(self.script_text(run), r"(?m)^item B1 \S+ \S+ 1 Example \\$")
+
     def test_failed_script_write_keeps_records(self):
         """削除のシェルスクリプトの書き込みが失敗すると、記録は変わらず、削除のシェルスクリプトも無い (計画の KTD13)。"""
         run = self.prepare("A3", "A2")

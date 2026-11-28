@@ -527,10 +527,15 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
         # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目は記録しない (計画の R21)
         targets = [entry for entry in entries
                    if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")]
+        # 親のディレクトリの記録で判定が決まった項目の新しい記録には、その判定のプロセス名と影響を持たせる (計画の R21)
+        inherit = {entry["path"]: {"process_names": list(entry["result"]["process_names"]),
+                                   "impact": entry["result"]["impact"]}
+                   for entry in targets
+                   if entry["result"]["source"] == "record" and entry["result"]["record"]["path"] != entry["path"]}
         with store.transaction() as tx:
             _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
             data, written, errors = records.prepare_deletable(tx, [entry["path"] for entry in targets], env=ctx.env,
-                                                              today=today)
+                                                              today=today, inherit=inherit)
             if errors:
                 raise lists.Rejected(errors)
             # 古い削除のシェルスクリプト → before.json → 削除のシェルスクリプト → records.json の順に書く。書き込みは 1 つずつ
