@@ -7,8 +7,8 @@
 このプラグインで使う部分 (場所・読み取り・ロック・書き込み) だけを持つ形にしたもの。プラグインは別々に配布するので、
 ファイルは共有しない。
 
-書き込みは、関数 `transaction` が返す `Transaction` の `write` (JSON のファイル) と `write_text` (削除のシェルスクリプト)
-だけで行う。ファイル `lock` の排他ロックを取ってから、同じディレクトリの一時ファイルに書いて `os.replace` で名前を変える。
+書き込みは、関数 `transaction` が返す `Transaction` の `write` (JSON のファイル)・`write_text` (削除のシェルスクリプト)・
+`remove` (ファイルを消す) だけで行う。ファイル `lock` の排他ロックを取ってから、同じディレクトリの一時ファイルに書いて `os.replace` で名前を変える。
 
 読み取りは、ファイルが無いことと壊れていることを区別する。無ければ None を返し、壊れていれば `Corrupt` を送出する。壊れた
 ファイルを空として扱うと、利用者が書いた内容を上書きして失うことがあるため (ファイル
@@ -129,6 +129,11 @@ class Transaction:
         中で元のパスとして使うため (計画の KTD7)。
         """
         _write_atomic(os.path.join(self.directory, name), text.encode("utf-8", errors="surrogateescape"))
+
+    def remove(self, name):
+        """ファイルを消す。無ければ何もしない。"""
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(self.directory, name))
 
 
 @contextlib.contextmanager

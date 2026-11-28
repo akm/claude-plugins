@@ -382,19 +382,21 @@ def _user_record(current, normalized, judgment, reason, decided_on):
     return record, previous
 
 
-def add_deletable(tx, paths, *, env, today=None):
-    """ロックを取った tx (store.Transaction) の中で、ディレクトリ paths のそれぞれに、利用者の「消してよい」を記録する (計画の R21)。
+def prepare_deletable(tx, paths, *, env, today=None):
+    """ロックを取った tx (store.Transaction) の中で、ディレクトリ paths のそれぞれに、利用者の「消してよい」を記録したときの
+    records.json の中身を求める (計画の R21)。何も書かない。書くのは関数 save。
 
-    削除のシェルスクリプトを作るときに、モジュール script が、削除のシェルスクリプト・before.json と同じロックの中で呼ぶ。
-    paths は、シンボリックリンクを解決した絶対パス。env は保護の一覧 (judge.environment の返り値)。既にある記録は、関数
-    add_user と同じく、判定・だれが決めたか・日付だけを変えて残す。
-    返り値: (記録ごとの {record, previous} の配列, 誤りの配列)。records.json が壊れているか、記録できないパスが 1 つでもあれば、
-    何も書かずに誤りを返す。
+    削除のシェルスクリプトを作るときに、モジュール script が使う。書く前に記録できるかを確認し、削除のシェルスクリプトと
+    before.json を書いてから records.json を書くため (書く順の理由は計画の KTD13)。paths は、シンボリックリンクを解決した
+    絶対パス。env は保護の一覧 (judge.environment の返り値)。既にある記録は、関数 add_user と同じく、判定・だれが決めたか・
+    日付だけを変えて残す。
+    返り値: (records.json に書く中身。記録が無ければ None, 記録ごとの {record, previous} の配列, 誤りの配列)。records.json が
+    壊れているか、記録できないパスが 1 つでもあれば、中身を None、記録の配列を空にして誤りを返す。
     """
     try:
         current = _check_stored(tx.read(RECORDS))
     except store.Corrupt as e:
-        return [], [str(e)]
+        return None, [], [str(e)]
     decided_on = _today(today)
     written, errors = [], []
     for value in paths:
@@ -406,10 +408,15 @@ def add_deletable(tx, paths, *, env, today=None):
         current = [r for r in current if r is not previous] + [record]
         written.append({"record": record, "previous": previous})
     if errors:
-        return [], errors
-    if written:
-        tx.write(RECORDS, {"version": store.VERSION, "records": current})
-    return written, []
+        return None, [], errors
+    if not written:
+        return None, [], []
+    return {"version": store.VERSION, "records": current}, written, []
+
+
+def save(tx, data):
+    """関数 prepare_deletable が求めた records.json の中身 data を、ロックを取った tx の中で書く。"""
+    tx.write(RECORDS, data)
 
 
 def claude_input_errors(data):

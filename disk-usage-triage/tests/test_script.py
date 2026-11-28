@@ -22,11 +22,12 @@ import stat
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 from test_lists import ListsCase, user_record
 from triage_case import HERE
 
-from disk_usage_triage import script  # noqa: E402
+from disk_usage_triage import records, script, store  # noqa: E402
 
 FAKEBIN = os.path.join(HERE, "fakebin")
 PLUGIN = os.path.realpath(os.path.join(HERE, ".."))
@@ -371,6 +372,40 @@ class CreateTest(ScriptCase):
         code, payload, _ = self.cli("script", "create", "--run", run)
         self.assertEqual(code, 3)
         self.assertIn("新しいトリアージ", payload["errors"][0])
+
+    def test_failed_script_write_keeps_records(self):
+        """削除のシェルスクリプトの書き込みが失敗すると、記録は変わらず、削除のシェルスクリプトも無い (計画の KTD13)。"""
+        run = self.prepare("A3", "A2")
+        before = self.read_home("records.json")
+        with mock.patch.object(store.Transaction, "write_text", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(OSError):
+                script.create(run)
+        self.assertEqual(self.read_home("records.json"), before, "削除のシェルスクリプトの無い記録を残さない")
+        self.assertFalse(os.path.exists(self.run_file(run, script.SCRIPT)))
+
+    def test_failed_rewrite_removes_old_script(self):
+        """作り直しで削除のシェルスクリプトの書き込みが失敗しても、古い削除のシェルスクリプトを、新しい before.json と組に
+        して残さない (計画の KTD13)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        code, _, stderr = self.cli("select", "remove", "--run", run, "A1")
+        self.assertEqual(code, 0, stderr)
+        with mock.patch.object(store.Transaction, "write_text", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(OSError):
+                script.create(run)
+        self.assertFalse(os.path.exists(self.run_file(run, script.SCRIPT)))
+
+    def test_failed_records_write_keeps_pair(self):
+        """記録の書き込みが失敗しても、削除のシェルスクリプトと before.json は、同じ作成の組になっている (計画の KTD13)。"""
+        run = self.prepare("A3", "A2")
+        with mock.patch.object(records, "save", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(OSError):
+                script.create(run)
+        before = self.read_home(os.path.join("runs", run, script.BEFORE))
+        self.assertEqual([item["id"] for item in before["items"]], ["A2", "A3"])
+        text = self.script_text(run)
+        self.assertIn("ITEM_IDS='A2 A3'", text)
+        self.assertEqual(self.read_home("records.json")["records"][0]["decided_by"], "claude", "記録は変わらない")
 
     def test_before_json(self):
         """before.json に、入れた項目の ID・パス・一覧の使用量・一覧を作った時刻・種類を書く (計画の KTD13)。"""

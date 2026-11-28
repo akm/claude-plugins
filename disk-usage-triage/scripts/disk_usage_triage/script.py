@@ -529,11 +529,18 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
                    if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")]
         with store.transaction() as tx:
             _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
-            written, errors = records.add_deletable(tx, [entry["path"] for entry in targets], env=ctx.env, today=today)
+            data, written, errors = records.prepare_deletable(tx, [entry["path"] for entry in targets], env=ctx.env,
+                                                              today=today)
             if errors:
                 raise lists.Rejected(errors)
-            tx.write_text(lists.run_file(run, SCRIPT), text)
+            # 古い削除のシェルスクリプト → before.json → 削除のシェルスクリプト → records.json の順に書く。書き込みは 1 つずつ
+            # 確定し、後の書き込みが失敗しても前の書き込みは戻らない。この順なら、途中で失敗しても、削除のシェルスクリプトが
+            # あれば before.json がそれに対応し、削除のシェルスクリプトの無い記録が残らない (計画の KTD13)
+            tx.remove(lists.run_file(run, SCRIPT))
             tx.write(lists.run_file(run, BEFORE), _before(entries, moment))
+            tx.write_text(lists.run_file(run, SCRIPT), text)
+            if data is not None:
+                records.save(tx, data)
         views = [_item_view(order, entry) for order, entry in enumerate(entries, start=1)]
         script_path = path(run)
         total = sum(entry["bytes"] for entry in entries)
