@@ -431,6 +431,58 @@ class CreateTest(ScriptCase):
         self.assertIn("選んだ項目から外された", result["excluded"][0]["reasons"][0])
         self.assertNotIn("item A2 ", self.script_text(run))
 
+    def test_item_selected_during_create_is_excluded(self):
+        """作っている間に選んだ項目に足された項目は、入れずに理由を返す。選んだ項目に入っているのに削除のシェルスクリプトに
+        無いことを、利用者に示すため (計画の R12)。"""
+        run = self.prepare("A2", "A3")
+        original = lists.blockers
+        added = []
+
+        def blockers(path, result, ctx, clock):  # A3 の下を探している間に、A1 を選ぶ
+            if path == self.paths["com.example.app"] and not added:
+                added.append(lists.select_add(run, ["A1"]))
+            return original(path, result, ctx, clock)
+
+        with mock.patch.object(lists, "blockers", side_effect=blockers):
+            result = script.create(run)
+        self.assertEqual(added[0]["status"], "ok", added[0]["errors"])
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual([item["number"] for item in result["items"]], ["A2", "A3"])
+        self.assertEqual([entry["number"] for entry in result["excluded"]], ["A1"])
+        self.assertIn("選んだ項目に足された", result["excluded"][0]["reasons"][0])
+        self.assertNotIn("item A1 ", self.script_text(run))
+        self.assertIn("A1", [item["number"] for item in lists.read_selection(run)], "足した項目は選んだ項目に残る")
+
+    def test_item_reselected_with_other_number_is_excluded(self):
+        """作っている間に、項目を外して同じパスを別の番号で選び直すと、前の番号の項目も選び直した項目も入れない。
+        削除のシェルスクリプトと before.json に、選んだ項目に無い番号を書かないため (計画の R12)。"""
+        example = self.paths["com.example.app"]
+        self.make_dir("user-home", "Library", "Caches", "com.example.app", "Cache")
+        run = self.prepare()
+        self.du_responses([self.du(example, [("Cache", 50)])])
+        self.scan_ok(run, "--item", "A3")
+        self.scan_ok(run, "--item", "A3")  # 同じ項目をもう一度調べると、新しい一覧 C を作る
+        self.select(run, "A2", "B1")
+        original = lists.blockers
+        changed = []
+
+        def blockers(path, result, ctx, clock):  # A2 の下を探している間に、B1 を外し、同じパスの C1 を選ぶ
+            if path == self.paths["Homebrew"] and not changed:
+                changed.append(lists.select_remove(run, ["B1"]))
+                changed.append(lists.select_add(run, ["C1"]))
+            return original(path, result, ctx, clock)
+
+        with mock.patch.object(lists, "blockers", side_effect=blockers):
+            result = script.create(run)
+        self.assertEqual([payload["status"] for payload in changed], ["ok", "ok"])
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual([item["number"] for item in result["items"]], ["A2"])
+        self.assertEqual([entry["number"] for entry in result["excluded"]], ["B1", "C1"])
+        self.assertIn("選んだ項目から外された", result["excluded"][0]["reasons"][0])
+        self.assertIn("選んだ項目に足された", result["excluded"][1]["reasons"][0])
+        self.assertEqual([item["id"] for item in self.read_home(os.path.join("runs", run, script.BEFORE))["items"]],
+                         ["A2"])
+
     def test_failed_script_write_keeps_records(self):
         """削除のシェルスクリプトの書き込みが失敗すると、記録は変わらず、削除のシェルスクリプトも無い (計画の KTD13)。"""
         run = self.prepare("A3", "A2")

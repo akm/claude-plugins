@@ -502,11 +502,12 @@ def _require_entries(entries, excluded):
                              + [f"{e['number']} ({e['display']}): {'。'.join(e['reasons'])}" for e in excluded])
 
 
-def _still_valid(entry, selected_paths, excluded):
-    """ロックの中で確認し直す。項目がまだ選んだ項目にあり、作るときの確認と同じディレクトリのままか。違えば、理由を
-    excluded に足して False を返す。作るときの確認の後 (ほかの項目の下を探している間など) に、項目が選んだ項目から
-    外されるか、ディレクトリが消えるか置き換わることがあるため (計画の R10・R12)。"""
-    if entry["path"] not in selected_paths:
+def _still_valid(entry, selected, excluded):
+    """ロックの中で確認し直す。項目がまだ同じ番号で選んだ項目 (selected。番号とパスの組の集合) にあり、作るときの確認と
+    同じディレクトリのままか。違えば、理由を excluded に足して False を返す。作るときの確認の後 (ほかの項目の下を探して
+    いる間など) に、項目が選んだ項目から外されるか、ディレクトリが消えるか置き換わることがあるため (計画の R10・R12)。
+    番号も比べるのは、外した項目を別の番号で選び直したときに、選んだ項目に無い番号を書かないため。"""
+    if (entry["number"], entry["path"]) not in selected:
         reasons = ["作っている間に、選んだ項目から外された"]
     else:
         identity, reasons = _identity(entry["path"])
@@ -544,8 +545,14 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
         _require_entries(entries, excluded)
         with store.transaction() as tx:
             _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
-            selected_paths = {item["path"] for item in lists.read_selection(run, tx)}
-            entries = [entry for entry in entries if _still_valid(entry, selected_paths, excluded)]
+            current = lists.read_selection(run, tx)
+            pairs = {(item["number"], item["path"]) for item in current}
+            entries = [entry for entry in entries if _still_valid(entry, pairs, excluded)]
+            # 作るときの確認の後に足された項目は確認していないので入れず、選んだ項目にあるのに入れなかったことを示す
+            known = {(item["number"], item["path"]) for item in selected}
+            excluded.extend({"number": item["number"], "display": lists.display_path(item["path"]),
+                             "reasons": ["作っている間に、選んだ項目に足された。入れるには、script create をもう一度実行する"]}
+                            for item in current if (item["number"], item["path"]) not in known)
             _require_entries(entries, excluded)
             entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
             moment = now or datetime.datetime.now().astimezone()
