@@ -617,6 +617,18 @@ def blockers(path, result, ctx, clock):
             or judge.below_blockers(path, timeout=ctx.timeout, clock=clock))
 
 
+def _drop_script(tx, run):
+    """選んだ項目を変えたときに、通常の実行をする前 (結果のファイルが無い間) の削除のシェルスクリプトと before.json を消す
+    (計画の R10)。前に示した実行のコマンドで、選ぶのをやめた項目を消さないようにするため。消したら True を返す。"""
+    from . import script as deletion  # モジュール script は、このモジュールを読み込むので、ここで読み込む
+    if os.path.exists(os.path.join(store.home(), run_file(run, deletion.RESULTS))):
+        return False
+    existed = os.path.exists(os.path.join(store.home(), run_file(run, deletion.SCRIPT)))
+    tx.remove(run_file(run, deletion.SCRIPT))
+    tx.remove(run_file(run, deletion.BEFORE))
+    return existed
+
+
 def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clock=time.monotonic):
     """サブコマンド select add。番号の項目か、一覧 all_deletable の「消してよい」の項目を選ぶ (R10〜R12)。
 
@@ -625,7 +637,7 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
     選ばずに理由を返し、選べる項目は選ぶ。形の誤りか存在しない番号が 1 つでもあれば、何も選ばない (R12)。
     """
     base = {"run": run, "added": [], "already": [], "replaced": [], "rejected": [], "others_deletable": None,
-            "selection": None}
+            "script_removed": False, "selection": None}
     try:
         check_run(run)
         ctx = load_context()
@@ -682,6 +694,7 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
                 base["added"].append(item_view(number, item, result))
             if base["added"]:
                 tx.write(run_file(run, SELECTION), {"version": store.VERSION, "items": current})
+                base["script_removed"] = _drop_script(tx, run)
         base["selection"] = _summary(current)
         return {"status": "ok", **base, "errors": []}
     except Rejected as e:
@@ -691,7 +704,7 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
 
 def select_remove(run, numbers):
     """サブコマンド select remove。番号の項目を、選んだ項目から外す。選んでいない項目は、何もせずにそのことを返す。"""
-    base = {"run": run, "removed": [], "not_selected": [], "selection": None}
+    base = {"run": run, "removed": [], "not_selected": [], "script_removed": False, "selection": None}
     try:
         check_run(run)
         targets = Lists(run).resolve(numbers)
@@ -714,6 +727,7 @@ def select_remove(run, numbers):
                 removed = True
             if removed:
                 tx.write(run_file(run, SELECTION), {"version": store.VERSION, "items": current})
+                base["script_removed"] = _drop_script(tx, run)
         base["selection"] = _summary(current)
         return {"status": "ok", **base, "errors": []}
     except Rejected as e:

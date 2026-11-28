@@ -350,6 +350,7 @@ def build_parser():
              "  others_deletable  --all-deletable で --all が無いときの、31 番目以降 (その他の行) の「消してよい」の項目\n"
              "                    {count, bytes, size}。\n"
              "                    ほかは null\n"
+             "  script_removed    選んだ項目を変えたので、通常の実行をする前の削除のシェルスクリプトを消したか (真偽値)\n"
              "  selection         選んだ項目の全体 {count, bytes, size}。何も選ばなかったとき (終了コード 3) は null\n"
              "  errors            何も選ばなかった理由の配列",
              _exit_help("選んだ (選ばなかった項目があっても、rejected に理由を書いて 0 で終了する)",
@@ -365,6 +366,7 @@ def build_parser():
              "  run           トリアージの ID\n"
              "  removed       外した項目の配列。要素は {number (選んだときの番号), display, size}\n"
              "  not_selected  選んでいなかった項目の配列。要素は {number, display, reason}\n"
+             "  script_removed  選んだ項目を変えたので、通常の実行をする前の削除のシェルスクリプトを消したか (真偽値)\n"
              "  selection     選んだ項目の全体 {count, bytes, size}。何も外さなかったとき (終了コード 3) は null\n"
              "  errors        何も外さなかった理由の配列",
              _exit_help("外した (選んでいない項目があっても 0)",

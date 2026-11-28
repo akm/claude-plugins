@@ -446,6 +446,27 @@ class CreateTest(ScriptCase):
         self.assertIn("ITEM_IDS='A2 A3'", text)
         self.assertEqual(self.read_home("records.json")["records"][0]["decided_by"], "claude", "記録は変わらない")
 
+    def test_selection_change_removes_script(self):
+        """通常の実行をする前に選んだ項目を変えると、削除のシェルスクリプトと before.json を消す。実行した後は消さない
+        (計画の R10)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        code, payload, stderr = self.cli("select", "remove", "--run", run, "A1")
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(payload["script_removed"])
+        self.assertFalse(os.path.exists(self.run_file(run, script.SCRIPT)))
+        self.assertFalse(os.path.exists(self.run_file(run, script.BEFORE)))
+        self.create(run)
+        self.assertTrue(self.select(run, "A3")["script_removed"])
+        self.assertFalse(os.path.exists(self.run_file(run, script.SCRIPT)))
+        self.create(run)
+        with open(self.run_file(run, script.RESULTS), "w", encoding="utf-8") as f:
+            f.write("run-start\t1\t2\n")
+        code, payload, stderr = self.cli("select", "remove", "--run", run, "A3")
+        self.assertEqual(code, 0, stderr)
+        self.assertFalse(payload["script_removed"], "実行した後は、もう一度実行できるように残す (計画の R41)")
+        self.assertTrue(os.path.exists(self.run_file(run, script.SCRIPT)))
+
     def test_before_json(self):
         """before.json に、入れた項目の ID・パス・一覧の使用量・一覧を作った時刻・種類を書く (計画の KTD13)。"""
         run = self.prepare("A2", "A1")
