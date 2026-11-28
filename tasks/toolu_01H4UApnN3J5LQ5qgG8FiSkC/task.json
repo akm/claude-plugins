@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01H4UApnN3J5LQ5qgG8FiSkC",
+  "agent_id": "a285c5d01796324b8",
+  "subagent_type": "general-purpose",
+  "task_description": "判定表のコマンドの文書を調べる",
+  "token_usage": {
+    "input_tokens": 92,
+    "cache_creation_tokens": 238534,
+    "cache_read_tokens": 6820691,
+    "output_tokens": 75967,
+    "api_call_count": 46
+  },
+  "started_at": "2026-11-25T10:54:51.142831+09:00",
+  "completed_at": "2026-11-25T11:09:04.957528+09:00"
+}

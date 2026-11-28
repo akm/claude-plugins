@@ -1,0 +1,1093 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01M8H9RJ4Q9M2F8P4QAZ7P6V44",
+  "session_id": "a86c6904-aa35-4bdb-a2f1-600725ee7c5f",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-28T14:43:21.037453Z",
+  "branch": "main",
+  "checkpoints_count": 21,
+  "save_step_count": 6,
+  "files_touched": [
+    ".github/test-targets.txt",
+    ".github/workflows/doc-structured-bin.yml",
+    ".github/workflows/test.yml",
+    "disk-usage-triage/scripts/disk_usage_triage/__init__.py",
+    "disk-usage-triage/scripts/disk_usage_triage/config.py",
+    "disk-usage-triage/scripts/disk_usage_triage/proc.py",
+    "disk-usage-triage/scripts/disk_usage_triage/store.py",
+    "disk-usage-triage/tests/test_config.py",
+    "disk-usage-triage/tests/test_proc.py",
+    "disk-usage-triage/tests/test_store.py",
+    "doc-structured/.claude-plugin/plugin.json",
+    "doc-structured/README.md",
+    "doc-structured/bin/doc-structured",
+    "doc-structured/docs/decisions.md",
+    "doc-structured/docs/release.md",
+    "doc-structured/hook-scripts/guard-generated.py",
+    "doc-structured/hooks/hooks.json",
+    "doc-structured/rules/doc-structured-docs.md",
+    "doc-structured/rules/doc-structured-domains.md",
+    "doc-structured/rules/doc-structured-impl.md",
+    "doc-structured/scripts/plugin-version-notice",
+    "doc-structured/skills/check/SKILL.md",
+    "doc-structured/skills/generate/SKILL.md",
+    "doc-structured/skills/impl-diff-resolve/SKILL.md",
+    "doc-structured/skills/impl-diff/SKILL.md",
+    "doc-structured/skills/links-fix/SKILL.md",
+    "doc-structured/skills/refs/SKILL.md",
+    "doc-structured/tool/.python-version",
+    "doc-structured/tool/README.md",
+    "doc-structured/tool/pyproject.toml",
+    "doc-structured/tool/src/doc_structured/__init__.py",
+    "doc-structured/tool/src/doc_structured/__main__.py",
+    "doc-structured/tool/src/doc_structured/check.py",
+    "doc-structured/tool/src/doc_structured/cli.py",
+    "doc-structured/tool/src/doc_structured/config.py",
+    "doc-structured/tool/src/doc_structured/cycles.py",
+    "doc-structured/tool/src/doc_structured/dependencies.py",
+    "doc-structured/tool/src/doc_structured/direction.py",
+    "doc-structured/tool/src/doc_structured/documents.py",
+    "doc-structured/tool/src/doc_structured/domains.py",
+    "doc-structured/tool/src/doc_structured/generate.py",
+    "doc-structured/tool/src/doc_structured/generated_header.py",
+    "doc-structured/tool/src/doc_structured/graphs.py",
+    "doc-structured/tool/src/doc_structured/impl_diff.py",
+    "doc-structured/tool/src/doc_structured/impl_resolve.py",
+    "doc-structured/tool/src/doc_structured/length.py",
+    "doc-structured/tool/src/doc_structured/links.py",
+    "doc-structured/tool/src/doc_structured/links_fix.py",
+    "doc-structured/tool/src/doc_structured/markdown.py",
+    "doc-structured/tool/src/doc_structured/names.py",
+    "doc-structured/tool/src/doc_structured/problems.py",
+    "doc-structured/tool/src/doc_structured/references.py",
+    "doc-structured/tool/src/doc_structured/refs.py",
+    "doc-structured/tool/src/doc_structured/schema_actual.py",
+    "doc-structured/tool/src/doc_structured/schema_diff.py",
+    "doc-structured/tool/src/doc_structured/tables.py",
+    "doc-structured/tool/src/doc_structured/yaml_edit.py",
+    "doc-structured/tool/src/doc_structured/yaml_references.py",
+    "doc-structured/tool/src/doc_structured/yamlio.py",
+    "doc-structured/tool/tests/fixtures/library-loans/.claude/akm-claude-plugins/doc-structured/config.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/.gitattributes",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/01-catalog/README.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/01-catalog/domain.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/01-catalog/models.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/01-catalog/schema.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/01-catalog/schema.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/01-catalog/terms.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/01-catalog/unclassified_app_terms.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/README.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/concept.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/dependencies.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/design.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/design/overdue_notice.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/domain.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/functions.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/models.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/reservations/reservation.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/reservations/schema.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/schema.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/schema.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/state-machines-status.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/terms.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/02-loans/unclassified_app_terms.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/03-members/README.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/03-members/domain.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/03-members/functions.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/03-members/models.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/03-members/schema.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/03-members/schema.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/03-members/terms.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/README.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/domains/dependencies.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/glossary.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/system/permissions.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/system/roles.yaml",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/system/schema-actual.md",
+    "doc-structured/tool/tests/fixtures/library-loans/docs/system/schema.md",
+    "doc-structured/tool/tests/fixtures/library-loans/migrations/0001_create_catalog_and_members.sql",
+    "doc-structured/tool/tests/fixtures/library-loans/migrations/0002_create_loans.sql",
+    "doc-structured/tool/tests/test_bin.py",
+    "doc-structured/tool/tests/test_check.py",
+    "doc-structured/tool/tests/test_cli.py",
+    "doc-structured/tool/tests/test_config.py",
+    "doc-structured/tool/tests/test_cycles.py",
+    "doc-structured/tool/tests/test_dependencies.py",
+    "doc-structured/tool/tests/test_direction.py",
+    "doc-structured/tool/tests/test_documents.py",
+    "doc-structured/tool/tests/test_domains.py",
+    "doc-structured/tool/tests/test_generate.py",
+    "doc-structured/tool/tests/test_generated_header.py",
+    "doc-structured/tool/tests/test_gitattributes.py",
+    "doc-structured/tool/tests/test_hook.py",
+    "doc-structured/tool/tests/test_impl_diff.py",
+    "doc-structured/tool/tests/test_impl_diff_cli.py",
+    "doc-structured/tool/tests/test_impl_resolve_add.py",
+    "doc-structured/tool/tests/test_impl_resolve_cli.py",
+    "doc-structured/tool/tests/test_impl_resolve_delete.py",
+    "doc-structured/tool/tests/test_impl_resolve_match.py",
+    "doc-structured/tool/tests/test_impl_resolve_planned.py",
+    "doc-structured/tool/tests/test_length.py",
+    "doc-structured/tool/tests/test_links.py",
+    "doc-structured/tool/tests/test_links_fix.py",
+    "doc-structured/tool/tests/test_markdown.py",
+    "doc-structured/tool/tests/test_names.py",
+    "doc-structured/tool/tests/test_plugin_version_notice.py",
+    "doc-structured/tool/tests/test_references.py",
+    "doc-structured/tool/tests/test_refs.py",
+    "doc-structured/tool/tests/test_rules_docs.py",
+    "doc-structured/tool/tests/test_schema_actual.py",
+    "doc-structured/tool/tests/test_schema_actual_doc.py",
+    "doc-structured/tool/tests/test_schema_actual_postgresql.py",
+    "doc-structured/tool/tests/test_schema_diff.py",
+    "doc-structured/tool/tests/test_schema_docs.py",
+    "doc-structured/tool/tests/test_state_machines.py",
+    "doc-structured/tool/tests/test_tables.py",
+    "doc-structured/tool/tests/test_versions.py",
+    "doc-structured/tool/tests/test_yaml_edit.py",
+    "doc-structured/tool/tests/test_yamlio.py",
+    "doc-structured/tool/tests/tooltest.py",
+    "docs/plans/2026-11-09-2343-feat-slide-deck-plugin-plan.md",
+    "docs/plans/2026-11-13-2156-feat-issue-practice-plugin-plan.md",
+    "gh-notification-dispatch/.claude-plugin/plugin.json",
+    "gh-notification-dispatch/README.md",
+    "gh-notification-dispatch/hooks/hooks.json",
+    "gh-notification-dispatch/references/messages.md",
+    "gh-notification-dispatch/references/records.md",
+    "gh-notification-dispatch/references/sending.md",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/__init__.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/events.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/gh.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/hook.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/messages.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/outbox.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/poll.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/schedule.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/store.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/subscriptions.py",
+    "gh-notification-dispatch/scripts/gh_notification_dispatch/tracked.py",
+    "gh-notification-dispatch/skills/dispatch/SKILL.md",
+    "gh-notification-dispatch/skills/subscribe/SKILL.md",
+    "gh-notification-dispatch/skills/tick/SKILL.md",
+    "gh-notification-dispatch/tests/fake-gh",
+    "gh-notification-dispatch/tests/fakegh_case.py",
+    "gh-notification-dispatch/tests/fixtures/gh/README.md",
+    "gh-notification-dispatch/tests/fixtures/gh/api-user.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/api-user.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/auth-invalid-token.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/auth-invalid-token.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/auth-not-logged-in.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/auth-not-logged-in.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/graphql-bad-field.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/graphql-bad-field.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/graphql-rate-limited.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/graphql-rate-limited.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/network-unreachable.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/network-unreachable.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/notifications-not-modified.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/notifications-not-modified.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-claude-plugins.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-claude-plugins.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-not-found.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-not-found.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-view-not-git.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-view-not-git.stdout",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-view.stderr",
+    "gh-notification-dispatch/tests/fixtures/gh/repo-view.stdout",
+    "gh-notification-dispatch/tests/test_docs.py",
+    "gh-notification-dispatch/tests/test_events.py",
+    "gh-notification-dispatch/tests/test_gh.py",
+    "gh-notification-dispatch/tests/test_hook.py",
+    "gh-notification-dispatch/tests/test_messages.py",
+    "gh-notification-dispatch/tests/test_outbox.py",
+    "gh-notification-dispatch/tests/test_schedule.py",
+    "gh-notification-dispatch/tests/test_store.py",
+    "gh-notification-dispatch/tests/test_subscriptions.py",
+    "gh-notification-dispatch/tests/test_tick.py",
+    "gh-notification-dispatch/tests/test_tracked.py",
+    "issue-practice/.claude-plugin/plugin.json",
+    "issue-practice/README.md",
+    "issue-practice/references/closing-conditions.md",
+    "issue-practice/references/draft-plan.md",
+    "issue-practice/references/issue-bodies.md",
+    "issue-practice/references/record-comments.md",
+    "issue-practice/references/release-plan-table.md",
+    "issue-practice/references/scenarios.md",
+    "issue-practice/references/start-instruction.md",
+    "issue-practice/references/terms.md",
+    "issue-practice/references/workflow.md",
+    "issue-practice/scripts/issue_practice.py",
+    "issue-practice/scripts/issue_practice/__init__.py",
+    "issue-practice/scripts/issue_practice/bodies.py",
+    "issue-practice/scripts/issue_practice/checkboxes.py",
+    "issue-practice/scripts/issue_practice/closecheck.py",
+    "issue-practice/scripts/issue_practice/draft.py",
+    "issue-practice/scripts/issue_practice/gh.py",
+    "issue-practice/scripts/issue_practice/issues.py",
+    "issue-practice/scripts/issue_practice/managing.py",
+    "issue-practice/scripts/issue_practice/mergeplan.py",
+    "issue-practice/scripts/issue_practice/records.py",
+    "issue-practice/scripts/issue_practice/refs.py",
+    "issue-practice/scripts/issue_practice/releaseops.py",
+    "issue-practice/scripts/issue_practice/releaseplan.py",
+    "issue-practice/skills/managing-issue-close/SKILL.md",
+    "issue-practice/skills/managing-issue-plan/SKILL.md",
+    "issue-practice/skills/managing-issue-plan/references/merge-plan.md",
+    "issue-practice/skills/managing-issue-run/SKILL.md",
+    "issue-practice/skills/new-issue/SKILL.md",
+    "issue-practice/skills/release-close/SKILL.md",
+    "issue-practice/skills/release-issue-plan/SKILL.md",
+    "issue-practice/skills/release-issue-plan/references/release-issue.md",
+    "issue-practice/skills/release-plan/SKILL.md",
+    "issue-practice/skills/release-plan/references/release-plan-issue.md",
+    "issue-practice/skills/release-run/SKILL.md",
+    "issue-practice/skills/working-issue/SKILL.md",
+    "issue-practice/tests/fake-gh",
+    "issue-practice/tests/fakegh_case.py",
+    "issue-practice/tests/fakegithub.py",
+    "issue-practice/tests/fixtures/gh/README.md",
+    "issue-practice/tests/fixtures/gh/api-user.stderr",
+    "issue-practice/tests/fixtures/gh/api-user.stdout",
+    "issue-practice/tests/fixtures/gh/auth-invalid-token.stderr",
+    "issue-practice/tests/fixtures/gh/auth-invalid-token.stdout",
+    "issue-practice/tests/fixtures/gh/auth-not-logged-in.stderr",
+    "issue-practice/tests/fixtures/gh/auth-not-logged-in.stdout",
+    "issue-practice/tests/fixtures/gh/graphql-bad-field.stderr",
+    "issue-practice/tests/fixtures/gh/graphql-bad-field.stdout",
+    "issue-practice/tests/fixtures/gh/graphql-rate-limited.stderr",
+    "issue-practice/tests/fixtures/gh/graphql-rate-limited.stdout",
+    "issue-practice/tests/fixtures/gh/issue-comments-266.stderr",
+    "issue-practice/tests/fixtures/gh/issue-comments-266.stdout",
+    "issue-practice/tests/fixtures/gh/issue-not-found.stderr",
+    "issue-practice/tests/fixtures/gh/issue-not-found.stdout",
+    "issue-practice/tests/fixtures/gh/issue-view-239.stderr",
+    "issue-practice/tests/fixtures/gh/issue-view-239.stdout",
+    "issue-practice/tests/fixtures/gh/issue-view-266.stderr",
+    "issue-practice/tests/fixtures/gh/issue-view-266.stdout",
+    "issue-practice/tests/fixtures/gh/issue-view-pr-271.stderr",
+    "issue-practice/tests/fixtures/gh/issue-view-pr-271.stdout",
+    "issue-practice/tests/fixtures/gh/network-unreachable.stderr",
+    "issue-practice/tests/fixtures/gh/network-unreachable.stdout",
+    "issue-practice/tests/fixtures/gh/pr-view-273.stderr",
+    "issue-practice/tests/fixtures/gh/pr-view-273.stdout",
+    "issue-practice/tests/fixtures/gh/pr-view-48.stderr",
+    "issue-practice/tests/fixtures/gh/pr-view-48.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create-blocked-by-missing.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create-blocked-by-missing.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create-milestone-closed.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create-milestone-closed.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create-milestone-missing.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create-milestone-missing.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-create.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-blocked-by-duplicate.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-blocked-by-duplicate.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-blocked-by-missing.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-blocked-by-missing.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-blocked-by-self.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-blocked-by-self.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-sub-issue-duplicate.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-add-sub-issue-duplicate.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-label-missing.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-label-missing.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-parent-same.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-edit-parent-same.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-list-current.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-list-current.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-blocked-by.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-blocked-by.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-blocking.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-blocking.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-milestone.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-milestone.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-parent.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-parent.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-relations.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-relations.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-sub-issues.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issue-view-sub-issues.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-issues-open.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-issues-open.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-label-create-duplicate.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-label-create-duplicate.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-label-list.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-label-list.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-close.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-close.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-create-duplicate.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-create-duplicate.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-create.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-create.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-rename.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-milestone-rename.stdout",
+    "issue-practice/tests/fixtures/gh/sandbox-milestones-list.stderr",
+    "issue-practice/tests/fixtures/gh/sandbox-milestones-list.stdout",
+    "issue-practice/tests/test_bodies.py",
+    "issue-practice/tests/test_checkboxes.py",
+    "issue-practice/tests/test_closecheck.py",
+    "issue-practice/tests/test_docs.py",
+    "issue-practice/tests/test_draft.py",
+    "issue-practice/tests/test_gh.py",
+    "issue-practice/tests/test_issues.py",
+    "issue-practice/tests/test_managing.py",
+    "issue-practice/tests/test_mergeplan.py",
+    "issue-practice/tests/test_records.py",
+    "issue-practice/tests/test_refs.py",
+    "issue-practice/tests/test_releaseops.py",
+    "issue-practice/tests/test_releaseplan.py",
+    "issue-practice/tests/test_sessions.py",
+    "slide-deck/.claude-plugin/plugin.json",
+    "slide-deck/.gitignore",
+    "slide-deck/.python-version",
+    "slide-deck/README.md",
+    "slide-deck/eslint.config.mjs",
+    "slide-deck/examples/sample/deck.mts",
+    "slide-deck/examples/sample/outline.md",
+    "slide-deck/package-lock.json",
+    "slide-deck/package.json",
+    "slide-deck/pyproject.toml",
+    "slide-deck/python/slide_deck_tools/thumbs_grid.py",
+    "slide-deck/python/tests/test_smoke.py",
+    "slide-deck/python/tests/test_thumbs_grid.py",
+    "slide-deck/references/deck-script.md",
+    "slide-deck/references/google-slides.md",
+    "slide-deck/references/outline-format.md",
+    "slide-deck/skills/build/SKILL.md",
+    "slide-deck/skills/outline/SKILL.md",
+    "slide-deck/skills/publish/SKILL.md",
+    "slide-deck/src/check/deck.ts",
+    "slide-deck/src/check/eslint.deck.config.mjs",
+    "slide-deck/src/cli.ts",
+    "slide-deck/src/data/parts.ts",
+    "slide-deck/src/data/theme.ts",
+    "slide-deck/src/data/types.ts",
+    "slide-deck/src/fit/east-asian-width.ts",
+    "slide-deck/src/fit/estimate.ts",
+    "slide-deck/src/gslides/build.ts",
+    "slide-deck/src/gslides/notes.ts",
+    "slide-deck/src/gslides/plan.ts",
+    "slide-deck/src/gslides/presentation.ts",
+    "slide-deck/src/gslides/requests.ts",
+    "slide-deck/src/index.ts",
+    "slide-deck/src/outline/file.ts",
+    "slide-deck/src/outline/match.ts",
+    "slide-deck/src/outline/parse.ts",
+    "slide-deck/src/outline/url.ts",
+    "slide-deck/src/pptx/build.ts",
+    "slide-deck/src/pptx/write.ts",
+    "slide-deck/src/setup/setup.ts",
+    "slide-deck/tests/cli.test.ts",
+    "slide-deck/tests/data.test.ts",
+    "slide-deck/tests/fit.test.ts",
+    "slide-deck/tests/fixtures/gslides/create.json",
+    "slide-deck/tests/fixtures/gslides/recreate.json",
+    "slide-deck/tests/fixtures/gslides/resume.json",
+    "slide-deck/tests/fixtures/gslides/u11-new.json",
+    "slide-deck/tests/fixtures/gslides/u11-notes.json",
+    "slide-deck/tests/fixtures/outline/errors.md",
+    "slide-deck/tests/fixtures/outline/no-url.md",
+    "slide-deck/tests/fixtures/outline/notes.md",
+    "slide-deck/tests/fixtures/outline/proposals.md",
+    "slide-deck/tests/fixtures/outline/with-url.md",
+    "slide-deck/tests/fixtures/pptx-skill/scripts/apply_theme.js",
+    "slide-deck/tests/fixtures/pptx-skill/scripts/office/validate.py",
+    "slide-deck/tests/gslides.test.ts",
+    "slide-deck/tests/helpers/cache.ts",
+    "slide-deck/tests/outline.test.ts",
+    "slide-deck/tests/pptx.test.ts",
+    "slide-deck/tests/setup.test.ts",
+    "slide-deck/tests/smoke.test.ts",
+    "slide-deck/tsconfig.json",
+    "slide-deck/uv.lock"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-5",
+  "turn_id": "c15e4a74fcc8",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 764,
+    "cache_creation_tokens": 1437133,
+    "cache_read_tokens": 128560956,
+    "output_tokens": 401980,
+    "api_call_count": 343,
+    "subagent_tokens": {
+      "input_tokens": 92,
+      "cache_creation_tokens": 238534,
+      "cache_read_tokens": 6820691,
+      "output_tokens": 75967,
+      "api_call_count": 46
+    }
+  },
+  "redaction": {
+    "replacements": 114,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 102,
+      "key_context": 12,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_01XPhcS8Dx9Tc5oEVR95tazk",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-rally"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1203,
+        "end": 1204,
+        "entry_ids": [
+          "31457e58-3c41-4faf-9fe7-91a7bc5e6554"
+        ],
+        "tool_use_id": "toolu_01XPhcS8Dx9Tc5oEVR95tazk"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01XPhcS8Dx9Tc5oEVR95tazk"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-rally",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_013AmayXnJBJftLQwGVdrCWT",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1357,
+        "end": 1358,
+        "entry_ids": [
+          "a67d3653-9eab-4fab-99cb-8b90fb19cb51"
+        ],
+        "tool_use_id": "toolu_013AmayXnJBJftLQwGVdrCWT"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_013AmayXnJBJftLQwGVdrCWT"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01KBver8Nh7nzLqGaXPZ82No",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1467,
+        "end": 1468,
+        "entry_ids": [
+          "a5135bc3-f3f4-4d64-a02c-32d2c2d1b3f4"
+        ],
+        "tool_use_id": "toolu_01KBver8Nh7nzLqGaXPZ82No"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01KBver8Nh7nzLqGaXPZ82No"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01U4KhdZ4mNg7qRkLStPpbVc",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage-fix"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1660,
+        "end": 1661,
+        "entry_ids": [
+          "6f21be49-b713-4e49-8d35-e90ce2048bc8"
+        ],
+        "tool_use_id": "toolu_01U4KhdZ4mNg7qRkLStPpbVc"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01U4KhdZ4mNg7qRkLStPpbVc"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage-fix",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01R63BoRszJ7h3hKFThM9nfi",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "doc-dag:doc-dag"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1957,
+        "end": 1958,
+        "entry_ids": [
+          "c44eb43d-87c6-46bc-b4c7-4ad74c47feeb"
+        ],
+        "tool_use_id": "toolu_01R63BoRszJ7h3hKFThM9nfi"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01R63BoRszJ7h3hKFThM9nfi"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: doc-dag:doc-dag",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_011qra34PZzV8BmgUp8uTnvM",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "mermaid-preview:mermaid-preview"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1987,
+        "end": 1988,
+        "entry_ids": [
+          "49948551-7c8c-4f2f-9624-6e21afd4bfac"
+        ],
+        "tool_use_id": "toolu_011qra34PZzV8BmgUp8uTnvM"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_011qra34PZzV8BmgUp8uTnvM"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: mermaid-preview:mermaid-preview",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_0191wiuSR8n3myat2PqT7cqG",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage-fix"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2122,
+        "end": 2123,
+        "entry_ids": [
+          "f8fc7c86-0231-42b1-b89f-42416d6567dc"
+        ],
+        "tool_use_id": "toolu_0191wiuSR8n3myat2PqT7cqG"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_0191wiuSR8n3myat2PqT7cqG"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage-fix",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_015sSpd4sX4d9pPSDYdDTU5y",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-rally"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2228,
+        "end": 2229,
+        "entry_ids": [
+          "3e8a7cc7-f138-4ae9-979c-9fb07c59be29"
+        ],
+        "tool_use_id": "toolu_015sSpd4sX4d9pPSDYdDTU5y"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_015sSpd4sX4d9pPSDYdDTU5y"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-rally",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01Sfmx6kk2gc14Zk5bbnUc8x",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2283,
+        "end": 2284,
+        "entry_ids": [
+          "c41dfe06-c30e-4580-b48d-57b2c884bed3"
+        ],
+        "tool_use_id": "toolu_01Sfmx6kk2gc14Zk5bbnUc8x"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01Sfmx6kk2gc14Zk5bbnUc8x"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_018gHGuyjaCs1nhGCK87h9di",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2387,
+        "end": 2388,
+        "entry_ids": [
+          "c9f31659-d3d0-48d0-b980-f6de66f49497"
+        ],
+        "tool_use_id": "toolu_018gHGuyjaCs1nhGCK87h9di"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_018gHGuyjaCs1nhGCK87h9di"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01K11mE52JigbTebdWC3VBAt",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage-fix"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2409,
+        "end": 2410,
+        "entry_ids": [
+          "a351b207-575c-49ff-a73f-01e8f6939d1c"
+        ],
+        "tool_use_id": "toolu_01K11mE52JigbTebdWC3VBAt"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01K11mE52JigbTebdWC3VBAt"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage-fix",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_012bc4bog9SSdWMxCWBZPp1a",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2483,
+        "end": 2484,
+        "entry_ids": [
+          "c1f08cfa-72f1-4023-a174-e0f0113408c7"
+        ],
+        "tool_use_id": "toolu_012bc4bog9SSdWMxCWBZPp1a"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_012bc4bog9SSdWMxCWBZPp1a"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01JkGGoBqd4z67vAH1co6EXo",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2565,
+        "end": 2566,
+        "entry_ids": [
+          "545832da-254f-4244-915c-096fac0f4e39"
+        ],
+        "tool_use_id": "toolu_01JkGGoBqd4z67vAH1co6EXo"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01JkGGoBqd4z67vAH1co6EXo"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01UK2W445RKxjXPkjHhBcWuT",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-rally"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2606,
+        "end": 2607,
+        "entry_ids": [
+          "c147f5a0-30bc-4c89-9539-7adb11930f43"
+        ],
+        "tool_use_id": "toolu_01UK2W445RKxjXPkjHhBcWuT"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01UK2W445RKxjXPkjHhBcWuT"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-rally",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01YWX4zXZU3wNWK99nM8Mxpa",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-rally"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2683,
+        "end": 2684,
+        "entry_ids": [
+          "03a26833-b6cb-4001-bb6b-d6032069c6a9"
+        ],
+        "tool_use_id": "toolu_01YWX4zXZU3wNWK99nM8Mxpa"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01YWX4zXZU3wNWK99nM8Mxpa"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-rally",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01U4rTv6CjLqitieCxtgqxe1",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2719,
+        "end": 2720,
+        "entry_ids": [
+          "46961a65-6474-4d7b-9e7a-e916f5d06567"
+        ],
+        "tool_use_id": "toolu_01U4rTv6CjLqitieCxtgqxe1"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01U4rTv6CjLqitieCxtgqxe1"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01KxW2YYq4d7GM55FoPXQhFC",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2800,
+        "end": 2801,
+        "entry_ids": [
+          "6bc914e7-d0a4-4625-93db-9742f9c5f63a"
+        ],
+        "tool_use_id": "toolu_01KxW2YYq4d7GM55FoPXQhFC"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01KxW2YYq4d7GM55FoPXQhFC"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01J6d9UxbZsEHB6LLoucbM1q",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage-fix"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2842,
+        "end": 2843,
+        "entry_ids": [
+          "15801d9e-d0c5-4a56-bc0f-5c266acacc29"
+        ],
+        "tool_use_id": "toolu_01J6d9UxbZsEHB6LLoucbM1q"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01J6d9UxbZsEHB6LLoucbM1q"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage-fix",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_018KbfrkWvFW9MrD3gzQhgVB",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 2978,
+        "end": 2979,
+        "entry_ids": [
+          "6b8ae36d-13bd-4470-8b23-e3b7a49d175b"
+        ],
+        "tool_use_id": "toolu_018KbfrkWvFW9MrD3gzQhgVB"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_018KbfrkWvFW9MrD3gzQhgVB"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01CBSnsJ317AH9bpzx7JTM17",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 3061,
+        "end": 3062,
+        "entry_ids": [
+          "9bd51af7-5bad-484b-9065-708f3b1c8ba9"
+        ],
+        "tool_use_id": "toolu_01CBSnsJ317AH9bpzx7JTM17"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01CBSnsJ317AH9bpzx7JTM17"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_016SuTCpUTbJ8NCmFa731ar8",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "issue-practice:new-issue"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "c15e4a74fcc8",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 3470,
+        "end": 3471,
+        "entry_ids": [
+          "e142b30e-77e4-4cdb-82d7-19889aea0fb3"
+        ],
+        "tool_use_id": "toolu_016SuTCpUTbJ8NCmFa731ar8"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_016SuTCpUTbJ8NCmFa731ar8"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: issue-practice:new-issue",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 21
+  }
+}
