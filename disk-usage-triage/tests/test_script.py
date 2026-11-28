@@ -412,6 +412,25 @@ class CreateTest(ScriptCase):
         self.assertEqual([item["id"] for item in self.read_home(os.path.join("runs", run, script.BEFORE))["items"]],
                          ["A3"])
 
+    def test_item_unselected_during_create_is_excluded(self):
+        """作っている間に選んだ項目から外された項目は、入れずに理由を返す。外した項目を消さないため (計画の R10・R12)。"""
+        run = self.prepare("A2", "A3")
+        original = lists.blockers
+
+        def blockers(path, result, ctx, clock):  # A3 の下を探している間に、A2 を選んだ項目から外す
+            if path == self.paths["com.example.app"]:
+                removed = lists.select_remove(run, ["A2"])
+                self.assertEqual(removed["status"], "ok", removed["errors"])
+            return original(path, result, ctx, clock)
+
+        with mock.patch.object(lists, "blockers", side_effect=blockers):
+            result = script.create(run)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual([item["number"] for item in result["items"]], ["A3"])
+        self.assertEqual([entry["number"] for entry in result["excluded"]], ["A2"])
+        self.assertIn("選んだ項目から外された", result["excluded"][0]["reasons"][0])
+        self.assertNotIn("item A2 ", self.script_text(run))
+
     def test_failed_script_write_keeps_records(self):
         """削除のシェルスクリプトの書き込みが失敗すると、記録は変わらず、削除のシェルスクリプトも無い (計画の KTD13)。"""
         run = self.prepare("A3", "A2")

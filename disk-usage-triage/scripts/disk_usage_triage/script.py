@@ -502,11 +502,16 @@ def _require_entries(entries, excluded):
                              + [f"{e['number']} ({e['display']}): {'。'.join(e['reasons'])}" for e in excluded])
 
 
-def _still_same(entry, excluded):
-    """項目が、作るときの確認と同じディレクトリのままか。違えば、理由を excluded に足して False を返す。"""
-    identity, reasons = _identity(entry["path"])
-    if not reasons and identity != entry["identity"]:
-        reasons = ["作るときの確認の後に、別のディレクトリに置き換わった"]
+def _still_valid(entry, selected_paths, excluded):
+    """ロックの中で確認し直す。項目がまだ選んだ項目にあり、作るときの確認と同じディレクトリのままか。違えば、理由を
+    excluded に足して False を返す。作るときの確認の後 (ほかの項目の下を探している間など) に、項目が選んだ項目から
+    外されるか、ディレクトリが消えるか置き換わることがあるため (計画の R10・R12)。"""
+    if entry["path"] not in selected_paths:
+        reasons = ["作っている間に、選んだ項目から外された"]
+    else:
+        identity, reasons = _identity(entry["path"])
+        if not reasons and identity != entry["identity"]:
+            reasons = ["作るときの確認の後に、別のディレクトリに置き換わった"]
     if reasons:
         excluded.append({"number": entry["number"], "display": lists.display_path(entry["path"]), "reasons": reasons})
         return False
@@ -539,9 +544,8 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
         _require_entries(entries, excluded)
         with store.transaction() as tx:
             _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
-            # 作るときの確認の後 (ほかの項目の下を探している間など) に、項目のディレクトリが消えるか置き換わることがある
-            # ので、ロックの中でもう一度確認し、合わない項目は入れずに理由を返す
-            entries = [entry for entry in entries if _still_same(entry, excluded)]
+            selected_paths = {item["path"] for item in lists.read_selection(run, tx)}
+            entries = [entry for entry in entries if _still_valid(entry, selected_paths, excluded)]
             _require_entries(entries, excluded)
             entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
             moment = now or datetime.datetime.now().astimezone()
