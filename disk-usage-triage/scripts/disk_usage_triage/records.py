@@ -362,16 +362,24 @@ def add_user(target, judgment, *, reason=None, env=None, today=None):
     decided_on = _today(today)
 
     def build(current):
-        previous = find(current, normalized)
-        if previous is None:
-            record = {"target": normalized, "judgment": judgment, "decided_by": "user", "decided_on": decided_on,
-                      "reason": reason, "impact": None, "basis": [], "command": None, "process_names": []}
-        else:
-            record = {**previous, "target": normalized, "judgment": judgment, "decided_by": "user",
-                      "decided_on": decided_on, "reason": reason if reason is not None else previous["reason"]}
-        return record, previous, []
+        return (*_user_record(current, normalized, judgment, reason, decided_on), [])
 
     return _write(build)
+
+
+def _user_record(current, normalized, judgment, reason, decided_on):
+    """記録の配列 current に、記録の形の対象 normalized の利用者の記録を足すときの (新しい記録, 置き換える記録 (無ければ None))。
+
+    既にある記録は、判定・だれが決めたか・日付だけを変えて残し、reason があれば理由も変える (計画の R21)。
+    """
+    previous = find(current, normalized)
+    if previous is None:
+        record = {"target": normalized, "judgment": judgment, "decided_by": "user", "decided_on": decided_on,
+                  "reason": reason, "impact": None, "basis": [], "command": None, "process_names": []}
+    else:
+        record = {**previous, "target": normalized, "judgment": judgment, "decided_by": "user",
+                  "decided_on": decided_on, "reason": reason if reason is not None else previous["reason"]}
+    return record, previous
 
 
 def claude_input_errors(data):
