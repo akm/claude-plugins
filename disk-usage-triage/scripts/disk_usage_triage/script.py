@@ -13,8 +13,8 @@ R37〜R44・KD1・KD13・KTD6・KTD7・KTD13・KTD15・KTD17)。
 - 削除のシェルスクリプトは、macOS の /bin/bash (版 3.2) で動き、プラグインのファイルに依存しない (計画の R44)。
 - 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
 - 削除のシェルスクリプトには、作るたびに変わる ID を書く。削除のシェルスクリプトは、作った後の変更の検査 (選んだ項目・記録・
-  設定が作った時のコピーと同じか、トリアージのディレクトリの削除のシェルスクリプトに同じ ID が書いてあるか) を、
-  冒頭・端末からの入力の後・項目ごとの実行の直前に行う (計画の R10)。
+  設定が作った時のコピーと同じか、トリアージのディレクトリの削除のシェルスクリプトに同じ ID が書いてあるか) を行う
+  (計画の R10。行う時点は、計画の R38・R39)。
 """
 
 import datetime
@@ -226,7 +226,7 @@ same_script() {
   return 1
 }
 
-# 作った後の変更の検査 (計画の R10)。冒頭・端末からの入力の後・項目ごとの実行の直前に行う。合わなければ、変わったものを変数 CHANGE に入れて失敗する
+# 作った後の変更の検査 (計画の R10)。行う時点は、計画の R38・R39。合わなければ、変わったものを変数 CHANGE に入れて失敗する
 unchanged() {
   CHANGE=''
   if ! same_script; then
@@ -465,10 +465,26 @@ if ! unchanged; then
 fi
 
 # --- 実行 (計画の R39〜R41)。項目ごとに、実行の直前にもう一度再確認する ---
-trap on_interrupt INT TERM
+# この実行が results.tsv を作るか。変数 RERUN は端末からの入力の前に決めたので、開始の行を書く直前にもう一度見る
+NEW_RESULTS=1
+if [ -e "$RESULTS" ]; then
+  NEW_RESULTS=0
+fi
+# 開始の行を書く直前から下の検査を終えるまでは、INT と TERM を無視する。検査を終える前に中断すると、消すはずの results.tsv が
+# 残るため (計画の KTD7)
+trap '' INT TERM
 if ! printf 'run-start\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"; then
   refuse "結果のファイル ($RESULTS) に書けなかったので、何も消さずに終了します。"
 fi
+# この実行が results.tsv を作ったときは、開始の行を書いた後にも、作った後の変更の検査を行う (計画の R38)。サブコマンドは、削除の
+# シェルスクリプトを消してから results.tsv を確認するので、上の検査の後、開始の行を書く前に消されると、どちらも相手を見つけない
+# (計画の KTD13)。合わなければ、書いた results.tsv を消して終了するので、作り直せる。results.tsv が前からあるときは、サブコマンドは
+# 削除のシェルスクリプトを消さないので、行わない
+if [ "$NEW_RESULTS" -eq 1 ] && ! unchanged; then
+  /bin/rm -f -- "$RESULTS"
+  refuse_changed
+fi
+trap on_interrupt INT TERM
 MODE=run
 items
 
@@ -741,8 +757,8 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             # 無いか古ければ、削除のシェルスクリプトは何も消さずに終了する (計画の KTD13)
             tx.remove(lists.run_file(run, SCRIPT))
             # 古い削除のシェルスクリプトを消した後に、通常の実行が始まっていないかをもう一度確認する。始まっていれば、何も
-            # 書かずに誤りを返す。実行中の削除のシェルスクリプトは、項目ごとに自分のファイルを確認し、残りの項目を実行しない
-            # (計画の KTD13)
+            # 書かずに誤りを返す。実行中の削除のシェルスクリプトは、開始の行を書いた後と項目ごとに自分のファイルを確認し、
+            # 書いた results.tsv を消して終了するか、残りの項目を実行しない (計画の KTD13)
             _check_not_run(run)
             tx.write(lists.run_file(run, BEFORE), _before(entries, moment))
             tx.write_text(lists.run_file(run, SCRIPT), text)

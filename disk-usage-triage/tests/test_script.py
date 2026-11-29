@@ -819,6 +819,115 @@ class RunTest(ScriptCase):
         self.assertEqual(sorted(line[1] for line in self.results(run) if line[0] == "item"),
                          sorted(item["id"] for item in before["items"]))
 
+    def run_before_start_line(self, run, answer, action):
+        """通常の実行で、入力の後の検査の後、開始の行を書く前に、action を 1 回呼ぶ。返り値は run_terminal と同じ。
+
+        入力を求める文が出た後から、偽の date を待機させる。入力の後の最初の date は開始の行の時刻なので、待機を始めたら
+        action を呼び、待機を終了させる。
+        """
+        hold = os.path.join(self.root, "date.hold")
+        called = []
+
+        def start_holding():
+            with open(hold, "w", encoding="utf-8"):
+                pass
+
+        def act_while_held():
+            if not called and os.path.exists(hold + ".waiting"):
+                called.append(True)
+                try:
+                    action()
+                finally:
+                    os.remove(hold)
+            return bool(called)
+
+        return self.run_terminal(run, answer, before_answer=start_holding, while_running=act_while_held,
+                                 FAKE_DATE_HOLD=hold)
+
+    def test_recreated_before_start_line(self):
+        """入力の後の検査の後、開始の行を書く前に作り直すと、古い削除のシェルスクリプトは、書いた results.tsv を消して、何も
+        消さずに終了する。作り直した削除のシェルスクリプトは、最初の通常の実行として実行できる (計画の R38・KTD13)。"""
+        run = self.prepare("A2", "A3")
+        self.create(run)
+        code, output = self.run_before_start_line(run, "2", lambda: self.create(run))
+        self.assertEqual(code, 2, output)
+        self.assertIn("消されたか作り直された", output)
+        self.assertIn("作り直すよう", output)
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertIsNone(self.results(run))
+        code, output = self.run_terminal(run, "2")
+        self.assertEqual(code, 0, output)
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "item", "item", "run-end"])
+        self.assertEqual([line[2] for line in lines if line[0] == "item"], ["ok", "ok"])
+
+    def test_unselected_before_start_line(self):
+        """入力の後の検査の後、開始の行を書く前に選んだ項目から外すと、削除のシェルスクリプトは、書いた results.tsv を消して、
+        何も消さずに終了する。results.tsv があるのに before.json が無い状態にならない (計画の R38・KTD13)。"""
+        run = self.prepare("A2", "A3")
+        self.create(run)
+        removed = []
+        code, output = self.run_before_start_line(
+            run, "2", lambda: removed.append(self.cli("select", "remove", "--run", run, "A3")))
+        self.assertEqual(code, 2, output)
+        self.assertEqual(removed[0][0], 0, removed[0][2])
+        self.assertTrue(removed[0][1]["script_removed"])
+        self.assertIn("消されたか作り直された", output)
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertIsNone(self.results(run))
+        self.assertFalse(os.path.exists(self.run_file(run, script.BEFORE)))
+
+    def test_kept_before_start_line_of_second_run_keeps_results(self):
+        """もう一度実行するとき (results.tsv が前からある) は、入力の後の検査の後、開始の行を書く前に「残す」と記録しても、
+        results.tsv を消さず、残りの項目を実行しない (計画の R38・R39)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        code, output = self.run_terminal(run, "2", FAKE_TOOL_EXIT="1")
+        self.assertEqual(code, 1, output)
+        first = self.results(run)
+        path = self.write_input({"judgment": "keep"}, "records-add.json")
+        kept = []
+        code, output = self.run_before_start_line(
+            run, "1", lambda: kept.append(self.cli("records", "add", "--run", run, "--item", "A1", "--input-file", path)))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(kept[0][0], 0, kept[0][2])
+        lines = self.results(run)
+        self.assertEqual(lines[:len(first)], first)
+        self.assertEqual([line[0] for line in lines[len(first):]], ["run-start", "item", "item", "run-end"])
+        self.assertEqual(lines[len(first) + 1][1:3], ["A1", "skipped"])
+        self.assertIn("選んだ項目・記録・設定が変わった", lines[len(first) + 1][5])
+        self.assertEqual(len(self.tool_calls()), 1, "2 回目の実行では、ツールのコマンドを実行しない")
+
+    def test_interrupt_before_start_line_check_is_ignored(self):
+        """開始の行を書く直前から、書いた後の検査を終えるまでの間の Ctrl-C は無視し、実行を続ける (計画の KTD7)。"""
+        run = self.prepare("A2", "A3")
+        self.create(run)
+        hold = os.path.join(self.root, "date.hold")
+        sent = []
+
+        def start_holding():
+            with open(hold, "w", encoding="utf-8"):
+                pass
+
+        def interrupt_when_held():  # 偽の date が待機を始めたら、Ctrl-C を入力する
+            if os.path.exists(hold + ".waiting"):
+                sent.append(True)
+            return bool(sent)
+
+        def release_after_interrupt():  # Ctrl-C を入力した後に、待機を終了させる
+            if sent:
+                os.remove(hold)
+            return bool(sent)
+
+        code, output = self.run_terminal(run, "2", before_answer=start_holding, interrupt_when=interrupt_when_held,
+                                         while_running=release_after_interrupt, FAKE_DATE_HOLD=hold)
+        self.assertEqual(code, 0, output)
+        self.assertEqual([line[0] for line in self.results(run)], ["run-start", "item", "item", "run-end"])
+        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
+        self.assertFalse(os.path.exists(self.paths["com.example.app"]))
+
     def test_unselected_while_running_skips_rest(self):
         """消し始めた後に選んだ項目を変えると、残りの項目を実行せず skipped を書く。もう一度実行すると、新しいトリアージで
         調べ直すよう示す (計画の R10・R39)。"""
