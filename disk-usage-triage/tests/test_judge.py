@@ -564,12 +564,18 @@ class RowFormatTest(unittest.TestCase):
             with self.subTest(pattern=data["pattern"]):
                 self.assertEqual(judge.row_errors(data), [])
 
-    def test_process_names_with_regex_symbol(self):
-        """名前そのものに一致しない正規表現の記号を含むプロセス名は誤りにする。`.` は受け付ける (計画の R17)。"""
-        self.assert_error(row("~/Library/Caches/Code", judgment="deletable", process_names=["Code Helper (Renderer)"]),
-                          "正規表現の記号")
-        self.assertEqual(judge.row_errors(row("~/Library/Caches/Code", judgment="deletable",
-                                              process_names=["com.example.App"])), [])
+    def test_process_names_form(self):
+        """pgrep -x に名前そのものとして渡せない形のプロセス名 (制御文字・正規表現の記号・- で始まる) は誤りにする
+        (形の SSOT は files.md の節「アプリのプロセス名」。計画の R17)。"""
+        for name in ["Ex\\nample", "Example Helper (GPU)", "Foo+", "-n"]:
+            with self.subTest(name=name):
+                self.assert_error(row("~/Library/Caches/Code", judgment="deletable", process_names=[name]),
+                                  "アプリのプロセス名")
+        for name in ["Google Chrome", "com.example.App", "1Password 7", "日本語のアプリ", "Foo_Bar-2"]:
+            with self.subTest(name=name):
+                self.assertIsNone(judge.process_name_error(name))
+                self.assertEqual(judge.row_errors(row("~/Library/Caches/Code", judgment="deletable",
+                                                      process_names=[name])), [])
 
     def test_unknown_and_missing_keys(self):
         self.assert_error({**row("~/a"), "note": "x"}, "知らないキー: note")

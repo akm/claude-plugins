@@ -447,9 +447,9 @@ def claude_input_errors(data):
     error = _process_names_error(data.get("process_names", []))
     if error:
         errors.append(error)
-    elif judge.pgrep_special_names(data.get("process_names", [])):
+    else:
         # 記録 (records.json) の検査では誤りにしない。前の版で書いた記録を読めなくしないため (計画の R17)
-        errors.append(judge.PGREP_SPECIAL_ERROR)
+        errors += [error for error in map(judge.process_name_error, data.get("process_names", [])) if error]
     command = data["command"]
     if judgment == "keep":
         if command is not None:

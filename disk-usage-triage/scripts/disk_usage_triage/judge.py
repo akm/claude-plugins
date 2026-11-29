@@ -311,15 +311,23 @@ def selection_blockers(path, env, *, timeout, clock=time.monotonic):
 
 # --- 判定表 ---------------------------------------------------------------------------------------------------------
 
-# pgrep -x は名前を拡張正規表現として扱うので、名前そのものに一致しなくなる記号 (計画の R17)。`.` は自分自身にも一致するので含めない
-PGREP_SPECIAL = frozenset("\\^$|?*+()[]{}")
-PGREP_SPECIAL_ERROR = ("process_names に、名前そのものに一致しない正規表現の記号 (\\・^・$・|・?・*・+・括弧) を含む名前がある "
-                       "(pgrep -x が一致せず、アプリが起動していても消すため)")
+# アプリのプロセス名に使える文字のうち、文字と数字のほかのもの (形の SSOT は文書 references/files.md の節「アプリのプロセス名」)
+PROCESS_NAME_SYMBOLS = frozenset(" ._-")
 
 
-def pgrep_special_names(names):
-    """名前そのものに一致しない正規表現の記号 (PGREP_SPECIAL) を含む名前の配列。"""
-    return [name for name in names if any(char in PGREP_SPECIAL for char in name)]
+def process_name_error(name):
+    """アプリのプロセス名を pgrep -x に名前そのものとして渡せないときの理由。渡せるときは None (計画の R17)。
+
+    形の SSOT は文書 references/files.md の節「アプリのプロセス名」。判定表の検査・Claude の判定の入力の検査・script create が使う。
+    """
+    shown = json.dumps(name, ensure_ascii=False)
+    if name.startswith("-"):
+        return f"アプリのプロセス名 {shown} が - で始まる (pgrep がオプションとして読む)"
+    unusable = sorted({char for char in name if not (char.isalnum() or char in PROCESS_NAME_SYMBOLS)})
+    if unusable:
+        chars = "・".join(json.dumps(char, ensure_ascii=False) for char in unusable)
+        return f"アプリのプロセス名 {shown} が、使えない文字 ({chars}) を含む (使えるのは文字・数字・空白・.・_・-)"
+    return None
 
 
 # 行のキー。文書 references/judgment-table.md の表と同じ順序
@@ -439,8 +447,8 @@ def row_errors(row):
     names = row.get("process_names", [])
     if not isinstance(names, list) or not all(isinstance(n, str) and n and "/" not in n for n in names):
         errors.append("process_names が、/ を含まない空でない文字列の配列でない")
-    elif pgrep_special_names(names):
-        errors.append(PGREP_SPECIAL_ERROR)
+    else:
+        errors += [error for error in map(process_name_error, names) if error]
     if "dedicated_list" in row:
         if row["dedicated_list"] not in TABLE_DEDICATED_LISTS:
             errors.append(f"dedicated_list が {'・'.join(TABLE_DEDICATED_LISTS)} のどれでもない")

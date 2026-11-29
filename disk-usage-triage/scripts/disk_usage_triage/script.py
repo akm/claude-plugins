@@ -63,10 +63,6 @@ def printable(text):
     return "".join(out)
 
 
-def _has_control(text):
-    return any(ord(c) < 32 or ord(c) == 127 for c in text)
-
-
 def _quote(word):
     return shlex.quote(word)
 
@@ -130,14 +126,10 @@ def _prepare(selected, ctx, listed, clock):
         if errors:
             return None, [f"Claude が書いたコマンドが、今の版の検査に合わない ({'。'.join(errors)})"]
     names = result["process_names"]
-    controlled = [name for name in names if _has_control(name)]
-    if controlled:
-        return None, [f"アプリのプロセス名 ({printable(controlled[0])}) が制御文字を含む (pgrep が一致せず、アプリが"
-                      "起動していても消すため)"]
-    special = judge.pgrep_special_names(names)  # 判定表と Claude の判定の入力は受け付けないが、前の版で書いた記録にはありうる
-    if special:
-        return None, [f"アプリのプロセス名 ({printable(special[0])}) が正規表現の記号を含む (pgrep -x は名前を拡張正規表現として"
-                      "扱うので、名前そのものに一致せず、アプリが起動していても消すため)"]
+    # 判定表と Claude の判定の入力は形に合わない名前を受け付けないが、前の版で書いた記録にはありうる (計画の R17)
+    errors = [error for error in map(judge.process_name_error, names) if error]
+    if errors:
+        return None, [f"{errors[0]}。pgrep -x が名前そのものに一致せず、アプリが起動していても消すため、入れない"]
     return {"number": number, "path": item_path, "bytes": selected["bytes"], "result": result,
             "kind": "tool" if command["type"] == "tool" else "rm", "command": command, "claude": claude,
             "identity": identity, "measured_at": listed.get(number[0])["created_at"]}, []

@@ -331,14 +331,21 @@ class CreateTest(ScriptCase):
         run = self.prepare("A3", "A2", records=self.default_records(process_names=["Ex\nample"]))
         payload = self.create(run)
         self.assertEqual([item["number"] for item in payload["items"]], ["A2"])
-        self.assertIn("制御文字", payload["excluded"][0]["reasons"][0])
+        self.assertIn("使えない文字", payload["excluded"][0]["reasons"][0])
 
     def test_process_name_with_regex_symbol_is_excluded(self):
         """プロセス名が、名前そのものに一致しない正規表現の記号を含む項目は入れない (計画の R17)。"""
         run = self.prepare("A3", "A2", records=self.default_records(process_names=["Example Helper (GPU)"]))
         payload = self.create(run)
         self.assertEqual([item["number"] for item in payload["items"]], ["A2"])
-        self.assertIn("正規表現の記号", payload["excluded"][0]["reasons"][0])
+        self.assertIn("使えない文字", payload["excluded"][0]["reasons"][0])
+
+    def test_process_name_starting_with_hyphen_is_excluded(self):
+        """プロセス名が - で始まる項目は入れない。pgrep がオプションとして読むため (計画の R17)。"""
+        run = self.prepare("A3", "A2", records=self.default_records(process_names=["-n"]))
+        payload = self.create(run)
+        self.assertEqual([item["number"] for item in payload["items"]], ["A2"])
+        self.assertIn("- で始まる", payload["excluded"][0]["reasons"][0])
 
     def test_process_name_with_dot_is_included(self):
         """`.` は自分自身にも一致するので、`.` を含むプロセス名の項目は入れる (計画の R17)。"""
