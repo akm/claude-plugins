@@ -130,6 +130,16 @@ class Transaction:
         """
         _write_atomic(os.path.join(self.directory, name), text.encode("utf-8", errors="surrogateescape"))
 
+    def copy(self, source, target):
+        """ファイル source の中身を、そのまま target に書く。source が無ければ、target を消す。"""
+        try:
+            with open(os.path.join(self.directory, source), "rb") as f:
+                content = f.read()
+        except FileNotFoundError:
+            self.remove(target)
+            return
+        _write_atomic(os.path.join(self.directory, target), content)
+
     def remove(self, name):
         """ファイルを消す。無ければ何もしない。"""
         with contextlib.suppress(FileNotFoundError):

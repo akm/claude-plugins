@@ -647,6 +647,37 @@ class RefuseTest(ScriptCase):
         self.assertIn("端末", completed.stderr)
         self.assert_nothing_done()
 
+    def test_changed_after_create(self):
+        """作った後に、選んだ項目・記録・設定のどれかが変わると、何も消さずに終了し、作り直すよう示す (計画の R10)。"""
+        for name in (os.path.join("runs", self.run_id, "selection.json"), "records.json", "config.json"):
+            with self.subTest(name=name):
+                path = os.path.join(self.home, name)
+                with open(path, "rb") as f:
+                    original = f.read()
+                with open(path, "ab") as f:
+                    f.write(b"\n")
+                try:
+                    completed = self.dry_run(self.run_id)
+                    self.assertEqual(completed.returncode, 2, completed.stderr)
+                    self.assertIn("作り直す", completed.stderr)
+                    code, output = self.run_terminal(self.run_id, "1")
+                    self.assertEqual(code, 2, output)
+                finally:
+                    with open(path, "wb") as f:
+                        f.write(original)
+        self.assertEqual(self.dry_run(self.run_id).returncode, 0, "元の中身に戻せば、実行できる")
+        self.assert_nothing_done()
+
+    def test_keep_recorded_after_create(self):
+        """作った後に、入れた項目を「残す」と記録すると、何も消さずに終了する (計画の R10)。"""
+        path = self.write_input({"judgment": "keep"}, "records-add.json")
+        code, _, stderr = self.cli("records", "add", "--run", self.run_id, "--item", "A2", "--input-file", path)
+        self.assertEqual(code, 0, stderr)
+        code, output = self.run_terminal(self.run_id, "1")
+        self.assertEqual(code, 2, output)
+        self.assertIn("作り直す", output)
+        self.assert_nothing_done()
+
     def test_wrong_count(self):
         for answer in ("2", "", "１"):
             with self.subTest(answer=answer):
@@ -790,6 +821,22 @@ class RunTest(ScriptCase):
         self.assertEqual(self.tool_calls(), [])
         self.assertIsNone(self.results(run))
         self.assertFalse(os.path.exists(self.run_file(run, script.LOG)))
+
+    def test_selection_change_after_run_is_refused(self):
+        """通常の実行の後に選んだ項目から外した項目は、もう一度実行しても消さない。何も消さずに終了し、新しいトリアージで
+        調べ直すよう示す (計画の R10)。"""
+        records = self.default_records(process_names=["Example"])
+        run = self.prepare("A3", "A2", records=records)
+        self.create(run)
+        self.assertEqual(self.run_terminal(run, "2", FAKE_PGREP_RUNNING="Example")[0], 0)
+        code, payload, stderr = self.cli("select", "remove", "--run", run, "A3")
+        self.assertEqual(code, 0, stderr)
+        self.assertFalse(payload["script_removed"])
+        code, output = self.run_terminal(run, "2")
+        self.assertEqual(code, 2, output)
+        self.assertIn("新しいトリアージ", output)
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertEqual([line[0] for line in self.results(run)], ["run-start", "item", "item", "run-end"])
 
     def test_run_again_appends(self):
         """同じ削除のシェルスクリプトをもう一度実行すると、開始の行から追記し、消した項目は実行しない (計画の R41)。"""

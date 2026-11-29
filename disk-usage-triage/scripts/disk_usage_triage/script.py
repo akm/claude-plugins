@@ -19,12 +19,13 @@ import shlex
 import stat
 import time
 
-from . import commands, lists, records, store
+from . import commands, config, lists, records, store
 
 SCRIPT = "disk-usage-triage-delete.sh"
 BEFORE = "before.json"
 RESULTS = "results.tsv"
 LOG = "log.txt"
+SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコピーを書く、トリアージのディレクトリの下のディレクトリ (計画の R10)
 KINDS = ("tool", "rm")  # 実行する種類の順 (計画の R43)。git worktree remove・asdf uninstall・Docker は U10〜U12 で足す
 KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm"}
 MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
@@ -151,7 +152,8 @@ _HEADER = """#!/bin/bash
 # 利用者が中身を確認してから、端末で実行する。Claude は実行しない。
 #   確認だけ (何も消さない): /bin/bash <このファイル> --dry-run
 #   実行:                    /bin/bash <このファイル>
-# 作ってから 24 時間を過ぎると、何も消さずに終了する。項目ごとに、実行の直前に再確認し、合わなければ実行しない。
+# 作ってから 24 時間を過ぎるか、作った後に選んだ項目・記録・設定が変わると、何も消さずに終了する。
+# 項目ごとに、実行の直前に再確認し、合わなければ実行しない。
 # 結果は results.tsv に、コマンドの出力は log.txt に書く (どちらも、このファイルと同じディレクトリ)。
 
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -192,6 +194,22 @@ case "${1:-}" in
   --dry-run) DRY_RUN=1 ;;
   *) refuse "知らない引数 ($1) です。使える引数は --dry-run だけです。何も消さずに終了します。" ;;
 esac
+
+# 作った後に、選んだ項目・記録・設定が変わっていれば、消してよいかが変わった項目があるかもしれないので、何も消さない
+# (計画の R10)。作った時のコピーと比べる。どちらも無いときは、同じとする
+same_file() {
+  if [ -e "$2" ]; then
+    /usr/bin/cmp -s "$1" "$2"
+  else
+    [ ! -e "$1" ]
+  fi
+}
+if ! inputs_unchanged; then
+  if [ -e "$RESULTS" ]; then
+    refuse '作った後に、選んだ項目・記録・設定が変わったので、何も消さずに終了します。実行した後なので、作り直せません。Claude に、新しいトリアージで調べ直すよう依頼してください。'
+  fi
+  refuse '作った後に、選んだ項目・記録・設定が変わったので、何も消さずに終了します。Claude に、削除のシェルスクリプトを作り直すよう依頼してください。'
+fi
 
 # --- 端末からの入力 (計画の R38。--dry-run では行わない) ---
 if [ "$DRY_RUN" -eq 0 ]; then
@@ -402,6 +420,21 @@ def _call(entry):
     return " ".join(_quote(word) for word in head) + " \\\n  " + " ".join(_quote(w) for w in commands.argv(entry["command"]))
 
 
+def _inputs(run):
+    """削除のシェルスクリプトが実行の時に比べるファイルの組 (今のファイル, 作った時のコピー) の配列。どちらも、保存先の
+    ディレクトリからの相対パス (計画の R10)。"""
+    return [(name, lists.run_file(run, SNAPSHOT, os.path.basename(name)))
+            for name in (lists.run_file(run, lists.SELECTION), records.RECORDS, config.CONFIG)]
+
+
+def _inputs_function(run):
+    """関数 inputs_unchanged の定義。今のファイルと作った時のコピーが、どれも同じなら成功する。"""
+    home = store.home()
+    checks = [f"same_file {_quote(os.path.join(home, live))} {_quote(os.path.join(home, copy))}"
+              for live, copy in _inputs(run)]
+    return "inputs_unchanged() {\n  " + " &&\n    ".join(checks) + "\n}"
+
+
 def render(run, entries, created_at):
     """削除のシェルスクリプトの中身。entries は実行する順の項目、created_at は作った時刻 (datetime)。"""
     head = _HEADER.replace("@RUN@", run).replace("@COUNT@", str(len(entries)))
@@ -418,7 +451,9 @@ def render(run, entries, created_at):
     parts = [head, "\n".join(variables), "",
              "# 項目の表示 (端末からの入力の前・--dry-run・結果の表示に使う)",
              _case_function("item_label", entries, _label), "",
-             _case_function("item_command", entries, _command_text),
+             _case_function("item_command", entries, _command_text), "",
+             "# 作った時の選んだ項目・記録・設定と、今のファイルを比べる (計画の R10)",
+             _inputs_function(run),
              _BODY.rstrip("\n"), "", "# --- 項目 (計画の R43 の順) ---"]
     for index, kind in enumerate(kind for kind in KINDS if any(entry["kind"] == kind for entry in entries)):
         parts += ["", f"# --- {index + 1}. {KIND_LABELS[kind]} ---"]
@@ -569,14 +604,17 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
                                                               today=today, inherit=inherit)
             if errors:
                 raise lists.Rejected(errors)
-            # 古い削除のシェルスクリプト → before.json → 削除のシェルスクリプト → records.json の順に書く。書き込みは 1 つずつ
-            # 確定し、後の書き込みが失敗しても前の書き込みは戻らない。この順なら、途中で失敗しても、削除のシェルスクリプトが
-            # あれば before.json がそれに対応し、削除のシェルスクリプトの無い記録が残らない (計画の KTD13)
+            # 古い削除のシェルスクリプト → before.json → 削除のシェルスクリプト → records.json → 作った時のコピーの順に書く。
+            # 書き込みは 1 つずつ確定し、後の書き込みが失敗しても前の書き込みは戻らない。この順なら、途中で失敗しても、
+            # 削除のシェルスクリプトがあれば before.json がそれに対応し、削除のシェルスクリプトの無い記録が残らない。コピーが
+            # 無いか古ければ、削除のシェルスクリプトは何も消さずに終了する (計画の KTD13)
             tx.remove(lists.run_file(run, SCRIPT))
             tx.write(lists.run_file(run, BEFORE), _before(entries, moment))
             tx.write_text(lists.run_file(run, SCRIPT), text)
             if data is not None:
                 records.save(tx, data)
+            for live, copy in _inputs(run):
+                tx.copy(live, copy)
         views = [_item_view(order, entry) for order, entry in enumerate(entries, start=1)]
         script_path = path(run)
         total = sum(entry["bytes"] for entry in entries)
