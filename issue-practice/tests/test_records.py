@@ -16,6 +16,7 @@ EXAMPLES = {
     "approval": {"draft": "20261114-0010-managing-issue-plan-239.md"},
     "plan-change": {"draft": "20261114-0010-managing-issue-plan-239.md"},
     "report": {"type": "pr", "pr": "https://github.com/akm/claude-plugins/pull/271"},
+    "pr-name-change": {"pr": "https://github.com/akm/claude-plugins/pull/271"},
     "draft-removed": {"date": "2026-11-14", "draft": "20261114-0010-release-issue-plan-285.md"},
     "current-swap": {"date": "2026-11-14", "old": "#280"},
     "release-start": {},

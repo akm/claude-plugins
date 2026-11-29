@@ -94,6 +94,12 @@ def parse(text, name, repo):
     plan = mergeplan.parse("\n".join(line for _, line in merge["lines"]), allow_keys=True, offset=merge["heading_line"])
     result["merge_plan"] = plan
     errors += plan["errors"]
+    if plan["format"] == "legacy":
+        # 古い形の表は、計画を立てた後の本文を読むためだけに受け付ける。新しく書く計画には、PR の名前を書く
+        plan["errors"].append({"line": merge["heading_line"],
+                               "message": "計画案の表は、列「" + mergeplan.HEADER[2] + "」がある形で書く (見出しの行は「| "
+                                          + " | ".join(mergeplan.HEADER) + " |」)"})
+        errors.append(plan["errors"][-1])
     if SECTIONS[3] in titles:
         parsed = issues.parse_items(text, repo)
         result["items"] = parsed["items"]

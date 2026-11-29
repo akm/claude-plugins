@@ -31,7 +31,7 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
 
 ## 手順
 
-1. **受け持ちを読む**: 最初の指示から、作業 Issue・管理 Issue・報告先の管理セッションの名前と ID・ブランチと作る元・PR のマージ先・PR をマージする人を読む。最初の指示が見当たらないとき (会話が要約されたときなど) は、`issue_practice.py records list --issue <作業 Issue> --kind session` の最後の記録を読む (KTD6)。報告先の管理セッションが替わったというメッセージを受け取ったら、それ以降はその名前に宛てる。
+1. **受け持ちを読む**: 最初の指示から、作業 Issue・管理 Issue・報告先の管理セッションの名前と ID・ブランチと作る元・PR のマージ先・PR の名前 (計画時の案)・PR をマージする人を読む。最初の指示が見当たらないとき (会話が要約されたときなど) は、`issue_practice.py records list --issue <作業 Issue> --kind session` の最後の記録を読む (KTD6。PR の名前は、記録の本文の行 `- PR の名前 (計画時の案): ` にある)。報告先の管理セッションが替わったというメッセージを受け取ったら、それ以降はその名前に宛てる。
 2. **条件を確認する**: `issue_practice.py checkboxes list --issue <作業 Issue>` でクローズ条件を読み (着手する前は項目が未チェックなので、終了コードは 3 になる。`errors` が空なら、冒頭の表の 3 として扱わずに続ける)、`issue_practice.py records list --issue <作業 Issue> --kind approval` で承認の記録があることを確認する。条件が足りない・作業の形で書かれている・承認の記録が無いときは、着手せずに報告 (`condition-change`) を送り、管理セッションの判断があるまで待機する (R17・R24)。
 3. **ブランチを作る**: `git fetch origin` の後、`git switch -c <ブランチ> origin/<作る元>` でブランチを作る。push は `git push -u origin <ブランチ>` で行う (上流が `origin/<作る元>` になっているので、`git push` だけでは push できないことがある)。
 4. **作業する**: プロジェクトの規約 (`CLAUDE.md` やほかのスキル) に従って作業する。作業の途中で次のことが分かったら、作業を中断して報告を送り、管理セッションの判断があるまで待機する。
@@ -39,7 +39,9 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
    - クローズ条件を変えたい (`condition-change`。R24)
    - 後で行う作業を、別の Issue に切り出したい (`carve-out`。R13)。切り出すかを決めるのは利用者で、Issue を作るのは管理セッション (スキル `new-issue`)
    - 作業を続けられない (`suspend`)
-5. **PR を作る**: `gh pr create --base <PR のマージ先> --head <ブランチ>` で PR を作る。本文には作業 Issue へのリンクを書き、`Closes #<番号>` は書かない (R21)。
+5. **PR を作る**: `gh pr create --base <PR のマージ先> --head <ブランチ> --title <PR の名前>` で PR を作る。本文には作業 Issue へのリンクを書き、`Closes #<番号>` は書かない (R21)。
+   - PR の題名は、受け取った PR の名前 (計画時の案) にする。計画に書いた名前は案なので、実装した結果に合わないときは違う題名にしてよい。違う題名にしたとき (PR を作った後に題名を変えたときも) は、`issue_practice.py records format pr-name-change pr=<PR の URL>` で 1 行目を作り、計画に書いた名前・実際の題名・変えた理由を本文に書いて、作業 Issue (自己管理 Issue ならその Issue) に記録のコメント `pr-name-change` を書く (本文の形は [record-comments.md](../../references/record-comments.md) の節「PR の名前を変えた理由の記録」)。計画の PR の名前は書き換えない。
+   - PR の名前を受け取っていないとき (計画の表が、列が 6 つの古い形のとき) は、プロジェクトの規約に従って題名を決める。
    - 作業 Issue なら、報告 (`pr`、`pr=<PR の URL>`) を送る。管理セッションが、PR マージ計画の表に PR の URL を書く。
    - 自己管理 Issue なら、`issue_practice.py merge-plan show --issue <Issue>` の `sha256` を使って、`issue_practice.py merge-plan set-pr --issue <Issue> --work <Issue> --pr <PR の URL> --expect-sha256 <sha256>` で表に書く。
 6. **チェックを入れる**: クローズ条件の項目ごとに、確認できたものからチェックを入れる。
@@ -53,13 +55,13 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
 
 ## 自己管理 Issue のとき
 
-- 最初の指示は無い。手順 1 では、自己管理 Issue の本文の PR マージ計画 (`merge-plan show`) からブランチとマージ先を読む。
+- 最初の指示は無い。手順 1 では、自己管理 Issue の本文の PR マージ計画 (`merge-plan show`) からブランチとマージ先と PR の名前 (`rows[0].pr_name`) を読む。
 - 着手するときに、自己管理 Issue に記録のコメント `session` (`role=self-managing`。形は [start-instruction.md](../../references/start-instruction.md) の節「起動の後の記録」) を書く。
 - 報告は送らない。チェックを入れるのも、表に PR を書くのも、このセッションが行う。
 
 ## このスキルがしないこと
 
-- 作業 Issue を閉じること・PR マージ計画の表を書き換えること (自己管理 Issue の表の列「PR」を除く)。それは管理セッションが行う。
+- 作業 Issue を閉じること・PR マージ計画の表を書き換えること (自己管理 Issue の表の列「PR の URL」を除く)。それは管理セッションが行う。
 - 切り出す Issue を作ること・クローズ条件を書き換えること。報告して、管理セッションと利用者の判断があるまで待機する。
 - PR の本文に `Closes` を書くこと。
 - 根拠のリンクの無いチェックを入れること。

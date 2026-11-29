@@ -41,6 +41,15 @@ CLOSING = """### 管理 Issue (#10) 自身のクローズ条件
 MERGE = """- ブランチの構成: 1
 - PR をマージする人: 利用者
 
+| 順番 | 作業 Issue | PR の名前 (計画時の案) | ブランチ | マージ先 | 先にマージが要る作業 Issue | PR の URL |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | a 一覧の絞り込み | ✨ feat: 一覧を絞り込めるようにする | `feat/<番号>-filter` | main | なし | |
+| 2 | b 一覧の並べ替え | ✨ feat: 一覧を並べ替えられるようにする | `feat/<番号>-sort` | main | a | |"""
+
+# 列「PR の名前 (計画時の案)」が無い、列が 6 つの古い表。計画を立てた後の本文では読めるが、計画案には書けない
+LEGACY_MERGE = """- ブランチの構成: 1
+- PR をマージする人: 利用者
+
 | 順 | 作業 Issue | ブランチ | マージ先 | 先にマージが要る作業 Issue | PR |
 | --- | --- | --- | --- | --- | --- |
 | 1 | a 一覧の絞り込み | `feat/<番号>-filter` | main | なし | |
@@ -83,10 +92,12 @@ class ReadTest(unittest.TestCase):
         self.assertEqual((parsed["target"]["ref"]["number"], parsed["target"]["kind"]), (10, "管理 Issue"))
         self.assertEqual(parsed["closing"], CLOSING)
         self.assertEqual([r["work"]["key"] for r in parsed["merge_plan"]["rows"]], ["a", "b"])
+        self.assertEqual([r["pr_name"] for r in parsed["merge_plan"]["rows"]],
+                         ["✨ feat: 一覧を絞り込めるようにする", "✨ feat: 一覧を並べ替えられるようにする"])
         self.assertEqual([i["key"] for i in parsed["items"]], ["a", "b"])
 
     def test_errors(self):
-        self_merge = MERGE.split("| 1 |")[0] + "| 1 | #12 誤字 | `fix/12-typo` | main | なし | |"
+        self_merge = MERGE.split("| 1 |")[0] + "| 1 | #12 誤字 | 🐛 fix: 誤字を直す | `fix/12-typo` | main | なし | |"
         cases = {
             "対象が元にした Issue に無い": draft_text(target=url(99)),
             "知らない種類": draft_text(kind="親 Issue"),
@@ -98,13 +109,15 @@ class ReadTest(unittest.TestCase):
             "クローズ条件にマーク": draft_text(closing="<!-- issue-practice:closing-conditions -->\n\n- [ ] x"),
             "クローズ条件が空": draft_text(closing=""),
             "節の順序": draft_text().replace("## 対象", "## 対象X"),
+            "列が 6 つの古い表": draft_text(merge=LEGACY_MERGE),
+            "PR の名前が空": draft_text(merge=MERGE.replace("✨ feat: 一覧を絞り込めるようにする", "")),
         }
         for name, text in cases.items():
             with self.subTest(name):
                 self.assertTrue(managing.parse(text, NAME, REPO)["errors"], name)
 
     def test_self_managing(self):
-        merge = MERGE.split("| 1 |")[0] + "| 1 | #12 誤字 | `fix/12-typo` | main | なし | |"
+        merge = MERGE.split("| 1 |")[0] + "| 1 | #12 誤字 | 🐛 fix: 誤字を直す | `fix/12-typo` | main | なし | |"
         parsed = managing.parse(draft_text(target_body=SELF_BODY, kind="自己管理 Issue", number=12, merge=merge, items=[],
                                            closing="- [ ] 誤字が無い\n- [ ] 文書の検査が成功する"), SELF_NAME, REPO)
         self.assertEqual(parsed["errors"], [])
@@ -194,7 +207,7 @@ class ManagingPlanTest(ManagingCliCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(out["body_state"], "pending")
         self.assertEqual([i["key"] for i in out["issues"]["items"]], ["a", "b"])
-        self.assertIn("| 2 | b 一覧の並べ替え | `feat/<番号>-sort` | main | a | |", out["merge_plan"]["content"])
+        self.assertIn("| 2 | b 一覧の並べ替え | ✨ feat: 一覧を並べ替えられるようにする | `feat/<番号>-sort` | main | a | |", out["merge_plan"]["content"])
         self.assertFalse(out["approval_recorded"])
         self.assertEqual(self.writes(), [], "示すときは書き込まない")
 
@@ -236,9 +249,9 @@ class ManagingApplyTest(ManagingCliCase):
         self.assertEqual(len(body_edits), 1)
         written = body_edits[0]["stdin"]
         self.assertIn("<!-- issue-practice:closing-conditions -->\n\n" + CLOSING, written)
-        self.assertIn("| 1 | #21 一覧の絞り込み | `feat/21-filter` | main | なし | |", written,
+        self.assertIn("| 1 | #21 一覧の絞り込み | ✨ feat: 一覧を絞り込めるようにする | `feat/21-filter` | main | なし | |", written,
                       "キーを作った Issue の番号に、ブランチの <番号> を番号に置き換える")
-        self.assertIn("| 2 | #22 一覧の並べ替え | `feat/22-sort` | main | #21 | |", written)
+        self.assertIn("| 2 | #22 一覧の並べ替え | ✨ feat: 一覧を並べ替えられるようにする | `feat/22-sort` | main | #21 | |", written)
         region = mergeplan.read_region(written)
         self.assertEqual(region["errors"], [])
         self.assertEqual(mergeplan.extract_graph(region["content"]), mergeplan.graph(region))
@@ -340,7 +353,7 @@ class ManagingApplyTest(ManagingCliCase):
                          "作業 Issue も本文も書かず、計画した Issue の approval の記録だけを書く")
 
     def test_self_managing(self):
-        merge = MERGE.split("| 1 |")[0] + "| 1 | #12 誤字 | `fix/12-typo` | main | なし | |"
+        merge = MERGE.split("| 1 |")[0] + "| 1 | #12 誤字 | 🐛 fix: 誤字を直す | `fix/12-typo` | main | なし | |"
         path = self.write_draft(draft_text(target_body=SELF_BODY, kind="自己管理 Issue", number=12, merge=merge, items=[],
                                            closing="- [ ] 誤字が無い\n- [ ] 文書の検査が成功する"), name=SELF_NAME)
         self.github(body=SELF_BODY, number=12)
@@ -348,7 +361,7 @@ class ManagingApplyTest(ManagingCliCase):
         self.assertEqual(code, 0, err)
         written = [r for r in self.writes() if r["args"][:2] == ["issue", "edit"]][0]["stdin"]
         self.assertIn("## クローズ条件\n\n- [ ] 誤字が無い\n- [ ] 文書の検査が成功する\n\n## PR マージ計画", written)
-        self.assertIn("| 1 | #12 誤字 | `fix/12-typo` | main | なし | |", written)
+        self.assertIn("| 1 | #12 誤字 | 🐛 fix: 誤字を直す | `fix/12-typo` | main | なし | |", written)
         self.assertFalse([r for r in self.writes() if r["args"][:2] == ["issue", "create"]])
 
 

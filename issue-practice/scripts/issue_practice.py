@@ -36,7 +36,7 @@
   close check --issue <参照> --role <種類> [--managing <管理 Issue>]   閉じる前の検査をする
   dependents plan --issue <参照>                 閉じる Issue を依存先とする Issue への書き込みを示す (示す)
   dependents resolve --issue <参照>              閉じた Issue を依存先とする Issue に記録を書き、節「依存先」から消す (実行する)
-  merge-plan set-pr --issue <参照> [--work <作業 Issue>] --pr <URL> --expect-sha256 <値>   表の列「PR」か、管理 Issue の PR を書く
+  merge-plan set-pr --issue <参照> [--work <作業 Issue>] --pr <URL> --expect-sha256 <値>   表の列「PR の URL」か、管理 Issue の PR を書く
 
 終了コード (計画の KTD10):
   0  検査して満たす (解析できた・決めた形になっている)
@@ -411,14 +411,15 @@ def cmd_merge_plan_show(args):
     if failure:
         _emit({"issue": ref["key"], "gh_error": gh.describe_failure(failure)})
         return EXIT_EXTERNAL_FAILED
-    payload = {"issue": ref["key"], "url": issue["url"], "sha256": issue["sha256"], "settings": None, "rows": [],
-               "graph": None, "graph_matches": None, "managing_pr_notice": None, "errors": []}
+    payload = {"issue": ref["key"], "url": issue["url"], "sha256": issue["sha256"], "settings": None, "table_format": None,
+               "rows": [], "graph": None, "graph_matches": None, "managing_pr_notice": None, "errors": []}
     plan = mergeplan.read_region(issue["body"])
     if "error" in plan:
         payload["errors"] = [plan["error"]]
         _emit(payload)
         return EXIT_UNSATISFIED
-    payload.update(settings=plan["settings"], rows=mergeplan.rows_output(plan, ref["owner"], ref["repo"]))
+    payload.update(settings=plan["settings"], table_format=plan["format"],
+                   rows=mergeplan.rows_output(plan, ref["owner"], ref["repo"]))
     if plan["errors"]:
         payload["errors"] = _errors_text(plan["errors"])
         _emit(payload)
@@ -1043,14 +1044,17 @@ def build_parser():
 
     g = groups.add_parser("merge-plan", help="管理 Issue の PR マージ計画を読む・書く").add_subparsers(
         dest="command", required=True)
-    rows_help = ("  rows      表の行 {order, work {number, key, description, url}, branch, base, requires (番号の配列), pr,\n"
-                 "            pr_url, line} の配列 (表の順)")
+    rows_help = ("  rows      表の行 {order, work {number, key, description, url}, pr_name, branch, base, requires (番号の配列),\n"
+                 "            pr, pr_url, line} の配列 (表の順)。pr_name は列「PR の名前 (計画時の案)」で、古い形の表では null。\n"
+                 "            pr は列「PR の URL」(古い形の表では列「PR」) の値")
     p = _add(g, "show", cmd_merge_plan_show,
              "管理 Issue の本文のマーク merge-plan の範囲から、設定と PR マージ計画の表を読み、表から gitGraph の図を作って、\n"
              "本文の図と比べる。読むだけ。書式は文書 skills/managing-issue-plan/references/merge-plan.md",
              "  issue・url  管理 Issue の参照 (owner/repo#番号) と URL\n"
              "  sha256    本文の全体のハッシュ値 (set-pr の --expect-sha256 に渡す)\n"
-             "  settings  設定 {config (1・2・3), merger (利用者・管理セッション), managing_branch, managing_base, managing_pr}\n"
+             "  settings  設定 {config (1・2・3), merger (利用者・管理セッション), managing_branch, managing_base, managing_pr,\n"
+             "            managing_pr_name (設定「管理 Issue の PR の名前 (計画時の案)」。無ければ null)}\n"
+             "  table_format  表の形。current (列「PR の名前 (計画時の案)」がある) か legacy (列が 6 つの古い形)。表が読めなければ null\n"
              f"{rows_help}\n"
              "  graph     表から作った図 (mermaid の gitGraph)。表に誤りがあれば null\n"
              "  graph_matches       本文の図が graph と同じか。表に誤りがあれば null\n"
@@ -1061,14 +1065,15 @@ def build_parser():
                         "gh が失敗した"))
     _add_issue_args(p)
     p = _add(g, "set-pr", cmd_merge_plan_set_pr,
-             "管理 Issue の PR マージ計画の表で、作業 Issue (--work) の行の、列「PR」に PR の URL を書き、図を作り直して本文を\n"
-             "書き換える。--work を付けなければ、設定「管理 Issue の PR」に書く (ブランチの構成 2・3 だけ)。\n"
+             "管理 Issue の PR マージ計画の表で、作業 Issue (--work) の行の、列「PR の URL」(古い形の表では列「PR」) に PR の URL を\n"
+             "書き、図を作り直して本文を書き換える。表は読んだ形のまま書く。--work を付けなければ、設定「管理 Issue の PR」に書く\n"
+             "(ブランチの構成 2・3 だけ)。\n"
              "本文が --expect-sha256 (show の sha256) から変わっていれば書かない。列が既に同じ URL なら書かない",
              "  issue     管理 Issue の参照\n"
              "  work      作業 Issue の参照 (--work を付けなければ null)\n"
              "  pr        書いた PR の URL\n"
              "  changed   本文を書き換えたか\n"
-             "  previous  列「PR」の書き換える前の値 (空なら null)\n"
+             "  previous  列「PR の URL」の書き換える前の値 (空なら null)\n"
              "  sha256    書いた後の本文のハッシュ値 (書かなかったときは今の本文のハッシュ値)\n"
              "  errors    本文が変わった・行が無い・URL が PR ではない・表の形の誤りの配列\n"
              "  gh_error  gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",

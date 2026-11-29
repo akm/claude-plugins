@@ -20,6 +20,7 @@ KINDS = {
     "approval": {"required": ("draft",), "optional": (), "where": "comment"},
     "plan-change": {"required": (), "optional": ("draft",), "where": "comment"},
     "report": {"required": ("type",), "optional": ("pr",), "where": "comment"},
+    "pr-name-change": {"required": ("pr",), "optional": (), "where": "comment"},
     "draft-removed": {"required": ("date",), "optional": ("draft",), "where": "comment"},
     "current-swap": {"required": ("date",), "optional": ("old",), "where": "comment"},
     "release-start": {"required": (), "optional": (), "where": "comment"},
