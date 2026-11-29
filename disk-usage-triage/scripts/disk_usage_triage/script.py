@@ -19,7 +19,7 @@ import shlex
 import stat
 import time
 
-from . import commands, config, lists, records, store
+from . import commands, config, judge, lists, records, store
 
 SCRIPT = "disk-usage-triage-delete.sh"
 BEFORE = "before.json"
@@ -29,8 +29,6 @@ SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコ�
 KINDS = ("tool", "rm")  # 実行する種類の順 (計画の R43)。git worktree remove・asdf uninstall・Docker は U10〜U12 で足す
 KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm"}
 MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
-# pgrep -x は名前を拡張正規表現として扱うので、名前そのものに一致しなくなる記号 (計画の R17)。`.` は自分自身にも一致するので含めない
-PGREP_SPECIAL = frozenset("\\^$|?*+()[]{}")
 RESULT_LINE_KINDS = ("run-start", "item", "run-end", "interrupted")  # files.md の results.tsv の表と同じ順序
 ITEM_RESULTS = ("ok", "failed", "skipped")
 SCRIPT_EXIT_CODES = {0: "失敗した項目が無い", 1: "失敗した項目がある", 2: "冒頭の検査・全項目の再確認・端末からの入力・引数の誤りで終了した",
@@ -136,7 +134,7 @@ def _prepare(selected, ctx, listed, clock):
     if controlled:
         return None, [f"アプリのプロセス名 ({printable(controlled[0])}) が制御文字を含む (pgrep が一致せず、アプリが"
                       "起動していても消すため)"]
-    special = [name for name in names if any(char in PGREP_SPECIAL for char in name)]
+    special = judge.pgrep_special_names(names)  # 判定表と Claude の判定の入力は受け付けないが、前の版で書いた記録にはありうる
     if special:
         return None, [f"アプリのプロセス名 ({printable(special[0])}) が正規表現の記号を含む (pgrep -x は名前を拡張正規表現として"
                       "扱うので、名前そのものに一致せず、アプリが起動していても消すため)"]

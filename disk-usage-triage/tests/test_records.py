@@ -316,7 +316,8 @@ class ClaudeRecordTest(RecordsCase):
                  (claude_input(judgment="maybe"), "judgment"),
                  (claude_input("keep", command={"type": "rm"}), "command"),
                  (claude_input("review", command=None), "command"),
-                 (claude_input(process_names=["a/b"]), "process_names")]
+                 (claude_input(process_names=["a/b"]), "process_names"),
+                 (claude_input(process_names=["Foo Helper (GPU)"]), "正規表現の記号")]
         for data, fragment in cases:
             with self.subTest(data=data):
                 self.assert_unsatisfied(self.add_claude(self.target, data), fragment)

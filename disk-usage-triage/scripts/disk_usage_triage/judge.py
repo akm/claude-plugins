@@ -311,6 +311,17 @@ def selection_blockers(path, env, *, timeout, clock=time.monotonic):
 
 # --- 判定表 ---------------------------------------------------------------------------------------------------------
 
+# pgrep -x は名前を拡張正規表現として扱うので、名前そのものに一致しなくなる記号 (計画の R17)。`.` は自分自身にも一致するので含めない
+PGREP_SPECIAL = frozenset("\\^$|?*+()[]{}")
+PGREP_SPECIAL_ERROR = ("process_names に、名前そのものに一致しない正規表現の記号 (\\・^・$・|・?・*・+・括弧) を含む名前がある "
+                       "(pgrep -x が一致せず、アプリが起動していても消すため)")
+
+
+def pgrep_special_names(names):
+    """名前そのものに一致しない正規表現の記号 (PGREP_SPECIAL) を含む名前の配列。"""
+    return [name for name in names if any(char in PGREP_SPECIAL for char in name)]
+
+
 # 行のキー。文書 references/judgment-table.md の表と同じ順序
 ROW_KEYS = ("pattern", "judgment", "reason", "impact", "command", "process_names", "dedicated_list", "sources")
 REQUIRED_KEYS = ("pattern", "judgment", "reason", "impact", "command", "sources")
@@ -428,6 +439,8 @@ def row_errors(row):
     names = row.get("process_names", [])
     if not isinstance(names, list) or not all(isinstance(n, str) and n and "/" not in n for n in names):
         errors.append("process_names が、/ を含まない空でない文字列の配列でない")
+    elif pgrep_special_names(names):
+        errors.append(PGREP_SPECIAL_ERROR)
     if "dedicated_list" in row:
         if row["dedicated_list"] not in TABLE_DEDICATED_LISTS:
             errors.append(f"dedicated_list が {'・'.join(TABLE_DEDICATED_LISTS)} のどれでもない")
