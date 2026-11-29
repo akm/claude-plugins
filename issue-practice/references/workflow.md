@@ -72,7 +72,7 @@ flowchart LR
   MS -->|"説明"| RI
   MI -->|"マイルストーン"| MS
   MI -->|"sub-issue と本文の表「PR マージ計画」"| WI
-  MI -->|"本文の表「PR マージ計画」の列「PR」"| PR
+  MI -->|"本文の表「PR マージ計画」の列「PR の URL」"| PR
   PR -->|"本文のリンク (Closes は書かない)"| WI
 ```
 
@@ -83,7 +83,7 @@ flowchart LR
 | リリースマイルストーン | `release-plan` (作る)・`release-close` (閉じる) | 名前 `R<番号> (主題)`。リリースに含める Issue に設定する |
 | 要望・バグ・切り出しの Issue | `new-issue` | 本文に問題 (か要望) とクローズ条件。解決策は書かない |
 | 作業 Issue | `managing-issue-plan` | 管理 Issue の sub-issue。本文に共通の条件のコピーと固有の条件 |
-| 管理 Issue の本文 | `managing-issue-plan` (書く)・`managing-issue-run` (表の列「PR」) | 共通のクローズ条件と PR マージ計画 (表と図) |
+| 管理 Issue の本文 | `managing-issue-plan` (書く)・`managing-issue-run` (表の列「PR の URL」) | 共通のクローズ条件と PR マージ計画 (表と図) |
 | 記録のコメント | すべてのスキル | 承認・計画の変更・報告・確認の結果などの経緯。1 行目の形は [record-comments.md](record-comments.md) |
 | クローズ条件のチェック | `working-issue`・`managing-issue-close`・`release-close` | チェックを入れた項目の末尾に根拠のリンク。書き方は [closing-conditions.md](closing-conditions.md) |
 
@@ -114,7 +114,7 @@ sequenceDiagram
   W->>PR: PR を作る (Closes を書かない)
   W->>WI: report の記録のコメントを書く (type=pr)
   W->>M: 記録のコメントの URL を知らせる
-  M->>MI: 表の列「PR」に URL を書く
+  M->>MI: 表の列「PR の URL」に URL を書く
   W->>WI: チェックと根拠のリンクを入れ、report の記録のコメントを書く (type=check)
   W->>M: 記録のコメントの URL を知らせる
   U->>PR: マージする

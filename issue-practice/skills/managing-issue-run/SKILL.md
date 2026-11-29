@@ -35,9 +35,9 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
 
 1. **起動する作業 Issue を決める**: 表の作業 Issue のうち、まだ作業セッションが無く (`sessions active` の `sessions` に無く、`excluded` の理由が `no-session`)、列「先にマージが要る作業 Issue」がすべて閉じているものを候補にし、どれを起動するかを利用者に質問する。
 2. **条件の承認を確認する**: `issue_practice.py records list --issue <作業 Issue> --kind approval` で、作業 Issue に承認の記録があることを確認する。無ければ、クローズ条件を補って利用者の承認を得てから起動する (R17)。
-3. **最初の指示を作る**: [start-instruction.md](../../references/start-instruction.md) のテンプレートに、作業 Issue の URL と題名・管理 Issue の URL・このセッションの名前と ID・表の列「ブランチ」(ブランチの名前) と列「マージ先」(作る元は `origin/<マージ先>`、PR のマージ先は `<マージ先>`)・PR をマージする人 (表の設定) を入れる。
+3. **最初の指示を作る**: [start-instruction.md](../../references/start-instruction.md) のテンプレートに、作業 Issue の URL と題名・管理 Issue の URL・このセッションの名前と ID・表の列「ブランチ」(ブランチの名前) と列「マージ先」(作る元は `origin/<マージ先>`、PR のマージ先は `<マージ先>`)・列「PR の名前 (計画時の案)」(`merge-plan show` の出力の `rows[].pr_name` をそのまま。null なら項目を書かない)・PR をマージする人 (表の設定) を入れる。
 4. **起動する**: `start_session` で、`title` を作業セッションの名前 (`<リポジトリ名>#<作業 Issue の番号> 作業: <短い説明>`)、`prompt` を最初の指示、`use_worktree` を true にして起動する。`initiation` は、利用者が起動を依頼したので `user_asked` にする。結果の作業セッションの ID を控える。
-5. **記録する**: 起動の直後に、作業 Issue に記録のコメント `session` (`role=working`・作業セッションの ID・ブランチ。本文の形は [start-instruction.md](../../references/start-instruction.md) の節「起動の後の記録」) を書く (R27)。
+5. **記録する**: 起動の直後に、作業 Issue に記録のコメント `session` (`role=working`・作業セッションの ID・ブランチ。本文には最初の指示と同じ PR の名前も書く。本文の形は [start-instruction.md](../../references/start-instruction.md) の節「起動の後の記録」) を書く (R27)。
 
 ## C. 報告を受ける
 

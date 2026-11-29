@@ -42,7 +42,7 @@ Issue を閉じたら、どの種類の Issue でも次のことをする。
 
 作業 Issue がすべて閉じたら、管理 Issue を閉じる。
 
-1. **管理 Issue の PR (構成 2・3)**: 構成 2 では、draft の PR を ready にするかを利用者に質問する。構成 3 では、ここで管理 Issue の PR を作り (本文に `Closes` を書かず、管理 Issue へのリンクを書く)、`issue_practice.py merge-plan set-pr --issue <管理 Issue> --pr <URL> --expect-sha256 <merge-plan show の sha256>` で書く。PR をマージする人がマージするまで待機する。
+1. **管理 Issue の PR (構成 2・3)**: 構成 2 では、draft の PR を ready にするかを利用者に質問する。構成 3 では、ここで管理 Issue の PR を作り (題名は `merge-plan show` の出力の `settings.managing_pr_name`。本文に `Closes` を書かず、管理 Issue へのリンクを書く)、違う題名にしたときは、管理 Issue に記録のコメント `pr-name-change` を書き (本文の形は [record-comments.md](../../references/record-comments.md) の節「PR の名前を変えた理由の記録」)、`issue_practice.py merge-plan set-pr --issue <管理 Issue> --pr <URL> --expect-sha256 <merge-plan show の sha256>` で書く。PR をマージする人がマージするまで待機する。
 2. **管理 Issue 自身の条件にチェックを入れる**: マーク `closing-conditions` の中の管理 Issue 自身の条件 (作業 Issue がすべて閉じている・管理 Issue の PR がマージされたなど) を確認し、`issue_practice.py checkboxes check --issue <管理 Issue> --line <行番号> --evidence <根拠の URL> --expect-sha256 <checkboxes list の sha256>` で入れる。根拠は、作業 Issue の `close-check` の記録のコメントや PR の URL。
 3. **検査する**: `issue_practice.py close check --issue <管理 Issue> --role managing` を実行する。
 4. **承認を得て閉じる**: 確認の結果 (満たした項目と根拠の URL・作業 Issue の一覧) を利用者に示し、承認を得てから `gh issue close <管理 Issue の URL> --reason completed` で閉じる (R23)。終了コードが 3 なら、満たさない項目を示して質問する。
