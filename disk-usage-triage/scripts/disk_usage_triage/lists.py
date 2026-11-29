@@ -602,9 +602,10 @@ def _short(number, path):
     return {"number": number, "display": display_path(path)}
 
 
-def blockers(path, result, ctx, clock):
-    """選べない理由の配列 (R12・KTD5)。保護の一覧の項目・判定が「残す」・判定なし・保護の一覧の場所を含む・「残す」の項目を
-    含む・下の探索の順に調べ、前の理由があれば後の理由は調べない (下を探すのは時間がかかるため)。"""
+def blockers_without_search(path, result, ctx):
+    """選べない理由のうち、下の探索 (関数 judge.below_blockers) のほかのものの配列 (R12・KTD5)。保護の一覧の項目・判定が
+    「残す」・判定なし・保護の一覧の場所を含む・「残す」の項目を含む、の順に調べ、前の理由があれば後の理由は調べない。
+    時間がかからないので、script create がロックの中でもう一度行う。"""
     found = judge.protected_blockers(path, ctx.env)
     if found:
         return found
@@ -613,8 +614,12 @@ def blockers(path, result, ctx, clock):
     if result["judgment"] is None:
         return [{"kind": "unjudged", "path": path,
                  "reason": "判定なし (Claude が調べて判定を記録してから選ぶ。消すコマンドが決まっていないため)"}]
-    return (judge.contained_blockers(path, ctx.env) or judge.keep_blockers(path, ctx.env, ctx.rows, ctx.records)
-            or judge.below_blockers(path, timeout=ctx.timeout, clock=clock))
+    return judge.contained_blockers(path, ctx.env) or judge.keep_blockers(path, ctx.env, ctx.rows, ctx.records)
+
+
+def blockers(path, result, ctx, clock):
+    """選べない理由の配列 (R12・KTD5)。関数 blockers_without_search の理由が無ければ、最後に下を探す (時間がかかるため)。"""
+    return blockers_without_search(path, result, ctx) or judge.below_blockers(path, timeout=ctx.timeout, clock=clock)
 
 
 def _drop_script(tx, run):

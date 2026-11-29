@@ -451,6 +451,56 @@ class CreateTest(ScriptCase):
         self.assertIn("選んだ項目から外された", result["excluded"][0]["reasons"][0])
         self.assertNotIn("item A2 ", self.script_text(run))
 
+    def test_item_kept_during_create_is_excluded(self):
+        """作っている間に「残す」と記録された項目と、下のディレクトリに「残す」の記録が足された項目は、入れずに理由を返し、
+        「残す」の記録を「消してよい」に置き換えない (計画の R12・R21)。"""
+        keep_me = os.path.join(self.paths["Homebrew"], "keep-me")
+        os.makedirs(keep_me)
+        run = self.prepare("A3", "A2", "A1")
+        original = lists.blockers
+        added = []
+
+        def blockers(path, result, ctx, clock):  # A1 の下を探している間に、A3 と、A2 の下のディレクトリを「残す」と記録する
+            if path == self.paths["go-build"] and not added:
+                added.append(lists.add_keep(run, "A3", self.write_input({"judgment": "keep", "reason": "設定を含む"})))
+                added.append(records.add_user({"kind": "directory", "path": keep_me}, "keep",
+                                              env=lists.load_context().env))
+            return original(path, result, ctx, clock)
+
+        with mock.patch.object(lists, "blockers", side_effect=blockers):
+            result = script.create(run)
+        self.assertEqual([entry["status"] for entry in added], ["ok", "ok"], [entry["errors"] for entry in added])
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual([item["number"] for item in result["items"]], ["A1"])
+        excluded = {entry["number"]: entry["reasons"] for entry in result["excluded"]}
+        self.assertEqual(sorted(excluded), ["A2", "A3"])
+        self.assertIn("残す", excluded["A3"][0])
+        self.assertIn("keep-me", excluded["A2"][0])
+        text = self.script_text(run)
+        self.assertNotIn("item A3 ", text)
+        self.assertNotIn("item A2 ", text)
+        stored = {record["target"]["path"]: record for record in records.load()}
+        app = stored[os.path.realpath(self.paths["com.example.app"])]
+        self.assertEqual((app["judgment"], app["decided_by"]), ("keep", "user"), "「残す」の記録を置き換えない")
+        self.assertNotIn("A3", [entry["number"] for entry in result["recorded"]])
+
+    def test_item_protected_during_create_is_excluded(self):
+        """作っている間に設定が変わって保護の一覧に入った項目は、入れずに理由を返す (計画の R12・R14)。"""
+        run = self.prepare("A2", "A3")
+        original = lists.blockers
+
+        def blockers(path, result, ctx, clock):  # A3 の下を探している間に、A2 のディレクトリを調べるディレクトリにする
+            if path == self.paths["com.example.app"]:
+                self.write_config(["~/Library/Caches/Homebrew", "~/Library/Developer"])
+            return original(path, result, ctx, clock)
+
+        with mock.patch.object(lists, "blockers", side_effect=blockers):
+            result = script.create(run)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual([item["number"] for item in result["items"]], ["A3"])
+        self.assertEqual([entry["number"] for entry in result["excluded"]], ["A2"])
+        self.assertIn("保護の一覧", result["excluded"][0]["reasons"][0])
+
     def test_item_selected_during_create_is_excluded(self):
         """作っている間に選んだ項目に足された項目は、入れずに理由を返す。選んだ項目に入っているのに削除のシェルスクリプトに
         無いことを、利用者に示すため (計画の R12)。"""

@@ -8,6 +8,8 @@ R37〜R44・KD1・KD13・KTD6・KTD7・KTD13・KTD15・KTD17)。
 
 - 選んだ項目のファイルは判定を持たないので、項目ごとに判定を求め直し、項目を選ぶときと同じ選べない理由の検査
   (関数 lists.blockers) をもう一度行う。入れられない項目は、入れずに理由を返す (計画の R12)。
+- 作るときの確認の後に、ほかのプロセスが記録と設定を変えたことがあるので、ロックの中で記録と設定を再度読み込み、下を探す検査の
+  ほかの検査 (関数 lists.blockers_without_search) をもう一度行う。下を探す検査は時間がかかるので、もう一度行わない (計画の R12)。
 - 削除のシェルスクリプトは、macOS の /bin/bash (版 3.2) で動き、プラグインのファイルに依存しない (計画の R44)。
 - 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
 """
@@ -107,14 +109,20 @@ def _claude_record(item_path, result, ctx):
     return record
 
 
-def _prepare(selected, ctx, listed, clock):
-    """選んだ項目 1 つを、削除のシェルスクリプトに入れる形にする。返り値は (項目, 入れない理由の配列)。"""
+def _prepare(selected, ctx, listed, clock, *, search=True):
+    """選んだ項目 1 つを、削除のシェルスクリプトに入れる形にする。返り値は (項目, 入れない理由の配列)。
+
+    search が偽なら、選べない理由のうち、下を探す検査をしない (関数 lists.blockers_without_search)。関数 create がロックの中で
+    もう一度確認するときに使う。
+    """
     number, item_path = selected["number"], selected["path"]
     identity, reasons = _identity(item_path)
     if reasons:
         return None, reasons
     result = ctx.judge(item_path)
-    reasons = [blocker["reason"] for blocker in lists.blockers(item_path, result, ctx, clock)]
+    found = (lists.blockers(item_path, result, ctx, clock) if search
+             else lists.blockers_without_search(item_path, result, ctx))
+    reasons = [blocker["reason"] for blocker in found]
     if reasons:
         return None, reasons
     command = result["command"]
@@ -602,7 +610,8 @@ def _still_valid(entry, selected, excluded):
     """ロックの中で確認し直す。項目がまだ同じ番号で選んだ項目 (selected。番号とパスの組の集合) にあり、作るときの確認と
     同じディレクトリのままか。違えば、理由を excluded に足して False を返す。作るときの確認の後 (ほかの項目の下を探して
     いる間など) に、項目が選んだ項目から外されるか、ディレクトリが消えるか置き換わることがあるため (計画の R10・R12)。
-    番号も比べるのは、外した項目を別の番号で選び直したときに、選んだ項目に無い番号を書かないため。"""
+    番号も比べるのは、外した項目を別の番号で選び直したときに、選んだ項目に無い番号を書かないため。判定と選べない理由は、
+    関数 create が、再度読み込んだ記録と設定で関数 _prepare をもう一度呼んで確認する。"""
     if (entry["number"], entry["path"]) not in selected:
         reasons = ["作っている間に、選んだ項目から外された"]
     else:
@@ -643,7 +652,22 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
             current = lists.read_selection(run, tx)
             pairs = {(item["number"], item["path"]) for item in current}
-            entries = [entry for entry in entries if _still_valid(entry, pairs, excluded)]
+            # 作るときの確認の後に、ほかのプロセスが記録と設定を変えたことがあるので、再度読み込んで、判定と選べない理由の検査を
+            # もう一度行う。下を探す検査は時間がかかるので、もう一度行わない (計画の R12)。書き込みはどれもロックを取って
+            # 行うので、ここで読んだ内容は、書き終えるまで変わらない
+            ctx = lists.load_context()
+            rechecked = []
+            for entry in entries:
+                if not _still_valid(entry, pairs, excluded):
+                    continue
+                again, reasons = _prepare({key: entry[key] for key in ("number", "path", "bytes")}, ctx, listed, clock,
+                                          search=False)
+                if reasons:
+                    excluded.append({"number": entry["number"], "display": lists.display_path(entry["path"]),
+                                     "reasons": reasons})
+                else:
+                    rechecked.append(again)
+            entries = rechecked
             # 作るときの確認の後に足された項目は確認していないので入れず、選んだ項目にあるのに入れなかったことを示す
             known = {(item["number"], item["path"]) for item in selected}
             excluded.extend({"number": item["number"], "display": lists.display_path(item["path"]),
