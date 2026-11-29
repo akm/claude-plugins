@@ -771,6 +771,7 @@ def build_parser():
              "  draft_removed・release_start  記録のコメントの URL (無ければ null)\n"
              "  milestone  リリースマイルストーン {number, title, url, state}。見つからなければ null\n"
              "  prs        本文の節「参照」の「- PR: <URL>」の URL の配列\n"
+             "  pr_name    本文の節「参照」の「- PR の名前 (計画時の案): <名前>」の名前。書かれていなければ null\n"
              "  memos      メモ {url, author, created_at, first_line} の配列 (投稿の順)\n"
              "  errors     決めた形の崩れの配列\n"
              "  gh_error   gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",

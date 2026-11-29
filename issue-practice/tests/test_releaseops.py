@@ -551,20 +551,32 @@ class ShowTest(ReleaseOpsCase):
         self.assertTrue(result["running"])
         self.assertEqual([m["first_line"] for m in result["memos"]], ["入れたいこと"])
         self.assertEqual(result["prs"], ["https://github.com/o/r/pull/9"])
+        self.assertIsNone(result["pr_name"], "PR の名前を書く前に計画したリリース Issue も、誤りにしない")
+
+    def test_shows_pr_name(self):
+        r1, _ = self.released("一つ目")
+        self.gh.issues[r1]["body"] += "- PR の名前 (計画時の案): 🔖 一つ目をリリースする\n"
+        result = releaseops.show(releaseplan.refs.parse_ref(self.gh.url(r1)))
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual(result["pr_name"], "🔖 一つ目をリリースする")
+        self.gh.issues[r1]["body"] += "- PR の名前 (計画時の案): 別の名前\n"
+        result = releaseops.show(releaseplan.refs.parse_ref(self.gh.url(r1)))
+        self.assertEqual(result["status"], "unsatisfied", "PR の名前が 2 つあると、どちらで PR を作るか分からない")
+        self.assertIsNone(result["pr_name"])
 
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 ISSUE_NAME = "20261114-1300-release-issue-plan-1.md"
 
 
-def issue_draft(url, body, milestone_url, change=None, steps=None, done="- [ ] 本番で一覧が表示される"):
+def issue_draft(url, body, milestone_url, change=None, steps=None, done="- [ ] 本番で一覧が表示される", references_extra=""):
     steps = steps or (f"- 手順の文書: https://github.com/o/r/blob/{COMMIT}/docs/release.md\n\n"
                       "| 手順 | 行う / 省く | 理由 |\n| --- | --- | --- |\n| タグを打つ | 行う | 版を上げる |\n"
                       "| 告知する | 省く | 内部向けの変更だけ |")
     change_section = f"## 変えたこと\n\n{change}\n\n" if change else ""
     return (f"# 計画案: リリース Issue の計画\n\n## 元にした Issue\n\n- {url} 本文の SHA-256: {bodies.body_sha256(body)}\n\n"
             f"## 対象\n\n- リリース Issue: {url}\n\n{change_section}"
-            f"## 参照\n\n- リリースマイルストーン: {milestone_url}\n\n## 目的\n\n一覧を絞り込める。\n\n"
+            f"## 参照\n\n- リリースマイルストーン: {milestone_url}\n{references_extra}\n## 目的\n\n一覧を絞り込める。\n\n"
             "## 範囲の判断\n\n絞り込みだけを含める。\n\n## 順序\n\n| 順 | Issue | 理由 |\n| --- | --- | --- |\n| 1 | #5 | 先に要る |\n\n"
             "## メモの扱い\n\nメモは無い。\n\n"
             f"## リリースの手順\n\n{steps}\n\n## 完了の条件\n\n{done}\n")
@@ -601,6 +613,15 @@ class IssuePlanTest(ReleaseOpsCase):
         again = releaseops.issue_apply(path)
         self.assertEqual((again["status"], again["body_state"], again["done"]), ("ok", "applied", []))
 
+    def test_approve_writes_pr_name(self):
+        path = self.write_issue_draft(references_extra="- PR の名前 (計画時の案): 🔖 絞り込みをリリースする\n")
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(releaseops.parse_issue_plan(f.read(), ISSUE_NAME)["pr_name"], "🔖 絞り込みをリリースする")
+        result = releaseops.issue_apply(path)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        shown = releaseops.show(releaseplan.refs.parse_ref(self.url))
+        self.assertEqual((shown["errors"], shown["pr_name"]), ([], "🔖 絞り込みをリリースする"))
+
     def test_retry_after_title_failed(self):
         path = self.write_issue_draft()
         self.gh.fail_when = lambda args: args[:2] == ["issue", "edit"] and "--title" in args
@@ -636,6 +657,8 @@ class IssuePlanTest(ReleaseOpsCase):
                                         "| 手順 | 行う / 省く | 理由 |\n| --- | --- | --- |\n| a | たぶん | b |"),
             "手順の文書が無いのに手順が無い": dict(steps="- 手順の文書: なし"),
             "完了の条件がチェックボックスではない": dict(done="本番で確認する"),
+            "PR の名前が 2 つある": dict(references_extra="- PR の名前 (計画時の案): a\n- PR の名前 (計画時の案): b\n"),
+            "PR の名前が空": dict(references_extra="- PR の名前 (計画時の案):\n"),
         }
         for name, kwargs in cases.items():
             with self.subTest(name):
@@ -683,6 +706,14 @@ class CloseTest(ReleaseOpsCase):
         record = self.gh.comments[self.r][-1]["body"]
         self.assertTrue(record.startswith("issue-practice: close-check result=pass\n"), record)
         self.assertIn("## 会話で確認したこと\n\n手順はすべて行った", record)
+
+    def test_satisfied_with_pr_name_of_plan(self):
+        """計画の PR の名前を書き換えずに残したまま閉じられる。検査のスクリプトは、実際の PR の題名と比べない。"""
+        body = self.gh.issues[self.r]["body"]
+        self.gh.issues[self.r]["body"] = body.replace("- PR: ", "- PR の名前 (計画時の案): 🔖 計画の名前\n- PR: ", 1)
+        self.assertEqual(releaseops.show(self.ref)["pr_name"], "🔖 計画の名前")
+        shown = releaseops.close_plan(self.ref)
+        self.assertEqual(shown["status"], "ok", (shown["unsatisfied"], shown["errors"]))
 
     def test_retry_after_only_issue_closed(self):
         self.gh.fail_when = lambda args: args[0] == "api" and "state=closed" in args

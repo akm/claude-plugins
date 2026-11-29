@@ -1250,11 +1250,12 @@ def show(ref):
     """リリース Issue 1 つの状態を返す。読むだけ。
 
     返り値は {"status", "issue", "url", "title", "state", "sha256", "target", "subject", "draft", "running", "draft_removed",
-    "release_start", "milestone", "prs", "memos", "errors"}。
+    "release_start", "milestone", "prs", "pr_name", "memos", "errors"}。"pr_name" は、節「参照」の PR の名前 (計画時の案)。
+    書かれていなければ (リリースに PR が要らないときと、PR の名前を書く前に計画したとき) None。
     """
     out = {"status": "ok", "issue": ref["key"], "url": None, "title": None, "state": None, "sha256": None, "target": None,
            "subject": None, "draft": None, "running": False, "draft_removed": None, "release_start": None,
-           "milestone": None, "prs": [], "memos": [], "errors": []}
+           "milestone": None, "prs": [], "pr_name": None, "memos": [], "errors": []}
     try:
         login = _need(gh.viewer_login())
         issue = _need(bodies.fetch_issue(ref))
@@ -1268,7 +1269,12 @@ def show(ref):
         state = _release_state(issue, target, milestones, listed, errors, f"#{issue['number']}")
         out.update({k: state[k] for k in ("draft", "running", "draft_removed", "release_start", "milestone")})
         out["errors"] = state["errors"]
-        out["prs"] = references(issue["body"])["prs"]
+        found = references(issue["body"])
+        out["prs"] = found["prs"]
+        out["pr_name"] = found["pr_names"][0] if len(found["pr_names"]) == 1 and found["pr_names"][0] else None
+        if len(found["pr_names"]) > 1:
+            out["errors"].append(f"節「{REFERENCE_SECTION}」に「{releaseplan.PR_NAME_LINE.strip()}」の行が "
+                                 f"{len(found['pr_names'])} つある")
         out["memos"] = [{k: m[k] for k in ("url", "author", "created_at", "first_line")} for m in _memos(comments)]
     except _GhFailed as e:
         return {**out, "status": "gh_failed", "gh_error": e.result}
@@ -1328,11 +1334,12 @@ def _check_done(section, errors):
 
 def parse_issue_plan(text, name):
     """リリース Issue の計画案を解析する。返り値は {"file_name", "ref", "sha256", "change" (節「変えたこと」の中身か None),
-    "body" (本文に書く部分。節「参照」から最後まで), "milestone" (節「参照」のマイルストーンの URL), "prs", "errors"}。"""
+    "body" (本文に書く部分。節「参照」から最後まで), "milestone" (節「参照」のマイルストーンの URL), "prs",
+    "pr_name" (節「参照」の PR の名前 (計画時の案)。書かれていなければ None), "errors"}。"""
     head = draft.parse(text, name)
     errors = list(head["errors"])
     result = {"file_name": name, "ref": None, "sha256": None, "change": None, "body": None, "milestone": None, "prs": [],
-              "errors": errors}
+              "pr_name": None, "errors": errors}
     titles = tuple(s["title"] for s in head["sections"])
     if titles not in (ISSUE_SECTIONS, ISSUE_SECTIONS[:1] + (CHANGE_SECTION,) + ISSUE_SECTIONS[1:]):
         errors.append({"line": None, "message": "節「元にした Issue」の後に、節「" + "」「".join(ISSUE_SECTIONS)
@@ -1365,7 +1372,15 @@ def parse_issue_plan(text, name):
         parsed = refs.parse_ref(url)
         if "error" in parsed or parsed["kind"] != "pull":
             errors.append({"line": sections[REFERENCE_SECTION]["heading_line"], "message": f"「- PR: 」の URL が PR の URL ではない: {url!r}"})
-    result.update(milestone=found["milestone"], prs=found["prs"])
+    name_line = releaseplan.PR_NAME_LINE.strip()
+    if len(found["pr_names"]) > 1:
+        errors.append({"line": sections[REFERENCE_SECTION]["heading_line"],
+                       "message": f"「{name_line}」の行が {len(found['pr_names'])} つある (リリースの PR の名前は 1 つだけ書く)"})
+    elif found["pr_names"] and not found["pr_names"][0]:
+        errors.append({"line": sections[REFERENCE_SECTION]["heading_line"],
+                       "message": f"「{name_line}」の後に PR の名前が無い (リリースに PR が要らないときは、行を書かない)"})
+    result.update(milestone=found["milestone"], prs=found["prs"],
+                  pr_name=found["pr_names"][0] if len(found["pr_names"]) == 1 and found["pr_names"][0] else None)
     if sections[STEPS_SECTION]["content"].strip():
         _check_steps(sections[STEPS_SECTION], errors)
     if sections[DONE_SECTION]["content"].strip():

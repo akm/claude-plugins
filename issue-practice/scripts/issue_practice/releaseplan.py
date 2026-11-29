@@ -224,14 +224,19 @@ def check_links(issue, milestone):
 REFERENCE_SECTION = "参照"
 _PR_LINE_RE = re.compile(r"^- PR: (?P<url>\S+)$")
 _MILESTONE_LINE_RE = re.compile(r"^- リリースマイルストーン: (?P<url>\S+)$")
+PR_NAME_LINE = "- PR の名前 (計画時の案): "
+_PR_NAME_LINE_RE = re.compile(r"^- PR の名前 \(計画時の案\):(?:\s+(?P<name>.*))?$")
 
 
 def references(body):
-    """リリース Issue の本文の節「参照」の、リリースマイルストーンの URL と PR の URL の配列。返り値は {"milestone", "prs"}。"""
+    """リリース Issue の本文の節「参照」の、リリースマイルストーンの URL・PR の URL の配列・PR の名前 (計画時の案) の配列。
+
+    返り値は {"milestone", "prs", "pr_names"}。PR の名前を書く前に計画したリリース Issue では、"pr_names" は空。
+    名前の無い行 (「- PR の名前 (計画時の案):」だけの行) は、空の文字列として "pr_names" に入れる。"""
     section = bodies.find_section(body, REFERENCE_SECTION)
     if "error" in section:
-        return {"milestone": None, "prs": []}
-    milestone, prs = None, []
+        return {"milestone": None, "prs": [], "pr_names": []}
+    milestone, prs, pr_names = None, [], []
     for _, line in section["lines"]:
         m = _MILESTONE_LINE_RE.match(line.strip())
         if m:
@@ -239,7 +244,10 @@ def references(body):
         m = _PR_LINE_RE.match(line.strip())
         if m:
             prs.append(m.group("url"))
-    return {"milestone": milestone, "prs": prs}
+        m = _PR_NAME_LINE_RE.match(line.strip())
+        if m:
+            pr_names.append((m.group("name") or "").strip())
+    return {"milestone": milestone, "prs": prs, "pr_names": pr_names}
 
 
 # --- GitHub から読む -------------------------------------------------------------------------------------------
