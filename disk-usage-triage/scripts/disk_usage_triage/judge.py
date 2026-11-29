@@ -311,7 +311,7 @@ def selection_blockers(path, env, *, timeout, clock=time.monotonic):
 
 # --- 判定表 ---------------------------------------------------------------------------------------------------------
 
-# アプリのプロセス名に使える文字のうち、文字と数字のほかのもの (形の SSOT は文書 references/files.md の節「アプリのプロセス名」)
+# アプリのプロセス名に使える文字のうち、ASCII の英字と数字のほかのもの (形の SSOT は文書 references/files.md の節「アプリのプロセス名」)
 PROCESS_NAME_SYMBOLS = frozenset(" ._-")
 
 
@@ -323,10 +323,10 @@ def process_name_error(name):
     shown = json.dumps(name, ensure_ascii=False)
     if name.startswith("-"):
         return f"アプリのプロセス名 {shown} が - で始まる (pgrep がオプションとして読む)"
-    unusable = sorted({char for char in name if not (char.isalnum() or char in PROCESS_NAME_SYMBOLS)})
+    unusable = sorted({char for char in name if not ((char.isascii() and char.isalnum()) or char in PROCESS_NAME_SYMBOLS)})
     if unusable:
         chars = "・".join(json.dumps(char, ensure_ascii=False) for char in unusable)
-        return f"アプリのプロセス名 {shown} が、使えない文字 ({chars}) を含む (使えるのは文字・数字・空白・.・_・-)"
+        return f"アプリのプロセス名 {shown} が、使えない文字 ({chars}) を含む (使えるのは ASCII の英字・数字・空白・.・_・-)"
     return None
 
 

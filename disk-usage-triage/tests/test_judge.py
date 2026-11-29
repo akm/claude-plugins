@@ -567,11 +567,13 @@ class RowFormatTest(unittest.TestCase):
     def test_process_names_form(self):
         """pgrep -x に名前そのものとして渡せない形のプロセス名 (制御文字・正規表現の記号・- で始まる) は誤りにする
         (形の SSOT は files.md の節「アプリのプロセス名」。計画の R17)。"""
-        for name in ["Ex\\nample", "Example Helper (GPU)", "Foo+", "-n"]:
+        # ASCII の外の文字 (日本語・濁点を分けて書いた「ゲーム」・全角空白) も使えない
+        for name in ["Ex\\nample", "Example Helper (GPU)", "Foo+", "-n", "日本語のアプリ", "\u30b1\u3099\u30fc\u30e0",
+                     "Foo\u3000Bar"]:
             with self.subTest(name=name):
                 self.assert_error(row("~/Library/Caches/Code", judgment="deletable", process_names=[name]),
                                   "アプリのプロセス名")
-        for name in ["Google Chrome", "com.example.App", "1Password 7", "日本語のアプリ", "Foo_Bar-2"]:
+        for name in ["Google Chrome", "com.example.App", "1Password 7", "Foo_Bar-2"]:
             with self.subTest(name=name):
                 self.assertIsNone(judge.process_name_error(name))
                 self.assertEqual(judge.row_errors(row("~/Library/Caches/Code", judgment="deletable",
