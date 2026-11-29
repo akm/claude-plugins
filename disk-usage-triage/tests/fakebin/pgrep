@@ -4,11 +4,16 @@
 # - FAKE_PGREP_LOG: 受けた名前を 1 行ずつ追記するファイル
 # - FAKE_PGREP_RUNNING: 起動しているとするプロセス名 (改行で区切る)。一致すれば終了コード 0
 # - FAKE_PGREP_EXIT: 一致しないときの終了コード (デフォルトは 1。起動していない)
+# - FAKE_PGREP_RUNNING_FROM: FAKE_PGREP_RUNNING を当てはめ始める呼び出しの番号 (1 から数える。FAKE_PGREP_LOG の行数で
+#   数える。デフォルトは 1)。全項目の再確認の後にアプリが起動したことを試すため
 name="$2"
+calls=1
 if [ -n "${FAKE_PGREP_LOG:-}" ]; then
   printf '%s\n' "$name" >> "$FAKE_PGREP_LOG"
+  calls=$(wc -l < "$FAKE_PGREP_LOG" | tr -d ' ')
 fi
-if [ -n "${FAKE_PGREP_RUNNING:-}" ] && printf '%s\n' "$FAKE_PGREP_RUNNING" | grep -Fxq -- "$name"; then
+if [ -n "${FAKE_PGREP_RUNNING:-}" ] && [ "$calls" -ge "${FAKE_PGREP_RUNNING_FROM:-1}" ] &&
+  printf '%s\n' "$FAKE_PGREP_RUNNING" | grep -Fxq -- "$name"; then
   exit 0
 fi
 exit "${FAKE_PGREP_EXIT:-1}"

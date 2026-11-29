@@ -727,8 +727,9 @@ class RunTest(ScriptCase):
         self.assertFalse(os.path.exists(self.paths[SPECIAL]))
         self.assertTrue(os.path.isdir(sibling))
 
-    def test_replaced_directories_are_skipped(self):
-        """作った後にシンボリックリンクか、別のディレクトリに置き換わった項目は実行しない (計画の R39)。"""
+    def test_replaced_directories_stop_everything(self):
+        """作った後にシンボリックリンクか、別のディレクトリに置き換わった項目があれば、--dry-run では実行しないと示し、通常の
+        実行では全項目の再確認で何も消さずに終了する (計画の R38・R39)。"""
         run = self.prepare("A1", "A2", "A3")
         self.create(run)
         target = self.make_dir("elsewhere")
@@ -738,44 +739,68 @@ class RunTest(ScriptCase):
         os.symlink(target, self.paths["go-build"])
         os.rename(self.paths["Homebrew"], os.path.join(self.root, "old-homebrew"))
         os.mkdir(self.paths["Homebrew"])  # 元のディレクトリを残したまま作るので、inode 番号は違う
+        completed = self.dry_run(run)
+        self.assertEqual(completed.returncode, 0, "--dry-run の終了コードは、合わない項目があっても 0 (計画の R42)")
+        self.assertIn("再確認に合った項目: 1・合わなかった項目: 2", completed.stdout)
         code, output = self.run_terminal(run, "3")
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 2, output)
+        self.assertIn("再確認に合わない項目", output)
+        self.assertIn("シンボリックリンク", output)
+        self.assertIn("inode", output)
+        self.assertNotIn("項目の数", output, "合わない項目があれば、端末からの入力をさせない")
         self.assertEqual(self.tool_calls(), [], "ツールのコマンドの項目も、ディレクトリを確認する")
         self.assertTrue(os.path.exists(os.path.join(target, "keep.txt")))
-        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
-        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
-        self.assertEqual(items["A1"][2:4], ["skipped", ""])
-        self.assertIn("シンボリックリンク", items["A1"][5])
-        self.assertEqual(items["A2"][2], "skipped")
-        self.assertIn("inode", items["A2"][5])
-        self.assertEqual(items["A3"][2], "ok")
-        self.assertIn("実行しなかった項目", output)
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]), "合う項目も消さない")
+        self.assertIsNone(self.results(run))
 
-    def test_running_app_is_skipped(self):
-        """アプリが起動していれば実行せず、終了してから実行し直すよう示す (計画の R39)。"""
+    def test_running_app_stops_everything(self):
+        """全項目の再確認でアプリが起動していれば、何も消さずに終了し、終了してから実行し直すよう示す (計画の R38・R39)。"""
         records = self.default_records(process_names=["Example"])
         run = self.prepare("A3", "A2", records=records)
         self.create(run)
         code, output = self.run_terminal(run, "2", FAKE_PGREP_RUNNING="Example")
-        self.assertEqual(code, 0, output)
-        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
-        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
-        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
-        self.assertEqual(items["A3"][2], "skipped")
-        self.assertIn("終了してから", items["A3"][5])
+        self.assertEqual(code, 2, output)
         self.assertIn("終了してから", output)
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]), "合う項目も消さない")
+        self.assertIsNone(self.results(run))
         with open(self.pgrep_log, encoding="utf-8") as f:
             self.assertEqual(f.read(), "Example\n")
 
-    def test_unknown_app_state_is_skipped(self):
+    def test_unknown_app_state_stops_everything(self):
         records = self.default_records(process_names=["Example"])
         run = self.prepare("A3", records=records)
         self.create(run)
         code, output = self.run_terminal(run, "1", FAKE_PGREP_EXIT="2")
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 2, output)
+        self.assertIn("確認できなかった", output)
         self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
-        item = next(line for line in self.results(run) if line[0] == "item")
-        self.assertIn("確認できなかった", item[5])
+        self.assertIsNone(self.results(run))
+
+    def test_app_started_during_run_is_skipped(self):
+        """全項目の再確認の後にアプリが起動した項目は、実行せずに次の項目を続ける (計画の R39)。もう一度実行すると、前の
+        実行で消した項目は実行せず、残りの項目を実行する (計画の R41)。"""
+        records = self.default_records(process_names=["Example"])
+        run = self.prepare("A3", "A2", records=records)
+        self.create(run)
+        code, output = self.run_terminal(run, "2", FAKE_PGREP_RUNNING="Example", FAKE_PGREP_RUNNING_FROM="2")
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
+        self.assertEqual(items["A3"][2], "skipped")
+        self.assertIn("終了してから", items["A3"][5])
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        self.assertIn("前の実行で消した", output)
+        self.assertIn("次の 1 項目を消します", output)
+        self.assertFalse(os.path.exists(self.paths["com.example.app"]))
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "item", "item", "run-end"] * 2)
+        second = {line[1]: line for line in lines[4:] if line[0] == "item"}
+        self.assertEqual(second["A2"][2], "skipped")
+        self.assertIn("前の実行で消した", second["A2"][5])
+        self.assertEqual(second["A3"][2:4], ["ok", "0"])
 
     def test_failure_continues(self):
         """1 つの項目が失敗しても次の項目を続け、最後に数と失敗した項目を示す (計画の R40)。"""
@@ -828,7 +853,7 @@ class RunTest(ScriptCase):
         records = self.default_records(process_names=["Example"])
         run = self.prepare("A3", "A2", records=records)
         self.create(run)
-        self.assertEqual(self.run_terminal(run, "2", FAKE_PGREP_RUNNING="Example")[0], 0)
+        self.assertEqual(self.run_terminal(run, "2", FAKE_PGREP_RUNNING="Example", FAKE_PGREP_RUNNING_FROM="2")[0], 0)
         code, payload, stderr = self.cli("select", "remove", "--run", run, "A3")
         self.assertEqual(code, 0, stderr)
         self.assertFalse(payload["script_removed"])
@@ -838,18 +863,17 @@ class RunTest(ScriptCase):
         self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
         self.assertEqual([line[0] for line in self.results(run)], ["run-start", "item", "item", "run-end"])
 
-    def test_run_again_appends(self):
-        """同じ削除のシェルスクリプトをもう一度実行すると、開始の行から追記し、消した項目は実行しない (計画の R41)。"""
+    def test_run_again_after_all_done(self):
+        """すべての項目を前の実行で消していれば、もう一度実行しても、入力させずに何も書かずに終了する (計画の R38・R41)。"""
         run = self.prepare("A2")
         self.create(run)
         self.assertEqual(self.run_terminal(run, "1")[0], 0)
         code, output = self.run_terminal(run, "1")
         self.assertEqual(code, 0, output)
-        lines = self.results(run)
-        self.assertEqual([line[0] for line in lines], ["run-start", "item", "run-end"] * 2)
-        self.assertEqual(lines[1][2], "ok")
-        self.assertEqual(lines[4][2], "skipped")
-        self.assertIn("無い", lines[4][5])
+        self.assertIn("前の実行で消した", output)
+        self.assertIn("実行する項目はありません", output)
+        self.assertNotIn("項目の数", output)
+        self.assertEqual([line[0] for line in self.results(run)], ["run-start", "item", "run-end"])
 
 
 if __name__ == "__main__":

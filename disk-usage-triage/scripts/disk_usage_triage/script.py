@@ -31,7 +31,7 @@ KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm"}
 MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
 RESULT_LINE_KINDS = ("run-start", "item", "run-end", "interrupted")  # files.md の results.tsv の表と同じ順序
 ITEM_RESULTS = ("ok", "failed", "skipped")
-SCRIPT_EXIT_CODES = {0: "失敗した項目が無い", 1: "失敗した項目がある", 2: "冒頭の検査・端末からの入力・引数の誤りで終了した",
+SCRIPT_EXIT_CODES = {0: "失敗した項目が無い", 1: "失敗した項目がある", 2: "冒頭の検査・全項目の再確認・端末からの入力・引数の誤りで終了した",
                      130: "中断した"}
 BEFORE_KEYS = ("version", "created_at", "items")  # files.md の before.json のキーの表と同じ順序
 BEFORE_ITEM_KEYS = ("id", "path", "bytes", "measured_at", "kind")
@@ -153,7 +153,8 @@ _HEADER = """#!/bin/bash
 #   確認だけ (何も消さない): /bin/bash <このファイル> --dry-run
 #   実行:                    /bin/bash <このファイル>
 # 作ってから 24 時間を過ぎるか、作った後に選んだ項目・記録・設定が変わると、何も消さずに終了する。
-# 項目ごとに、実行の直前に再確認し、合わなければ実行しない。
+# 消す前に全項目を再確認し、合わない項目が 1 つでもあれば、何も消さずに終了する。消し始めた後も、項目ごとに
+# 実行の直前に再確認し、合わなければ実行しない。
 # 結果は results.tsv に、コマンドの出力は log.txt に書く (どちらも、このファイルと同じディレクトリ)。
 
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -211,26 +212,6 @@ if ! inputs_unchanged; then
   refuse '作った後に、選んだ項目・記録・設定が変わったので、何も消さずに終了します。Claude に、削除のシェルスクリプトを作り直すよう依頼してください。'
 fi
 
-# --- 端末からの入力 (計画の R38。--dry-run では行わない) ---
-if [ "$DRY_RUN" -eq 0 ]; then
-  printf '次の %s 項目を消します。\n' "$ITEM_COUNT"
-  for id in $ITEM_IDS; do
-    printf '  %s  %s\n      %s\n' "$id" "$(item_label "$id")" "$(item_command "$id")"
-  done
-  printf '消すなら、項目の数 (%s) を入力して Enter を押してください。中止するときは、何も入力せずに Enter を押してください: ' "$ITEM_COUNT"
-  ANSWER=''
-  if ! { read -r ANSWER < /dev/tty; } 2>/dev/null; then
-    echo
-    refuse '端末から入力を読めなかったので、何も消さずに終了します。端末で実行してください。'
-  fi
-  if [ -z "$ANSWER" ]; then
-    refuse '中止しました。何も消していません。'
-  fi
-  if [ "$ANSWER" != "$ITEM_COUNT" ]; then
-    refuse "入力 ($ANSWER) が項目の数 ($ITEM_COUNT) と違うので、何も消さずに終了します。"
-  fi
-fi
-
 if [ -z "${HOME:-}" ] || ! cd "$HOME"; then
   refuse 'ホームディレクトリに移動できなかったので、何も消さずに終了します。'
 fi
@@ -262,6 +243,12 @@ SKIPPED_COUNT=0
 RUN_COUNT=0
 FAILED_LINES=''
 SKIPPED_LINES=''
+# 全項目の再確認 (計画の R38) の結果。実行する項目・前の実行で消した項目・再確認に合わない項目
+TARGET_COUNT=0
+TARGET_LINES=''
+DONE_LINES=''
+PROBLEM_COUNT=0
+PROBLEM_LINES=''
 
 on_interrupt() {
   printf 'interrupted\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"
@@ -270,20 +257,23 @@ on_interrupt() {
   exit 130
 }
 
-if [ "$DRY_RUN" -eq 1 ]; then
-  echo '確認だけを行います (--dry-run)。何も消さず、結果のファイルにも書きません。'
-else
-  trap on_interrupt INT TERM
-  if ! printf 'run-start\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"; then
-    refuse "結果のファイル ($RESULTS) に書けなかったので、何も消さずに終了します。"
-  fi
-fi
+# 前の実行で、項目を消したか (results.tsv に、その項目の ok の行があるか。計画の R41)。引数は、番号
+done_before() {
+  local kind id result rest
+  [ -f "$RESULTS" ] || return 1
+  while IFS=$'\t' read -r kind id result rest; do
+    if [ "$kind" = item ] && [ "$id" = "$1" ] && [ "$result" = ok ]; then
+      return 0
+    fi
+  done < "$RESULTS"
+  return 1
+}
 
 # 実行しなかった項目。引数は、番号・理由
 skip() {
   SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
   SKIPPED_LINES="$SKIPPED_LINES  $1  $(item_label "$1"): $2"$'\n'
-  if [ "$DRY_RUN" -eq 1 ]; then
+  if [ "$MODE" = dry ]; then
     printf '実行しない  %s  %s (%s)\n' "$1" "$(item_label "$1")" "$2"
   else
     printf 'skipped  %s  %s (%s)\n' "$1" "$(item_label "$1")" "$2"
@@ -307,12 +297,16 @@ finish() {
   printf 'item\t%s\t%s\t%s\t%s\t\n' "$1" "$result" "$2" "$(date +%s)" >> "$RESULTS"
 }
 
-# 項目を 1 つ処理する。実行の直前に再確認をし (計画の R39)、合えばコマンドを実行する。引数は、番号・パス・作った時点の
-# デバイス番号と inode 番号・アプリのプロセス名の数・プロセス名・実行するコマンド
+# 項目を 1 つ処理する。再確認をし (計画の R39)、変数 MODE で決まることを行う。check は全項目の再確認 (計画の R38) で、
+# 結果を集めるだけ。dry は --dry-run で、結果を表示するだけ。run は実行で、合えばコマンドを実行する。引数は、番号・パス・
+# 作った時点のデバイス番号と inode 番号・アプリのプロセス名の数・プロセス名・実行するコマンド
 item() {
-  local id="$1" path="$2" expected="$3" count="$4" reason='' actual name code
+  local id="$1" path="$2" expected="$3" count="$4" reason='' previous=0 actual name code
   shift 4
-  if [ -L "$path" ]; then
+  if done_before "$id"; then
+    previous=1
+    reason='前の実行で消した'
+  elif [ -L "$path" ]; then
     reason='シンボリックリンクに置き換わった'
   elif [ ! -e "$path" ]; then
     reason='パスが無い'
@@ -341,11 +335,23 @@ item() {
       reason="アプリ $name が起動しているかを確認できなかった。pgrep の終了コードは $code"
     fi
   done
+  if [ "$MODE" = check ]; then
+    if [ "$previous" -eq 1 ]; then
+      DONE_LINES="$DONE_LINES  $id  $(item_label "$id")"$'\n'
+    elif [ -n "$reason" ]; then
+      PROBLEM_COUNT=$((PROBLEM_COUNT + 1))
+      PROBLEM_LINES="$PROBLEM_LINES  $id  $(item_label "$id"): $reason"$'\n'
+    else
+      TARGET_COUNT=$((TARGET_COUNT + 1))
+      TARGET_LINES="$TARGET_LINES  $id  $(item_label "$id")"$'\n'"      $(item_command "$id")"$'\n'
+    fi
+    return
+  fi
   if [ -n "$reason" ]; then
     skip "$id" "$reason"
     return
   fi
-  if [ "$DRY_RUN" -eq 1 ]; then
+  if [ "$MODE" = dry ]; then
     RUN_COUNT=$((RUN_COUNT + 1))
     printf '実行する    %s  %s\n            %s\n' "$id" "$(item_label "$id")" "$(item_command "$id")"
     return
@@ -357,14 +363,57 @@ item() {
 """
 
 _FOOTER = r"""
-# --- 集計 (計画の R40) ---
+# --- --dry-run (計画の R42)。再確認の結果と実行するコマンドを表示し、合わない項目があっても 0 で終了する ---
 if [ "$DRY_RUN" -eq 1 ]; then
+  echo '確認だけを行います (--dry-run)。何も消さず、結果のファイルにも書きません。'
+  MODE=dry
+  items
   printf '\n再確認に合った項目: %s・合わなかった項目: %s\n' "$RUN_COUNT" "$SKIPPED_COUNT"
   if [ -n "$SKIPPED_LINES" ]; then
     printf '再確認に合わなかった項目 (実行しない):\n%s' "$SKIPPED_LINES"
   fi
   exit 0
 fi
+
+# --- 全項目の再確認 (計画の R38)。前の実行で消した項目のほかに、合わない項目が 1 つでもあれば、何も消さない ---
+MODE=check
+items
+if [ -n "$DONE_LINES" ]; then
+  printf '前の実行で消した項目 (実行しない):\n%s' "$DONE_LINES"
+fi
+if [ "$PROBLEM_COUNT" -gt 0 ]; then
+  printf '再確認に合わない項目:\n%s' "$PROBLEM_LINES"
+  refuse '再確認に合わない項目があるので、何も消さずに終了します。アプリが起動しているなら、アプリを終了してから、もう一度実行してください。ほかの理由なら、Claude に相談してください。'
+fi
+if [ "$TARGET_COUNT" -eq 0 ]; then
+  echo '前の実行ですべての項目を消したので、実行する項目はありません。何も消していません。'
+  exit 0
+fi
+
+# --- 端末からの入力 (計画の R38) ---
+printf '次の %s 項目を消します。\n%s' "$TARGET_COUNT" "$TARGET_LINES"
+printf '消すなら、項目の数 (%s) を入力して Enter を押してください。中止するときは、何も入力せずに Enter を押してください: ' "$TARGET_COUNT"
+ANSWER=''
+if ! { read -r ANSWER < /dev/tty; } 2>/dev/null; then
+  echo
+  refuse '端末から入力を読めなかったので、何も消さずに終了します。端末で実行してください。'
+fi
+if [ -z "$ANSWER" ]; then
+  refuse '中止しました。何も消していません。'
+fi
+if [ "$ANSWER" != "$TARGET_COUNT" ]; then
+  refuse "入力 ($ANSWER) が項目の数 ($TARGET_COUNT) と違うので、何も消さずに終了します。"
+fi
+
+# --- 実行 (計画の R39〜R41)。項目ごとに、実行の直前にもう一度再確認する ---
+trap on_interrupt INT TERM
+if ! printf 'run-start\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"; then
+  refuse "結果のファイル ($RESULTS) に書けなかったので、何も消さずに終了します。"
+fi
+MODE=run
+items
+
+# --- 集計 (計画の R40) ---
 trap - INT TERM
 printf 'run-end\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"
 printf '\n成功: %s・失敗: %s・実行しなかった: %s\n' "$OK_COUNT" "$FAILED_COUNT" "$SKIPPED_COUNT"
@@ -454,12 +503,15 @@ def render(run, entries, created_at):
              _case_function("item_command", entries, _command_text), "",
              "# 作った時の選んだ項目・記録・設定と、今のファイルを比べる (計画の R10)",
              _inputs_function(run),
-             _BODY.rstrip("\n"), "", "# --- 項目 (計画の R43 の順) ---"]
+             _BODY.rstrip("\n"), "",
+             "# --- 項目 (計画の R43 の順)。全項目の再確認・--dry-run・実行の 3 つの場面で呼ぶ (計画の KTD7) ---",
+             "items() {"]
     for index, kind in enumerate(kind for kind in KINDS if any(entry["kind"] == kind for entry in entries)):
         parts += ["", f"# --- {index + 1}. {KIND_LABELS[kind]} ---"]
         for entry in (entry for entry in entries if entry["kind"] == kind):
             parts += [""] + _comments(entry) + [_call(entry)]
-    return "\n".join(parts) + "\n" + _FOOTER
+    # 項目の呼び出しは字下げしない。パスに改行があると、引用符の中の行頭に空白が入り、別のパスになるため
+    return "\n".join(parts + ["}"]) + "\n" + _FOOTER
 
 
 # --- before.json ----------------------------------------------------------------------------------------------------
