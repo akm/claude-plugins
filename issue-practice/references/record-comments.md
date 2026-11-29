@@ -45,7 +45,7 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 | `approval` | `draft` | なし | 利用者が計画案を承認した (R2) |
 | `plan-change` | なし | `draft` | 計画・クローズ条件・PR マージ計画を変えた・既にあるリリース対象に名前を付けた (R24・R34・R41・R46)。何を変えたか・理由・決めた人は本文に書く |
 | `report` | `type` | `pr` | 作業セッションが報告する (R30)。報告の中身は本文に書く |
-| `pr-name-change` | `pr` | なし | Claude Code のセッションが、PR の題名を計画に書いた PR の名前と違う名前にした (PR を作るときと、作った後に題名を変えたとき)。PR に対応する Issue (作業 Issue・自己管理 Issue・管理 Issue) に書く。計画に書いた名前・実際の題名・変えた理由は本文に書く (下の節「PR の名前を変えた理由の記録」) |
+| `pr-name-change` | `pr` | なし | Claude Code のセッションが、PR の題名を計画に書いた PR の名前と違う名前にした (PR を作るときと、作った後に題名を変えたとき)。PR に対応する Issue (作業 Issue・自己管理 Issue・管理 Issue・リリース Issue) に書く。計画に書いた名前・実際の題名・変えた理由は本文に書く (下の節「PR の名前を変えた理由の記録」) |
 | `draft-removed` | `date` | `draft` | リリース Issue の計画を承認して、題名の `[DRAFT]` を外した (R44) |
 | `current-swap` | `date` | `old` | ラベル `current` を新しいリリース計画 Issue に付け替えた (R38)。新しく作ったリリース Issue とマイルストーンは本文に書く |
 | `release-start` | なし | なし | リリースの実行を始めた (R46) |
@@ -72,7 +72,7 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 
 ## PR の名前を変えた理由の記録
 
-計画を立てるときに、作る PR の名前を計画に書きます (書く場所は [merge-plan.md](../skills/managing-issue-plan/references/merge-plan.md) の節「PR の名前」)。計画に書いた名前は案なので、実際の PR の題名を違う名前にしてもかまいません。違う名前にしたセッションは、記録のコメント `pr-name-change` を書き、本文に次の 3 つを書きます。
+計画を立てるときに、作る PR の名前を計画に書きます (書く場所は、作業 Issue・自己管理 Issue・管理 Issue の PR は [merge-plan.md](../skills/managing-issue-plan/references/merge-plan.md) の節「PR の名前」、リリースの PR は [release-issue.md](../skills/release-issue-plan/references/release-issue.md) の節「リリースの PR の名前」)。計画に書いた名前は案なので、実際の PR の題名を違う名前にしてもかまいません。違う名前にしたセッションは、記録のコメント `pr-name-change` を書き、本文に次の 3 つを書きます。
 
 ```text
 issue-practice: pr-name-change pr=https://github.com/<owner>/<repo>/pull/<番号>
@@ -85,7 +85,7 @@ PR の題名を、計画に書いた PR の名前と違う名前にした。
 ```
 
 - 計画に書いた名前は、書き換えません。計画は実行前の案だからです。
-- 計画の表が、列が 6 つの古い形で、PR の名前が計画に無いときは、書きません。
+- 計画の表が、列が 6 つの古い形で、PR の名前が計画に無いときは、書きません。リリース Issue の項目「参照」に PR の名前の行が無いときも、書きません。
 - 検査のスクリプトは、この記録が無いことを誤りにしません。
 
 ## 作る Issue の本文の末尾の行

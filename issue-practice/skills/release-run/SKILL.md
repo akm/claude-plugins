@@ -27,6 +27,8 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
 3. **実行を始めたことを記録する**: `release_start` が null なら、実行を始めてよいかを利用者に確認してから、`issue_practice.py records format release-start` で 1 行目を作り、`gh issue comment <リリース Issue の URL> --body-file -` で、1 行目・空行・本文 (実行を始めたこと・本文の項目「リリースの手順」で行うと決めた手順) を書く (R46)。このコメントがあるリリース Issue を、実行中とする。
 4. **リリースの PR を作る (PR が要るときだけ)**: リリースに PR が要るか (本文の項目「リリースの手順」) を確認する。要るなら、次のとおりにする (R47)。
    - ブランチの名前は `release/<リリース Issue の番号>-<英語の短い名前>` にする。
+   - PR の題名は、手順 2 の `release show` の出力の `pr_name` (本文の項目「参照」の `- PR の名前 (計画時の案): ` の行の名前) にする。`gh pr create --title <PR の名前>` で作る。計画に書いた名前は案なので、行った手順に合わないときは違う題名にしてよい。違う題名にしたとき (PR を作った後に題名を変えたときも) は、`issue_practice.py records format pr-name-change pr=<PR の URL>` で 1 行目を作り、計画に書いた名前・実際の題名・変えた理由を本文に書いて、リリース Issue に記録のコメント `pr-name-change` を書く (本文の形は [record-comments.md](../../references/record-comments.md) の節「PR の名前を変えた理由の記録」)。計画の PR の名前は書き換えない。
+   - `pr_name` が null (PR の名前を書く前に計画したリリース Issue) なら、プロジェクトの規約に従って題名を決める。このときは記録のコメント `pr-name-change` を書かない。
    - PR の本文に、リリース Issue の URL を書く。`Closes #<番号>` は書かない。PR のマージより後に行う手順があると、その手順を終える前にリリース Issue が閉じてしまうため。
    - リリース Issue の本文の項目「参照」に `- PR: <PR の URL>` の行を足す。`issue_practice.py body show --issue <リリース Issue>` で本文と `sha256` を読み、項目「参照」の最後の行の後に足した本文を作る。書く直前に `body show` を実行し直して `sha256` が変わっていないことを確認してから、`gh issue edit <リリース Issue の URL> --body-file -` で書く (R6)。
 5. **実行の記録を書く**: 手順を 1 つ行うたびに、何を行ったか・結果・根拠の URL (CI の実行・タグ・デプロイの記録など) を、コメントに書く (R47)。
