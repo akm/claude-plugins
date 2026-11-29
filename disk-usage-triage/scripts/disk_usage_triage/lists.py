@@ -628,12 +628,16 @@ def _drop_script(tx, run):
 
     選んだ項目のファイルを書く前に呼ぶ。消すのが失敗しても、選んだ項目は変わらず、古い削除のシェルスクリプトと組のまま
     残る。選んだ項目を書いてから消すと、選ぶのをやめた項目を含む古い削除のシェルスクリプトだけが残ることがある。
+    削除のシェルスクリプトを消した後に、通常の実行が始まっていないかをもう一度確認し、始まっていれば before.json を
+    消さない。before.json は、その実行の結果と組になるため (計画の KTD13)。
     """
     from . import script as deletion  # モジュール script は、このモジュールを読み込むので、ここで読み込む
     if os.path.exists(os.path.join(store.home(), run_file(run, deletion.RESULTS))):
         return False
     existed = os.path.exists(os.path.join(store.home(), run_file(run, deletion.SCRIPT)))
     tx.remove(run_file(run, deletion.SCRIPT))
+    if os.path.exists(os.path.join(store.home(), run_file(run, deletion.RESULTS))):
+        return existed
     tx.remove(run_file(run, deletion.BEFORE))
     return existed
 

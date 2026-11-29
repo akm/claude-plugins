@@ -45,11 +45,12 @@ def claude_record(path, judgment="deletable", command=None, process_names=(), de
             "process_names": list(process_names)}
 
 
-def run_in_terminal(argv, env, answer, *, interrupt_when=None, timeout=60):
+def run_in_terminal(argv, env, answer, *, interrupt_when=None, before_answer=None, while_running=None, timeout=60):
     """argv を、疑似端末を制御端末にした子プロセスで実行する。返り値は (終了コード, 端末に出た文字列)。
 
     端末からの入力を求める文が出たら answer と改行を入力する。interrupt_when は、入力した後に呼ぶ関数で、真を返したら Ctrl-C
-    (端末が、前面のプロセスグループに INT を送る) を入力する。
+    (端末が、前面のプロセスグループに INT を送る) を入力する。before_answer は、入力を求める文が出た後、answer を入力する前に
+    1 回呼ぶ関数。while_running は、answer を入力した後、真を返すまで繰り返し呼ぶ関数。
     """
     pid, fd = pty.fork()
     if pid == 0:  # 子プロセス
@@ -58,7 +59,7 @@ def run_in_terminal(argv, env, answer, *, interrupt_when=None, timeout=60):
         finally:
             os._exit(127)
     output = b""
-    answered = interrupted = False
+    answered = interrupted = running_done = False
     deadline = time.monotonic() + timeout
     try:
         while True:
@@ -74,8 +75,12 @@ def run_in_terminal(argv, env, answer, *, interrupt_when=None, timeout=60):
                 except OSError:  # Linux では、子プロセスが端末を閉じると EIO になる
                     pass
             if not answered and PROMPT in output:
+                if before_answer is not None:
+                    before_answer()
                 os.write(fd, answer.encode("utf-8") + b"\n")
                 answered = True
+            if answered and while_running is not None and not running_done:
+                running_done = bool(while_running())
             if answered and interrupt_when is not None and not interrupted and interrupt_when():
                 os.write(fd, b"\x03")
                 interrupted = True
@@ -191,9 +196,10 @@ class ScriptCase(ListsCase):
     def dry_run(self, run, **extra):
         return self.run_detached(run, "--dry-run", **extra)
 
-    def run_terminal(self, run, answer, *, interrupt_when=None, **extra):
+    def run_terminal(self, run, answer, *, interrupt_when=None, before_answer=None, while_running=None, **extra):
         return run_in_terminal(["/bin/bash", self.run_file(run, script.SCRIPT)], self.script_env(**extra), answer,
-                               interrupt_when=interrupt_when)
+                               interrupt_when=interrupt_when, before_answer=before_answer,
+                               while_running=while_running)
 
 
 class CreateTest(ScriptCase):
@@ -758,6 +764,128 @@ class RefuseTest(ScriptCase):
 
 class RunTest(ScriptCase):
     """通常の実行と --dry-run (計画の R39〜R43・KTD7)。"""
+
+    def test_unselected_while_waiting_for_answer(self):
+        """端末からの入力待ちの間に選んだ項目から外すと、入力の後に何も消さずに終了し、results.tsv を書かない (計画の R10・R38)。"""
+        run = self.prepare("A2", "A3")
+        self.create(run)
+
+        def unselect():
+            code, _, stderr = self.cli("select", "remove", "--run", run, "A3")
+            self.assertEqual(code, 0, stderr)
+
+        code, output = self.run_terminal(run, "2", before_answer=unselect)
+        self.assertEqual(code, 2, output)
+        self.assertIn("消されたか作り直された", output)
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertIsNone(self.results(run))
+
+    def test_kept_while_waiting_for_answer(self):
+        """端末からの入力待ちの間に「残す」と記録すると、入力の後に何も消さずに終了し、作り直すよう示す (計画の R10・R38)。"""
+        run = self.prepare("A2", "A3")
+        self.create(run)
+        path = self.write_input({"judgment": "keep"}, "records-add.json")
+
+        def keep():
+            code, _, stderr = self.cli("records", "add", "--run", run, "--item", "A3", "--input-file", path)
+            self.assertEqual(code, 0, stderr)
+
+        code, output = self.run_terminal(run, "2", before_answer=keep)
+        self.assertEqual(code, 2, output)
+        self.assertIn("選んだ項目・記録・設定が変わった", output)
+        self.assertIn("作り直す", output)
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertIsNone(self.results(run))
+
+    def test_recreated_while_waiting_for_answer(self):
+        """端末からの入力待ちの間に作り直すと、古い削除のシェルスクリプトは何も消さずに終了し、作り直した削除のシェル
+        スクリプトは実行できる。results.tsv の項目と before.json の項目が一致する (計画の R10・KTD13)。"""
+        run = self.prepare("A2", "A3")
+        self.create(run)
+        code, output = self.run_terminal(run, "2", before_answer=lambda: self.create(run))
+        self.assertEqual(code, 2, output)
+        self.assertIn("消されたか作り直された", output)
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
+        self.assertIsNone(self.results(run))
+        code, output = self.run_terminal(run, "2")
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
+        self.assertFalse(os.path.exists(self.paths["com.example.app"]))
+        with open(self.run_file(run, script.BEFORE), encoding="utf-8") as f:
+            before = json.load(f)
+        self.assertEqual(sorted(line[1] for line in self.results(run) if line[0] == "item"),
+                         sorted(item["id"] for item in before["items"]))
+
+    def test_unselected_while_running_skips_rest(self):
+        """消し始めた後に選んだ項目を変えると、残りの項目を実行せず skipped を書く。もう一度実行すると、新しいトリアージで
+        調べ直すよう示す (計画の R10・R39)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        removed = []
+
+        def unselect_while_tool_runs():  # A1 の偽のツールのコマンドが動いている間に、A2 を外す
+            if not removed and self.tool_calls():
+                removed.append(self.cli("select", "remove", "--run", run, "A2"))
+            return bool(removed)
+
+        code, output = self.run_terminal(run, "2", while_running=unselect_while_tool_runs, FAKE_TOOL_SLEEP="5")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(removed[0][0], 0, removed[0][2])
+        self.assertFalse(removed[0][1]["script_removed"], "実行が始まった後は、削除のシェルスクリプトを消さない")
+        self.assertTrue(os.path.isdir(self.paths["Homebrew"]))
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "item", "item", "run-end"])
+        self.assertEqual(lines[1][1:3], ["A1", "ok"])
+        self.assertEqual(lines[2][1:3], ["A2", "skipped"])
+        self.assertIn("選んだ項目・記録・設定が変わった", lines[2][5])
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 2, output)
+        self.assertIn("新しいトリアージ", output)
+
+    def _start_run_when_script_removed(self, run):
+        """store.Transaction の remove を、元の処理の後で、消したファイルが削除のシェルスクリプトなら results.tsv に開始の行を
+        書く関数に置き換える。削除のシェルスクリプトを消した直後に、利用者が実行を始めた場合を作る。"""
+        original = store.Transaction.remove
+
+        def remove(tx, name):
+            original(tx, name)
+            if name == lists.run_file(run, script.SCRIPT):
+                with open(self.run_file(run, script.RESULTS), "a", encoding="utf-8") as f:
+                    f.write("run-start\t0\t0\n")
+
+        return mock.patch.object(store.Transaction, "remove", remove)
+
+    def test_create_refuses_when_run_started_after_removing_script(self):
+        """script create が古い削除のシェルスクリプトを消した後に実行が始まっていれば、何も書かずに誤りを返す (計画の KTD13)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        with open(self.run_file(run, script.BEFORE), "rb") as f:
+            before = f.read()
+        with open(os.path.join(self.home, "records.json"), "rb") as f:
+            stored = f.read()
+        with self._start_run_when_script_removed(run):
+            result = script.create(run)
+        self.assertEqual(result["status"], "unsatisfied")
+        self.assertIn("新しいトリアージ", result["errors"][0])
+        with open(self.run_file(run, script.BEFORE), "rb") as f:
+            self.assertEqual(f.read(), before)
+        with open(os.path.join(self.home, "records.json"), "rb") as f:
+            self.assertEqual(f.read(), stored)
+        self.assertFalse(os.path.exists(self.run_file(run, script.SCRIPT)))
+
+    def test_select_remove_keeps_before_when_run_started_after_removing_script(self):
+        """select remove が削除のシェルスクリプトを消した後に実行が始まっていれば、before.json を消さない (計画の KTD13)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        with self._start_run_when_script_removed(run):
+            result = lists.select_remove(run, ["A1"])
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertTrue(result["script_removed"])
+        self.assertTrue(os.path.exists(self.run_file(run, script.BEFORE)))
+        self.assertEqual([item["number"] for item in lists.read_selection(run)], ["A2"])
 
     def test_runs_items(self):
         run = self.prepare("A1", "A2", "A3")

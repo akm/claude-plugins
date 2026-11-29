@@ -12,11 +12,15 @@ R37〜R44・KD1・KD13・KTD6・KTD7・KTD13・KTD15・KTD17)。
   ほかの検査 (関数 lists.blockers_without_search) をもう一度行う。下を探す検査は時間がかかるので、もう一度行わない (計画の R12)。
 - 削除のシェルスクリプトは、macOS の /bin/bash (版 3.2) で動き、プラグインのファイルに依存しない (計画の R44)。
 - 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
+- 削除のシェルスクリプトには、作るたびに変わる ID を書く。削除のシェルスクリプトは、作った後の変更の検査 (選んだ項目・記録・
+  設定が作った時のコピーと同じか、トリアージのディレクトリの削除のシェルスクリプトに同じ ID が書いてあるか) を、
+  冒頭・端末からの入力の後・項目ごとの実行の直前に行う (計画の R10)。
 """
 
 import datetime
 import os
 import re
+import secrets
 import shlex
 import stat
 import time
@@ -209,11 +213,40 @@ same_file() {
     [ ! -e "$1" ]
   fi
 }
-if ! inputs_unchanged; then
-  if [ -e "$RESULTS" ]; then
-    refuse '作った後に、選んだ項目・記録・設定が変わったので、何も消さずに終了します。実行した後なので、作り直せません。Claude に、新しいトリアージで調べ直すよう依頼してください。'
+# トリアージのディレクトリの削除のシェルスクリプトのファイルに、実行中の削除のシェルスクリプトと同じ ID が書いてあるか。
+# ファイルが無いか、ID が違えば、削除のシェルスクリプトが消されたか作り直されている (計画の R10)。外部のコマンドを足さない
+# ように、bash の組み込みのコマンドだけで読む (計画の KTD7)
+same_script() {
+  local line
+  { while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        SCRIPT_ID=*) [ "$line" = "SCRIPT_ID=$SCRIPT_ID" ]; return ;;
+      esac
+    done < "$SELF"; } 2>/dev/null
+  return 1
+}
+
+# 作った後の変更の検査 (計画の R10)。冒頭・端末からの入力の後・項目ごとの実行の直前に行う。合わなければ、変わったものを変数 CHANGE に入れて失敗する
+unchanged() {
+  CHANGE=''
+  if ! same_script; then
+    CHANGE='削除のシェルスクリプトが、消されたか作り直された'
+  elif ! inputs_unchanged; then
+    CHANGE='作った後に、選んだ項目・記録・設定が変わった'
   fi
-  refuse '作った後に、選んだ項目・記録・設定が変わったので、何も消さずに終了します。Claude に、削除のシェルスクリプトを作り直すよう依頼してください。'
+  [ -z "$CHANGE" ]
+}
+
+# 作った後の変更の検査に合わないことを示して、何も消さずに終了する
+refuse_changed() {
+  if [ -e "$RESULTS" ]; then
+    refuse "${CHANGE}ので、何も消さずに終了します。実行した後なので、作り直せません。Claude に、新しいトリアージで調べ直すよう依頼してください。"
+  fi
+  refuse "${CHANGE}ので、何も消さずに終了します。Claude に、削除のシェルスクリプトを作り直すよう依頼してください。"
+}
+
+if ! unchanged; then
+  refuse_changed
 fi
 
 if [ -z "${HOME:-}" ] || ! cd "$HOME"; then
@@ -346,6 +379,10 @@ item() {
       reason="アプリ $name が起動しているかを確認できなかった。pgrep の終了コードは $code"
     fi
   done
+  # 作った後の変更の検査 (計画の R10・R39)。消し始めた後に変わると、残りの項目はどれも合わなくなり、実行しない
+  if [ -z "$reason" ] && ! unchanged; then
+    reason="$CHANGE"
+  fi
   if [ "$MODE" = check ]; then
     if [ "$previous" -eq 1 ]; then
       DONE_LINES="$DONE_LINES  $id  $(item_label "$id"): $reason"$'\n'
@@ -420,6 +457,11 @@ if [ -z "$ANSWER" ]; then
 fi
 if [ "$ANSWER" != "$TARGET_COUNT" ]; then
   refuse "入力 ($ANSWER) が項目の数 ($TARGET_COUNT) と違うので、何も消さずに終了します。"
+fi
+# 入力待ちの間に、選んだ項目・記録・設定が変わるか、削除のシェルスクリプトが消されるか作り直されることがあるので、作った後の
+# 変更の検査をもう一度行う (計画の R10・R38)。results.tsv に何も書かずに終了するので、通常の実行の前なら作り直せる
+if ! unchanged; then
+  refuse_changed
 fi
 
 # --- 実行 (計画の R39〜R41)。項目ごとに、実行の直前にもう一度再確認する ---
@@ -501,16 +543,20 @@ def _inputs_function(run):
     return "inputs_unchanged() {\n  " + " &&\n    ".join(checks) + "\n}"
 
 
-def render(run, entries, created_at):
-    """削除のシェルスクリプトの中身。entries は実行する順の項目、created_at は作った時刻 (datetime)。"""
+def render(run, entries, created_at, script_id):
+    """削除のシェルスクリプトの中身。entries は実行する順の項目、created_at は作った時刻 (datetime)、script_id は作るたびに
+    変わる ID。作り直すと作った時のコピーも置き換わり、コピーとの比較では作り直す前の削除のシェルスクリプトを区別できない
+    ので、この ID で区別する (計画の R10)。"""
     head = _HEADER.replace("@RUN@", run).replace("@COUNT@", str(len(entries)))
     variables = [
+        f"SCRIPT_ID={script_id}",
         f"CREATED_AT={int(created_at.timestamp())}",
         f"MAX_AGE={MAX_AGE_SECONDS}",
         f"RUN_ID={_quote(run)}",
         f"ITEM_COUNT={len(entries)}",
         f"ITEM_IDS={_quote(' '.join(entry['number'] for entry in entries))}",
         f"RUN_DIR={_quote(os.path.dirname(path(run)))}",
+        f'SELF="$RUN_DIR/{SCRIPT}"',
         f'RESULTS="$RUN_DIR/{RESULTS}"',
         f'LOG="$RUN_DIR/{LOG}"',
     ]
@@ -676,7 +722,7 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             _require_entries(entries, excluded)
             entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
             moment = now or datetime.datetime.now().astimezone()
-            text = render(run, entries, moment)
+            text = render(run, entries, moment, secrets.token_hex(16))
             # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目は記録しない (計画の R21)
             targets = [entry for entry in entries
                        if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")]
@@ -694,6 +740,10 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             # 削除のシェルスクリプトがあれば before.json がそれに対応し、削除のシェルスクリプトの無い記録が残らない。コピーが
             # 無いか古ければ、削除のシェルスクリプトは何も消さずに終了する (計画の KTD13)
             tx.remove(lists.run_file(run, SCRIPT))
+            # 古い削除のシェルスクリプトを消した後に、通常の実行が始まっていないかをもう一度確認する。始まっていれば、何も
+            # 書かずに誤りを返す。実行中の削除のシェルスクリプトは、項目ごとに自分のファイルを確認し、残りの項目を実行しない
+            # (計画の KTD13)
+            _check_not_run(run)
             tx.write(lists.run_file(run, BEFORE), _before(entries, moment))
             tx.write_text(lists.run_file(run, SCRIPT), text)
             if data is not None:
