@@ -451,7 +451,7 @@ def read_region(body):
 
 
 def pr_url(cell, owner, repo):
-    """列「PR」の文字列を URL にする。#<番号> はリポジトリの PR の URL にする。"""
+    """列「PR の URL」(古い形の表では列「PR」) の文字列を URL にする。#<番号> はリポジトリの PR の URL にする。"""
     if not cell:
         return None
     if cell.startswith("#"):
