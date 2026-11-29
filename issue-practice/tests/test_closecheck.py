@@ -39,8 +39,10 @@ COMMON = """### すべての作業 Issue に共通するクローズ条件
 
 def managing_body(rows, own="- [x] 作業 Issue がすべて閉じている (根拠: https://github.com/o/r/issues/10#issuecomment-1)",
                   settings=("ブランチの構成: 1", "PR をマージする人: 利用者"), common=COMMON):
+    # rows は列「PR の名前 (計画時の案)」を除き、列を 6 つにして書く。ここでその列を足す
+    rows = [r[:2] + (f"PR の名前 {r[0]}",) + r[2:] for r in rows]
     text = "\n".join(f"- {s}" for s in settings) + "\n\n| " + " | ".join(mergeplan.HEADER) + " |\n" \
-        + "| --- | --- | --- | --- | --- | --- |\n" + "\n".join(f"| {' | '.join(r)} |" for r in rows) + "\n"
+        + "|" + "|".join([" --- "] * len(mergeplan.HEADER)) + "|\n" + "\n".join(f"| {' | '.join(r)} |" for r in rows) + "\n"
     content = mergeplan.render(mergeplan.parse(text))
     return (f"## 問題\n\n本文\n\n## クローズ条件\n\n<!-- issue-practice:closing-conditions -->\n\n"
             f"### 管理 Issue (#10) 自身のクローズ条件\n\n期待する状態:\n\n{own}\n\n{common}\n\n"
@@ -192,7 +194,7 @@ class ManagingCheckTest(CloseCase):
     def test_config_2_needs_merged_managing_pr(self):
         rows = [(r[0], r[1], r[2], "feat/10-list", r[4], r[5]) for r in ROWS]
         settings = ("ブランチの構成: 2", "PR をマージする人: 利用者", "管理 Issue のブランチ: feat/10-list",
-                    "管理 Issue のブランチのマージ先: main")
+                    "管理 Issue のブランチのマージ先: main", "管理 Issue の PR の名前 (計画時の案): 一覧の機能")
         code, out, _ = self.managing(managing_body(rows, settings=settings + ("管理 Issue の PR: なし",)))
         self.assertEqual(code, 3)
         self.assertEqual([u["kind"] for u in out["unsatisfied"]], ["managing-pr"])
