@@ -243,7 +243,7 @@ SKIPPED_COUNT=0
 RUN_COUNT=0
 FAILED_LINES=''
 SKIPPED_LINES=''
-# 全項目の再確認 (計画の R38) の結果。実行する項目・前の実行で消した項目・再確認に合わない項目
+# 全項目の再確認 (計画の R38) の結果。実行する項目・前の実行で消したか前の実行の後に無くなった項目・再確認に合わない項目
 TARGET_COUNT=0
 TARGET_LINES=''
 DONE_LINES=''
@@ -309,7 +309,14 @@ item() {
   elif [ -L "$path" ]; then
     reason='シンボリックリンクに置き換わった'
   elif [ ! -e "$path" ]; then
-    reason='パスが無い'
+    # もう一度実行するときは、中断した項目・失敗したコマンドが消した項目・利用者が手で消した項目で、ok の行が無くても
+    # 消す対象が無いので、前の実行で消した項目と同じく飛ばす (計画の R38)
+    if [ "$RERUN" -eq 1 ]; then
+      previous=1
+      reason='前の実行の後に無くなった'
+    else
+      reason='パスが無い'
+    fi
   elif [ ! -d "$path" ]; then
     reason='ディレクトリでない'
   else
@@ -337,7 +344,7 @@ item() {
   done
   if [ "$MODE" = check ]; then
     if [ "$previous" -eq 1 ]; then
-      DONE_LINES="$DONE_LINES  $id  $(item_label "$id")"$'\n'
+      DONE_LINES="$DONE_LINES  $id  $(item_label "$id"): $reason"$'\n'
     elif [ -n "$reason" ]; then
       PROBLEM_COUNT=$((PROBLEM_COUNT + 1))
       PROBLEM_LINES="$PROBLEM_LINES  $id  $(item_label "$id"): $reason"$'\n'
@@ -363,6 +370,12 @@ item() {
 """
 
 _FOOTER = r"""
+# もう一度実行するときか (前の実行の結果のファイルがある。計画の R41)。結果のファイルは開始の行を書く前に見る
+RERUN=0
+if [ -f "$RESULTS" ]; then
+  RERUN=1
+fi
+
 # --- --dry-run (計画の R42)。再確認の結果と実行するコマンドを表示し、合わない項目があっても 0 で終了する ---
 if [ "$DRY_RUN" -eq 1 ]; then
   echo '確認だけを行います (--dry-run)。何も消さず、結果のファイルにも書きません。'
@@ -375,18 +388,18 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-# --- 全項目の再確認 (計画の R38)。前の実行で消した項目のほかに、合わない項目が 1 つでもあれば、何も消さない ---
+# --- 全項目の再確認 (計画の R38)。前の実行で消したか無くなった項目のほかに、合わない項目が 1 つでもあれば、何も消さない ---
 MODE=check
 items
 if [ -n "$DONE_LINES" ]; then
-  printf '前の実行で消した項目 (実行しない):\n%s' "$DONE_LINES"
+  printf '前の実行で消したか、前の実行の後に無くなった項目 (実行しない):\n%s' "$DONE_LINES"
 fi
 if [ "$PROBLEM_COUNT" -gt 0 ]; then
   printf '再確認に合わない項目:\n%s' "$PROBLEM_LINES"
   refuse '再確認に合わない項目があるので、何も消さずに終了します。アプリが起動しているなら、アプリを終了してから、もう一度実行してください。ほかの理由なら、Claude に相談してください。'
 fi
 if [ "$TARGET_COUNT" -eq 0 ]; then
-  echo '前の実行ですべての項目を消したので、実行する項目はありません。何も消していません。'
+  echo '前の実行で消したか無くなった項目のほかに、実行する項目はありません。何も消していません。'
   exit 0
 fi
 

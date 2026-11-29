@@ -863,6 +863,27 @@ class RunTest(ScriptCase):
         self.assertTrue(os.path.isdir(self.paths["com.example.app"]))
         self.assertEqual([line[0] for line in self.results(run)], ["run-start", "item", "item", "run-end"])
 
+    def test_item_gone_after_previous_run_does_not_stop(self):
+        """もう一度実行するとき、前の実行の後に無くなった項目 (ok の行が無い) は、全項目の再確認で合わない項目に数えず、
+        「前の実行の後に無くなった」と表示して実行しない。残りの項目は実行する (計画の R38・R41)。"""
+        records = self.default_records(process_names=["Example"])
+        run = self.prepare("A1", "A2", "A3", records=records)
+        self.create(run)
+        code, output = self.run_terminal(run, "3", FAKE_TOOL_EXIT="7", FAKE_PGREP_RUNNING="Example",
+                                         FAKE_PGREP_RUNNING_FROM="2")
+        self.assertEqual(code, 1, output)
+        shutil.rmtree(self.paths["go-build"])  # 失敗したコマンドか利用者が、項目のディレクトリを消した
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        self.assertIn("前の実行の後に無くなった", output)
+        self.assertIn("次の 1 項目を消します", output)
+        self.assertFalse(os.path.exists(self.paths["com.example.app"]))
+        second = {line[1]: line for line in self.results(run)[5:] if line[0] == "item"}
+        self.assertEqual(second["A1"][2], "skipped")
+        self.assertIn("前の実行の後に無くなった", second["A1"][5])
+        self.assertIn("前の実行で消した", second["A2"][5])
+        self.assertEqual(second["A3"][2:4], ["ok", "0"])
+
     def test_run_again_after_all_done(self):
         """すべての項目を前の実行で消していれば、もう一度実行しても、入力させずに何も書かずに終了する (計画の R38・R41)。"""
         run = self.prepare("A2")
