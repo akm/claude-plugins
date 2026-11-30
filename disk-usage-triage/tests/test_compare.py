@@ -461,7 +461,7 @@ class CompareTest(CompareCase):
         self.assertEqual(payload["summary"]["deleted"], 1000 * KIB)
         notes = "\n".join(payload["notes"])
         self.assertIn("に中断した)", notes)
-        self.assertIn("結果が無い項目は、中断などで、どの実行もその項目に進まなかった項目", notes)
+        self.assertIn("結果が無い項目は、どの実行にもその項目の行が無い項目 (中断などで、その項目のコマンドを実行する前に終了したか", notes)
 
     def test_unmeasured_ok_item(self):
         """成功した項目の実行の後の使用量を測れなければ、消した量を決めず、判定もしない (計画の R46)。"""

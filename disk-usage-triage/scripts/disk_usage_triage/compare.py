@@ -334,7 +334,8 @@ def _counts_note(counts):
     text = (f"成功: {counts['ok']}・失敗: {counts['failed']}・実行しなかった: {counts['skipped']}・"
             f"結果が無い: {counts['none']}。")
     if counts["none"]:
-        text += "結果が無い項目は、中断などで、どの実行もその項目に進まなかった項目。"
+        text += ("結果が無い項目は、どの実行にもその項目の行が無い項目 (中断などで、その項目のコマンドを実行する前に終了したか、"
+                 "コマンドを実行している間か実行した直後に、項目の行を書かずに終了した)。")
     return text
 
 
