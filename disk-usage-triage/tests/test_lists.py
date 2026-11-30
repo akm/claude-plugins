@@ -223,9 +223,10 @@ class FirstListTest(ListsCase):
         homebrew, go_build = payload["items"]
         self.assertEqual(homebrew["judgment"], "deletable")
         self.assertEqual(homebrew["judgment_label"], "消してよい")
-        self.assertEqual(homebrew["command_text"], f"rm -rf {self.caches}/Homebrew")
+        self.assertEqual(homebrew["command_text"], f"/bin/rm -rf -- {self.caches}/Homebrew",
+                         "削除のシェルスクリプトで実行する形 (計画の KTD7)")
         self.assertTrue(homebrew["impact"])
-        self.assertEqual(go_build["command_text"], f"GOCACHE={self.caches}/go-build go clean -cache")
+        self.assertEqual(go_build["command_text"], f"/usr/bin/env GOCACHE={self.caches}/go-build go clean -cache")
         self.assertNotIn(homebrew["impact"], payload["table"], "影響は表に出さないこと")
 
     def test_deletable_note(self):
@@ -388,7 +389,8 @@ class SelectTest(ListsCase):
         code, payload, stderr = self.select("add", "A1")
         self.assertEqual(code, 0, stderr)
         self.assertEqual(payload["selection"], {"count": 1, "bytes": 3000 * KIB, "size": lists.format_size(3000 * KIB)})
-        self.assertEqual(payload["added"][0]["command_text"], f"rm -rf {self.caches}/Homebrew", "選んだ項目の消すコマンドを示す")
+        self.assertEqual(payload["added"][0]["command_text"], f"/bin/rm -rf -- {self.caches}/Homebrew",
+                         "選んだ項目の消すコマンドを示す")
         code, payload, _ = self.select("add", "A1", "A2", "A2")
         self.assertEqual(code, 0)
         self.assertEqual([entry["number"] for entry in payload["already"]], ["A1"])

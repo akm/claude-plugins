@@ -18,7 +18,7 @@ import re
 import shlex
 import time
 
-from . import config, judge, records, scan as du_scan, store
+from . import commands, config, judge, records, scan as du_scan, store
 
 RUNS = "runs"
 LISTS = "lists"
@@ -43,7 +43,7 @@ _RESTART = "このトリアージは使わずに、run start で新しいトリ�
 _DU_NOTE = "使用量は du で測った値で、APFS のクローンとハードリンクのために、消して空く量と一致しないことがある。"
 
 
-class _Rejected(Exception):
+class Rejected(Exception):
     """入力の誤りか、ファイルが無いか壊れている。errors は利用者に示す理由の配列。"""
 
     def __init__(self, errors):
@@ -66,7 +66,7 @@ def display_path(path):
     return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="backslashreplace")
 
 
-def _code(text):
+def code_span(text):
     """Markdown のコードの形。text の中のバッククォートより長いバッククォートで囲む。"""
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * (longest + 1)
@@ -74,7 +74,7 @@ def _code(text):
     return f"{fence}{padded}{fence}"
 
 
-def _cell(text):
+def table_cell(text):
     """表のセルの文字列。| をエスケープし、改行を空白にする。"""
     return (text or "").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
@@ -94,29 +94,27 @@ def judgment_label(result):
 
 
 def command_text(command):
-    """消すコマンドの表示。ツールのコマンドは環境変数を前に付けた形、rm は rm -rf <パス>。削除のシェルスクリプトで実行する形は U7 で決める。"""
+    """消すコマンドの表示。削除のシェルスクリプトで実行する形 (関数 commands.argv) を、引数ごとにシェルのクォートを付けて並べる
+    (計画の KTD7)。UTF-8 として読めないバイトは \\xff の形にする。"""
     if command is None:
         return None
-    if command["type"] == "rm":
-        words = ["rm", "-rf", command["path"]]
-    else:
-        words = [f"{name}={value}" for name, value in command.get("env", {}).items()] + list(command["args"])
-    text = " ".join(shlex.quote(word) for word in words)
+    text = " ".join(shlex.quote(word) for word in commands.argv(command))
     return text.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="backslashreplace")
 
 
 # --- トリアージ -----------------------------------------------------------------------------------------------------
 
-def _name(run, *parts):
+def run_file(run, *parts):
     """保存先のディレクトリからの、トリアージのファイルの相対パス (store.read と Transaction.write に渡す)。"""
     return os.path.join(RUNS, run, *parts)
 
 
-def _check_run(run):
+def check_run(run):
+    """トリアージの ID の形と、トリアージのディレクトリがあることを確認する。合わなければ Rejected。"""
     if not isinstance(run, str) or not _RUN_ID.match(run):
-        raise _Rejected([f"トリアージの ID ({run!r}) が YYYYMMDD-HHMMSS の形でない"])
-    if not os.path.isdir(os.path.join(store.home(), _name(run))):
-        raise _Rejected([f"トリアージ {run} が無い (run start が出力したトリアージの ID を指定する)"])
+        raise Rejected([f"トリアージの ID ({run!r}) が YYYYMMDD-HHMMSS の形でない"])
+    if not os.path.isdir(os.path.join(store.home(), run_file(run))):
+        raise Rejected([f"トリアージ {run} が無い (run start が出力したトリアージの ID を指定する)"])
 
 
 def _load_config():
@@ -129,8 +127,8 @@ def _load_config():
     return current, []
 
 
-class _Context:
-    """判定に使う、設定・保護の一覧・判定表・記録。関数 _context が作る。"""
+class Context:
+    """判定に使う、設定・保護の一覧・判定表・記録。関数 load_context が作る。"""
 
     def __init__(self, current, records_):
         self.config = current
@@ -143,16 +141,16 @@ class _Context:
         return judge.judge(path, self.env, self.rows, self.records)
 
 
-def _context():
-    """設定と記録を読む。無いか壊れていれば _Rejected (設定と記録の誤りを一緒に示す)。"""
+def load_context():
+    """設定と記録を読む。無いか壊れていれば Rejected (設定と記録の誤りを一緒に示す)。"""
     current, errors = _load_config()
     try:
         loaded = records.load()
     except store.Corrupt as e:
         errors.append(str(e))
     if errors:
-        raise _Rejected(errors)
-    return _Context(current, loaded)
+        raise Rejected(errors)
+    return Context(current, loaded)
 
 
 def run_start(*, now=None):
@@ -165,7 +163,7 @@ def run_start(*, now=None):
     with store.transaction():
         os.makedirs(os.path.join(store.home(), RUNS), exist_ok=True)
         try:
-            os.mkdir(os.path.join(store.home(), _name(run)))
+            os.mkdir(os.path.join(store.home(), run_file(run)))
         except FileExistsError:
             return {"status": "unsatisfied", "run": None, "created_at": None,
                     "errors": [f"同じ秒に始めたトリアージ {run} がある。少し待ってから、もう一度 run start を実行する"]}
@@ -264,25 +262,25 @@ def list_errors(data, letter=None):
 
 
 def _list_file(run, letter):
-    return os.path.join(store.home(), _name(run, LISTS, f"{letter}.json"))
+    return os.path.join(store.home(), run_file(run, LISTS, f"{letter}.json"))
 
 
 def _load_list(run, letter):
-    """一覧のファイルを読む。無ければ _Rejected、壊れていれば新しいトリアージで調べ直すよう示す _Rejected。"""
+    """一覧のファイルを読む。無ければ Rejected、壊れていれば新しいトリアージで調べ直すよう示す Rejected。"""
     try:
-        data = store.read(_name(run, LISTS, f"{letter}.json"))
+        data = store.read(run_file(run, LISTS, f"{letter}.json"))
     except store.Corrupt as e:
-        raise _Rejected([f"一覧 {letter} のファイルが壊れている ({e.reason})。{_RESTART}"]) from None
+        raise Rejected([f"一覧 {letter} のファイルが壊れている ({e.reason})。{_RESTART}"]) from None
     if data is None:
-        raise _Rejected([f"トリアージ {run} に、一覧 {letter} は無い"])
+        raise Rejected([f"トリアージ {run} に、一覧 {letter} は無い"])
     errors = list_errors(data, letter)
     if errors:
-        raise _Rejected([f"一覧 {letter} のファイルが壊れている ({'。'.join(errors)})。{_RESTART}"])
+        raise Rejected([f"一覧 {letter} のファイルが壊れている ({'。'.join(errors)})。{_RESTART}"])
     return data
 
 
 def _existing_letters(run):
-    directory = os.path.join(store.home(), _name(run, LISTS))
+    directory = os.path.join(store.home(), run_file(run, LISTS))
     try:
         names = os.listdir(directory)
     except FileNotFoundError:
@@ -291,11 +289,11 @@ def _existing_letters(run):
 
 
 def _next_letter(run):
-    """次の一覧の英字。26 個 (A〜Z) を作り終えていれば _Rejected (R9)。"""
+    """次の一覧の英字。26 個 (A〜Z) を作り終えていれば Rejected (R9)。"""
     letters = _existing_letters(run)
     index = LETTERS.index(letters[-1]) + 1 if letters else 0
     if index >= len(LETTERS):
-        raise _Rejected([f"トリアージ {run} では、一覧を 26 個 (A〜Z) 作り終えたので、これ以上作らない。{_RESTART}"
+        raise Rejected([f"トリアージ {run} では、一覧を 26 個 (A〜Z) 作り終えたので、これ以上作らない。{_RESTART}"
                          "。今の選んだ項目は、新しいトリアージに引き継がない"])
     return LETTERS[index]
 
@@ -303,11 +301,11 @@ def _next_letter(run):
 def _parse_number(text):
     match = _NUMBER.match(text) if isinstance(text, str) else None
     if not match:
-        raise _Rejected([f"番号 ({text!r}) が、大文字の英字 1 つと、先頭に 0 を付けない 1 以上の整数の形 (例: A3) でない"])
+        raise Rejected([f"番号 ({text!r}) が、大文字の英字 1 つと、先頭に 0 を付けない 1 以上の整数の形 (例: A3) でない"])
     return match[1], int(match[2])
 
 
-class _Lists:
+class Lists:
     """1 つのトリアージの一覧のファイルを、必要になったときに 1 回だけ読む。"""
 
     def __init__(self, run):
@@ -320,13 +318,13 @@ class _Lists:
         return self._loaded[letter]
 
     def resolve(self, numbers):
-        """番号の配列を、(番号, 一覧の項目) の配列にする。形の誤りか存在しない番号が 1 つでもあれば、すべてを示す _Rejected。"""
+        """番号の配列を、(番号, 一覧の項目) の配列にする。形の誤りか存在しない番号が 1 つでもあれば、すべてを示す Rejected。"""
         resolved, errors = [], []
         for text in numbers:
             try:
                 letter, number = _parse_number(text)
                 items = self.get(letter)["items"]
-            except _Rejected as e:
+            except Rejected as e:
                 errors += e.errors
                 continue
             if number > len(items):
@@ -335,7 +333,7 @@ class _Lists:
                 continue
             resolved.append((text, items[number - 1]))
         if errors:
-            raise _Rejected(list(dict.fromkeys(errors)))
+            raise Rejected(list(dict.fromkeys(errors)))
         return resolved
 
 
@@ -356,7 +354,7 @@ def _create_list(run, source, results, now):
                 "source": source, "dirs": [_dir_record(result) for result in results],
                 "items": [{"number": index, "path": item["path"], "bytes": item["bytes"],
                            "unreadable": list(item["unreadable"])} for index, item in enumerate(items, start=1)]}
-        tx.write(_name(run, LISTS, f"{letter}.json"), data)
+        tx.write(run_file(run, LISTS, f"{letter}.json"), data)
     return data
 
 
@@ -377,8 +375,8 @@ def item_view(number, item, result):
 def _table(letter, shown, others):
     lines = [TABLE_HEADER, "| --- | --- | --- | --- | --- |"]
     for item, result in shown:
-        lines.append(f"| {_number(letter, item)} | {_cell(_code(display_path(item['path'])))} | {format_size(item['bytes'])} | "
-                     f"{_cell(judgment_label(result))} | {_cell(result['reason'])} |")
+        lines.append(f"| {_number(letter, item)} | {table_cell(code_span(display_path(item['path'])))} | {format_size(item['bytes'])} | "
+                     f"{table_cell(judgment_label(result))} | {table_cell(result['reason'])} |")
     if others:
         total = sum(item["bytes"] for item, _ in others)
         lines.append(f"| | その他 {len(others)} 項目 | 合計 {format_size(total)} | | |")
@@ -389,7 +387,7 @@ def _dir_notes(data):
     """調べたディレクトリごとの注記。使用量と、項目に入らない使用量 (直下のファイルなど。R5)、結果を出せなかった理由 (R4)。"""
     notes = []
     for result in data["dirs"]:
-        shown = _code(display_path(result["path"]))
+        shown = code_span(display_path(result["path"]))
         if result["status"] != du_scan.STATUS_OK:
             notes.append(f"{shown} は一覧に入れていない ({result['error']})。")
             continue
@@ -499,17 +497,17 @@ def scan(run, item=None, *, now=None):
     """
     base = {"run": run, "dedicated_list": None, "item": None}
     try:
-        _check_run(run)
-        ctx = _context()
+        check_run(run)
+        ctx = load_context()
         if item is None:
             _next_letter(run)  # du を実行する前に、一覧を作れるかを確かめる
             results = du_scan.scan_directories(ctx.config["scan_dirs"], timeout=ctx.timeout)
             if not any(result["status"] == du_scan.STATUS_OK for result in results):
-                raise _Rejected(["どの調べるディレクトリも結果を出せなかったので、一覧を作らない"]
+                raise Rejected(["どの調べるディレクトリも結果を出せなかったので、一覧を作らない"]
                                 + [f"{display_path(result['path'])}: {result['error']}" for result in results])
             source = {"kind": "scan_dirs"}
         else:
-            [(number, entry)] = _Lists(run).resolve([item])
+            [(number, entry)] = Lists(run).resolve([item])
             result = ctx.judge(entry["path"])
             base["item"] = item_view(number, entry, result)
             if result["dedicated_list"] is not None:
@@ -517,13 +515,13 @@ def scan(run, item=None, *, now=None):
             _next_letter(run)
             scanned = du_scan.scan_directory(entry["path"], timeout=ctx.timeout)
             if scanned["status"] != du_scan.STATUS_OK:
-                raise _Rejected([f"{number} ({display_path(entry['path'])}) の下の階層を調べられなかったので、一覧を作らない "
+                raise Rejected([f"{number} ({display_path(entry['path'])}) の下の階層を調べられなかったので、一覧を作らない "
                                  f"({scanned['error']})"])
             results = [scanned]
             source = {"kind": "item", "number": number, "path": entry["path"]}
         data = _create_list(run, source, results, now)
         return {"status": "ok", **base, **_view(data, ctx), "errors": []}
-    except _Rejected as e:
+    except Rejected as e:
         return {"status": "unsatisfied", **base, **_EMPTY_VIEW, "errors": e.errors}
 
 
@@ -531,13 +529,13 @@ def show(run, letter, *, all_items=False, unreadable=False):
     """サブコマンド list show。一覧を、その時の判定と一緒に示す。all_items が真ならその他の行にまとめずにすべての項目を、
     unreadable が真なら読めなかったパスも出力する (R7・KTD4)。"""
     try:
-        _check_run(run)
+        check_run(run)
         if not isinstance(letter, str) or not _LETTER.match(letter):
-            raise _Rejected([f"一覧の英字 ({letter!r}) が、大文字の英字 1 つでない"])
-        ctx = _context()
+            raise Rejected([f"一覧の英字 ({letter!r}) が、大文字の英字 1 つでない"])
+        ctx = load_context()
         data = _load_list(run, letter)
         return {"status": "ok", "run": run, **_view(data, ctx, all_items=all_items, unreadable=unreadable), "errors": []}
-    except _Rejected as e:
+    except Rejected as e:
         return {"status": "unsatisfied", "run": run, **_EMPTY_VIEW, "errors": e.errors}
 
 
@@ -573,20 +571,20 @@ def selection_errors(data):
 
 
 def _check_selection(data):
-    """store が読んだ選んだ項目のファイルを確認し、項目の配列を返す。無ければ空の配列。壊れていれば _Rejected。"""
+    """store が読んだ選んだ項目のファイルを確認し、項目の配列を返す。無ければ空の配列。壊れていれば Rejected。"""
     if data is None:
         return []
     errors = selection_errors(data)
     if errors:
-        raise _Rejected([f"選んだ項目のファイルが壊れている ({'。'.join(errors)})。{_RESTART}"])
+        raise Rejected([f"選んだ項目のファイルが壊れている ({'。'.join(errors)})。{_RESTART}"])
     return data["items"]
 
 
-def _read_selection(run, tx=None):
+def read_selection(run, tx=None):
     try:
-        data = tx.read(_name(run, SELECTION)) if tx is not None else store.read(_name(run, SELECTION))
+        data = tx.read(run_file(run, SELECTION)) if tx is not None else store.read(run_file(run, SELECTION))
     except store.Corrupt as e:
-        raise _Rejected([f"選んだ項目のファイルが壊れている ({e.reason})。{_RESTART}"]) from None
+        raise Rejected([f"選んだ項目のファイルが壊れている ({e.reason})。{_RESTART}"]) from None
     return _check_selection(data)
 
 
@@ -604,9 +602,10 @@ def _short(number, path):
     return {"number": number, "display": display_path(path)}
 
 
-def _blockers(path, result, ctx, clock):
-    """選べない理由の配列 (R12・KTD5)。保護の一覧の項目・判定が「残す」・判定なし・保護の一覧の場所を含む・「残す」の項目を
-    含む・下の探索の順に調べ、前の理由があれば後の理由は調べない (下を探すのは時間がかかるため)。"""
+def blockers_without_search(path, result, ctx):
+    """選べない理由のうち、下の探索 (関数 judge.below_blockers) のほかのものの配列 (R12・KTD5)。保護の一覧の項目・判定が
+    「残す」・判定なし・保護の一覧の場所を含む・「残す」の項目を含む、の順に調べ、前の理由があれば後の理由は調べない。
+    時間がかからないので、script create がロックの中でもう一度行う。"""
     found = judge.protected_blockers(path, ctx.env)
     if found:
         return found
@@ -615,8 +614,32 @@ def _blockers(path, result, ctx, clock):
     if result["judgment"] is None:
         return [{"kind": "unjudged", "path": path,
                  "reason": "判定なし (Claude が調べて判定を記録してから選ぶ。消すコマンドが決まっていないため)"}]
-    return (judge.contained_blockers(path, ctx.env) or judge.keep_blockers(path, ctx.env, ctx.rows, ctx.records)
-            or judge.below_blockers(path, timeout=ctx.timeout, clock=clock))
+    return judge.contained_blockers(path, ctx.env) or judge.keep_blockers(path, ctx.env, ctx.rows, ctx.records)
+
+
+def blockers(path, result, ctx, clock):
+    """選べない理由の配列 (R12・KTD5)。関数 blockers_without_search の理由が無ければ、最後に下を探す (時間がかかるため)。"""
+    return blockers_without_search(path, result, ctx) or judge.below_blockers(path, timeout=ctx.timeout, clock=clock)
+
+
+def _drop_script(tx, run):
+    """選んだ項目を変えたときに、通常の実行をする前 (結果のファイルが無い間) の削除のシェルスクリプトと before.json を消す
+    (計画の R10)。前に示した実行のコマンドで、選ぶのをやめた項目を消さないようにするため。消したら True を返す。
+
+    選んだ項目のファイルを書く前に呼ぶ。消すのが失敗しても、選んだ項目は変わらず、古い削除のシェルスクリプトと組のまま
+    残る。選んだ項目を書いてから消すと、選ぶのをやめた項目を含む古い削除のシェルスクリプトだけが残ることがある。
+    削除のシェルスクリプトを消した後に、通常の実行が始まっていないかをもう一度確認し、始まっていれば before.json を
+    消さない。before.json は、その実行の結果と組になるため (計画の KTD13)。
+    """
+    from . import script as deletion  # モジュール script は、このモジュールを読み込むので、ここで読み込む
+    if os.path.exists(os.path.join(store.home(), run_file(run, deletion.RESULTS))):
+        return False
+    existed = os.path.exists(os.path.join(store.home(), run_file(run, deletion.SCRIPT)))
+    tx.remove(run_file(run, deletion.SCRIPT))
+    if os.path.exists(os.path.join(store.home(), run_file(run, deletion.RESULTS))):
+        return existed
+    tx.remove(run_file(run, deletion.BEFORE))
+    return existed
 
 
 def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clock=time.monotonic):
@@ -627,14 +650,14 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
     選ばずに理由を返し、選べる項目は選ぶ。形の誤りか存在しない番号が 1 つでもあれば、何も選ばない (R12)。
     """
     base = {"run": run, "added": [], "already": [], "replaced": [], "rejected": [], "others_deletable": None,
-            "selection": None}
+            "script_removed": False, "selection": None}
     try:
-        _check_run(run)
-        ctx = _context()
-        lists = _Lists(run)
+        check_run(run)
+        ctx = load_context()
+        lists = Lists(run)
         if all_deletable is not None:
             if not isinstance(all_deletable, str) or not _LETTER.match(all_deletable):
-                raise _Rejected([f"一覧の英字 ({all_deletable!r}) が、大文字の英字 1 つでない"])
+                raise Rejected([f"一覧の英字 ({all_deletable!r}) が、大文字の英字 1 つでない"])
             data = lists.get(all_deletable)
             judged = [(item, ctx.judge(item["path"])) for item in data["items"]]
             scope = judged if include_others else judged[:SHOWN]
@@ -644,7 +667,7 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
                 base["others_deletable"] = _summary([item for item, _ in hidden])
         else:
             candidates = lists.resolve(numbers)
-        snapshot = _read_selection(run)
+        snapshot = read_selection(run)
         accepted, seen = [], set()
         for number, item in candidates:
             path = item["path"]
@@ -660,13 +683,13 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
                     f"親のディレクトリの {parent['number']} ({display_path(parent['path'])}) を選んでいる"]})
                 continue
             result = ctx.judge(path)
-            reasons = _blockers(path, result, ctx, clock)
+            reasons = blockers(path, result, ctx, clock)
             if reasons:
                 base["rejected"].append({**_short(number, path), "reasons": [r["reason"] for r in reasons]})
             else:
                 accepted.append((number, item, result))
         with store.transaction() as tx:
-            current = list(_read_selection(run, tx))
+            current = list(read_selection(run, tx))
             for number, item, result in accepted:
                 path = item["path"]
                 if any(s["path"] == path for s in current):
@@ -683,23 +706,24 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
                 current.append({"number": number, "path": path, "bytes": item["bytes"]})
                 base["added"].append(item_view(number, item, result))
             if base["added"]:
-                tx.write(_name(run, SELECTION), {"version": store.VERSION, "items": current})
+                base["script_removed"] = _drop_script(tx, run)  # 選んだ項目を書く前に消す (関数 _drop_script の docstring)
+                tx.write(run_file(run, SELECTION), {"version": store.VERSION, "items": current})
         base["selection"] = _summary(current)
         return {"status": "ok", **base, "errors": []}
-    except _Rejected as e:
+    except Rejected as e:
         return {"status": "unsatisfied", **base, "added": [], "already": [], "replaced": [], "rejected": [],
                 "errors": e.errors}
 
 
 def select_remove(run, numbers):
     """サブコマンド select remove。番号の項目を、選んだ項目から外す。選んでいない項目は、何もせずにそのことを返す。"""
-    base = {"run": run, "removed": [], "not_selected": [], "selection": None}
+    base = {"run": run, "removed": [], "not_selected": [], "script_removed": False, "selection": None}
     try:
-        _check_run(run)
-        targets = _Lists(run).resolve(numbers)
-        _read_selection(run)  # 壊れていれば、ロックを取る前に示す
+        check_run(run)
+        targets = Lists(run).resolve(numbers)
+        read_selection(run)  # 壊れていれば、ロックを取る前に示す
         with store.transaction() as tx:
-            current = list(_read_selection(run, tx))
+            current = list(read_selection(run, tx))
             removed = False
             for number, item in targets:
                 path = item["path"]
@@ -715,10 +739,11 @@ def select_remove(run, numbers):
                 base["removed"].append({**_short(match["number"], path), "size": format_size(match["bytes"])})
                 removed = True
             if removed:
-                tx.write(_name(run, SELECTION), {"version": store.VERSION, "items": current})
+                base["script_removed"] = _drop_script(tx, run)  # 選んだ項目を書く前に消す (関数 _drop_script の docstring)
+                tx.write(run_file(run, SELECTION), {"version": store.VERSION, "items": current})
         base["selection"] = _summary(current)
         return {"status": "ok", **base, "errors": []}
-    except _Rejected as e:
+    except Rejected as e:
         return {"status": "unsatisfied", **base, "removed": [], "not_selected": [], "errors": e.errors}
 
 
@@ -726,21 +751,21 @@ def select_show(run):
     """サブコマンド select show。選んだ項目を、その時の判定と一緒に示す。"""
     base = {"run": run, "items": [], "table": None, "selection": None}
     try:
-        _check_run(run)
-        ctx = _context()
-        selected = _read_selection(run)
+        check_run(run)
+        ctx = load_context()
+        selected = read_selection(run)
         views = []
         lines = ["| 番号 | パス | 使用量 | 判定 |", "| --- | --- | --- | --- |"]
         for entry in selected:
             result = ctx.judge(entry["path"])
             views.append(item_view(entry["number"], {**entry, "unreadable": []}, result))
-            lines.append(f"| {entry['number']} | {_cell(_code(display_path(entry['path'])))} | {format_size(entry['bytes'])} | "
-                         f"{_cell(judgment_label(result))} |")
+            lines.append(f"| {entry['number']} | {table_cell(code_span(display_path(entry['path'])))} | {format_size(entry['bytes'])} | "
+                         f"{table_cell(judgment_label(result))} |")
         for view in views:
             view.pop("unreadable_count")
         return {"status": "ok", **base, "items": views, "table": "\n".join(lines) if selected else None,
                 "selection": _summary(selected), "errors": []}
-    except _Rejected as e:
+    except Rejected as e:
         return {"status": "unsatisfied", **base, "errors": e.errors}
 
 
@@ -782,32 +807,32 @@ def judge_set(run, number, input_file, *, today=None):
     """サブコマンド judge set。番号の項目に、入力のファイルの Claude の判定を記録する (R20)。一覧のファイルは変えない (KTD17)。"""
     base = {"run": run, "item": None, "record": None, "previous": None}
     try:
-        _check_run(run)
-        ctx = _context()
-        [(text, item)] = _Lists(run).resolve([number])
+        check_run(run)
+        ctx = load_context()
+        [(text, item)] = Lists(run).resolve([number])
         result = ctx.judge(item["path"])
         error = _judge_set_error(text, item["path"], result)
         if error:
-            raise _Rejected([error])
+            raise Rejected([error])
         data, errors = records.read_input(input_file)
         if errors:
-            raise _Rejected(errors)
+            raise Rejected(errors)
         recorded = records.add_claude(item["path"], data, env=ctx.env, today=today)
         if recorded["status"] != "ok":
-            raise _Rejected(recorded["errors"])
-        after = _context()
+            raise Rejected(recorded["errors"])
+        after = load_context()
         return {"status": "ok", **base, "item": item_view(text, item, after.judge(item["path"])),
                 "record": recorded["record"], "previous": recorded["previous"], "errors": []}
-    except _Rejected as e:
+    except Rejected as e:
         return {"status": "unsatisfied", **base, "errors": e.errors}
 
 
 def add_keep(run, number, input_file):
     """サブコマンド records add に引数 --run と --item を付けたとき。番号の項目を、利用者の「残す」として記録する (KTD3)。"""
     try:
-        _check_run(run)
-        [(_, item)] = _Lists(run).resolve([number])
-    except _Rejected as e:
+        check_run(run)
+        [(_, item)] = Lists(run).resolve([number])
+    except Rejected as e:
         return {"status": "unsatisfied", "record": None, "previous": None, "path": records.path(), "errors": e.errors,
                 "display": None}
     return records.add_from_file(input_file, item_path=item["path"])

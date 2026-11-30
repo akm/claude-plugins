@@ -362,16 +362,66 @@ def add_user(target, judgment, *, reason=None, env=None, today=None):
     decided_on = _today(today)
 
     def build(current):
-        previous = find(current, normalized)
-        if previous is None:
-            record = {"target": normalized, "judgment": judgment, "decided_by": "user", "decided_on": decided_on,
-                      "reason": reason, "impact": None, "basis": [], "command": None, "process_names": []}
-        else:
-            record = {**previous, "target": normalized, "judgment": judgment, "decided_by": "user",
-                      "decided_on": decided_on, "reason": reason if reason is not None else previous["reason"]}
-        return record, previous, []
+        return (*_user_record(current, normalized, judgment, reason, decided_on), [])
 
     return _write(build)
+
+
+def _user_record(current, normalized, judgment, reason, decided_on):
+    """記録の配列 current に、記録の形の対象 normalized の利用者の記録を足すときの (新しい記録, 置き換える記録 (無ければ None))。
+
+    既にある記録は、判定・だれが決めたか・日付だけを変えて残し、reason があれば理由も変える (計画の R21)。
+    """
+    previous = find(current, normalized)
+    if previous is None:
+        record = {"target": normalized, "judgment": judgment, "decided_by": "user", "decided_on": decided_on,
+                  "reason": reason, "impact": None, "basis": [], "command": None, "process_names": []}
+    else:
+        record = {**previous, "target": normalized, "judgment": judgment, "decided_by": "user",
+                  "decided_on": decided_on, "reason": reason if reason is not None else previous["reason"]}
+    return record, previous
+
+
+def prepare_deletable(tx, paths, *, env, today=None, inherit=None):
+    """ロックを取った tx (store.Transaction) の中で、ディレクトリ paths のそれぞれに、利用者の「消してよい」を記録したときの
+    records.json の中身を求める (計画の R21)。何も書かない。書くのは関数 save。
+
+    削除のシェルスクリプトを作るときに、モジュール script が使う。書く前に記録できるかを確認し、削除のシェルスクリプトと
+    before.json を書いてから records.json を書くため (書く順の理由は計画の KTD13)。paths は、シンボリックリンクを解決した
+    絶対パス。env は保護の一覧 (judge.environment の返り値)。既にある記録は、関数 add_user と同じく、判定・だれが決めたか・
+    日付だけを変えて残す。inherit は、パスごとに、新しい記録に持たせるプロセス名と影響 ({process_names, impact})。親の
+    ディレクトリの記録で判定が決まった項目に記録を作ると、その後の判定は親の記録を見なくなるので、親の記録のプロセス名と
+    影響を失わないために、モジュール script が渡す (計画の R21)。既にある記録を置き換えるときは使わない。
+    返り値: (records.json に書く中身。記録が無ければ None, 記録ごとの {record, previous} の配列, 誤りの配列)。records.json が
+    壊れているか、記録できないパスが 1 つでもあれば、中身を None、記録の配列を空にして誤りを返す。
+    """
+    try:
+        current = _check_stored(tx.read(RECORDS))
+    except store.Corrupt as e:
+        return None, [], [str(e)]
+    decided_on = _today(today)
+    written, errors = [], []
+    for value in paths:
+        normalized, target_errors = _normalize_target({"kind": "directory", "path": value}, env)
+        if target_errors:
+            errors += target_errors
+            continue
+        record, previous = _user_record(current, normalized, "deletable", None, decided_on)
+        if previous is None and inherit and value in inherit:
+            record = {**record, "process_names": list(inherit[value]["process_names"]),
+                      "impact": inherit[value]["impact"]}
+        current = [r for r in current if r is not previous] + [record]
+        written.append({"record": record, "previous": previous})
+    if errors:
+        return None, [], errors
+    if not written:
+        return None, [], []
+    return {"version": store.VERSION, "records": current}, written, []
+
+
+def save(tx, data):
+    """関数 prepare_deletable が求めた records.json の中身 data を、ロックを取った tx の中で書く。"""
+    tx.write(RECORDS, data)
 
 
 def claude_input_errors(data):
@@ -397,6 +447,9 @@ def claude_input_errors(data):
     error = _process_names_error(data.get("process_names", []))
     if error:
         errors.append(error)
+    else:
+        # 記録 (records.json) の検査では誤りにしない。前の版で書いた記録を読めなくしないため (計画の R17)
+        errors += [error for error in map(judge.process_name_error, data.get("process_names", [])) if error]
     command = data["command"]
     if judgment == "keep":
         if command is not None:

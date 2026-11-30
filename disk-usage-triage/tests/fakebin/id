@@ -1,0 +1,9 @@
+#!/bin/sh
+# テストで、id の代わりに実行する偽のコマンド (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U7)。
+# 削除のシェルスクリプトは id を PATH で探す (計画の KTD7)。環境変数 FAKE_ID_U があれば、id -u にその値を出力する
+# (root での実行を試すため)。ほかは /usr/bin/id を実行する。
+if [ "$1" = "-u" ] && [ -n "${FAKE_ID_U:-}" ]; then
+  printf '%s\n' "$FAKE_ID_U"
+  exit 0
+fi
+exec /usr/bin/id "$@"

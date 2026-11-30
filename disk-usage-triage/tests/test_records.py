@@ -316,7 +316,10 @@ class ClaudeRecordTest(RecordsCase):
                  (claude_input(judgment="maybe"), "judgment"),
                  (claude_input("keep", command={"type": "rm"}), "command"),
                  (claude_input("review", command=None), "command"),
-                 (claude_input(process_names=["a/b"]), "process_names")]
+                 (claude_input(process_names=["a/b"]), "process_names"),
+                 (claude_input(process_names=["Foo Helper (GPU)"]), "アプリのプロセス名"),
+                 (claude_input(process_names=["Foo\nBar"]), "アプリのプロセス名"),
+                 (claude_input(process_names=["-n"]), "アプリのプロセス名")]
         for data, fragment in cases:
             with self.subTest(data=data):
                 self.assert_unsatisfied(self.add_claude(self.target, data), fragment)
