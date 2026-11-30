@@ -2,10 +2,10 @@
 # テストで、date の代わりに実行する偽のコマンド (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U7)。
 # 削除のシェルスクリプトは date を PATH で探す (計画の KTD7)。環境変数 FAKE_DATE_S があれば、date +%s にその値を出力する
 # (作ってから 24 時間を過ぎた時刻を試すため)。ほかは /bin/date を実行する。
-# 環境変数 FAKE_DATE_HOLD のファイルがある間は、出力の前に待機する。待機を始めたら、ファイル $FAKE_DATE_HOLD.waiting を作る
-# (削除のシェルスクリプトが開始の行を書く直前に、ほかの操作を行うことを試すため)。
+# 環境変数 FAKE_DATE_HOLD のファイルがある間は、出力の前に待機する。待機を始めたら、ファイル $FAKE_DATE_HOLD.waiting を作り、
+# 自分のプロセス ID を書く (削除のシェルスクリプトが date を実行している間に、ほかの操作をすることや、INT を送ることを試すため)。
 if [ -n "${FAKE_DATE_HOLD:-}" ] && [ -e "$FAKE_DATE_HOLD" ]; then
-  : > "$FAKE_DATE_HOLD.waiting"
+  printf '%s\n' "$$" > "$FAKE_DATE_HOLD.waiting"
   while [ -e "$FAKE_DATE_HOLD" ]; do
     sleep 0.05
   done

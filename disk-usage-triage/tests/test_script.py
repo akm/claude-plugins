@@ -27,7 +27,7 @@ from unittest import mock
 from test_lists import ListsCase, user_record
 from triage_case import HERE
 
-from disk_usage_triage import lists, records, script, store  # noqa: E402
+from disk_usage_triage import compare, lists, records, script, store  # noqa: E402
 
 FAKEBIN = os.path.join(HERE, "fakebin")
 PLUGIN = os.path.realpath(os.path.join(HERE, ".."))
@@ -1135,6 +1135,69 @@ class RunTest(ScriptCase):
         self.assertEqual([line[0] for line in lines], ["run-start", "interrupted"])
         self.assertRegex(lines[1][2], r"\A[0-9]+\Z")
         self.assertIn("中断しました", output)
+
+    def test_interrupt_while_reading_item_time(self):
+        """項目の行の時刻を読んでいる間に Ctrl-C で中断しても、時刻が空の項目の行を書かない。その項目の行を書かずに、中断の行を
+        書いて終了する (計画の R41・KTD13)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        hold = os.path.join(self.root, "date.hold")
+        sent = []
+
+        def hold_while_tool_runs():  # 偽のツールのコマンドが動いている間に偽の date を待機させ、Ctrl-C の後に待機を終了させる
+            if sent:
+                os.remove(hold)
+                return True
+            if self.tool_calls() and not os.path.exists(hold):
+                with open(hold, "w", encoding="utf-8"):
+                    pass
+            return False
+
+        def interrupt_when_held():  # 項目の行の時刻を読む偽の date が待機を始めたら、Ctrl-C を入力する
+            if os.path.exists(hold + ".waiting"):
+                sent.append(True)
+            return bool(sent)
+
+        code, output = self.run_terminal(run, "2", interrupt_when=interrupt_when_held, while_running=hold_while_tool_runs,
+                                         FAKE_TOOL_SLEEP="1", FAKE_DATE_HOLD=hold)
+        self.assertEqual(code, 130, output)
+        self.assertEqual([line[0] for line in self.results(run)], ["run-start", "interrupted"])
+        with open(self.run_file(run, script.RESULTS), "rb") as f:
+            compare.read_results(f.read(), {"A1", "A2"})  # 形の違う行が無い (Malformed を送出しない)
+
+    def test_interrupt_again_while_writing_interrupted_line(self):
+        """中断の行を書いている間にもう一度中断しても、中断の行に時刻とディスクの空きを書く (計画の R41・KTD13)。"""
+        run = self.prepare("A1", "A2")
+        self.create(run)
+        hold = os.path.join(self.root, "date.hold")
+        sent = []
+
+        def interrupt_while_tool_runs():  # 偽のツールのコマンドが動いている間に、偽の date を待機させてから Ctrl-C を入力する
+            if not sent and self.tool_calls():
+                with open(hold, "w", encoding="utf-8"):
+                    pass
+                sent.append(True)
+            return bool(sent)
+
+        def interrupt_again_while_held():  # 中断の行の時刻を読む偽の date が待機を始めたら、もう一度 INT を送り、待機を終了させる
+            if not os.path.exists(hold + ".waiting"):
+                return False
+            with open(hold + ".waiting", encoding="utf-8") as f:
+                pid = f.read().strip()
+            if not pid:  # 偽の date がプロセス ID を書いている途中
+                return False
+            os.killpg(os.getpgid(int(pid)), signal.SIGINT)  # 端末の Ctrl-C と同じく、前面のプロセスグループに送る
+            os.remove(hold)
+            return True
+
+        code, output = self.run_terminal(run, "2", interrupt_when=interrupt_while_tool_runs,
+                                         while_running=interrupt_again_while_held, FAKE_TOOL_SLEEP="30",
+                                         FAKE_DATE_HOLD=hold)
+        self.assertEqual(code, 130, output)
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "interrupted"])
+        self.assertRegex(lines[1][1], r"\A[0-9]+\Z")
+        self.assertRegex(lines[1][2], r"\A[0-9]+\Z")
 
     def test_dry_run(self):
         """--dry-run は、再確認の結果と実行するコマンドを示し、何も消さず、何も書かない (計画の R42)。"""
