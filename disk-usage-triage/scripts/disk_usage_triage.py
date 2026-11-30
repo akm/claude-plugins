@@ -20,6 +20,7 @@ references/files.md にある。
   select show --run <ID>            選んだ項目を表示する
   judge set --run <ID> <番号> --input-file <ファイル>  一覧の項目に、Claude の判定を記録する
   script create --run <ID>          選んだ項目から、削除のシェルスクリプトを作る
+  compare --run <ID>                削除のシェルスクリプトを実行した後に、項目の使用量の前と後・結果・ディスクの空きを比べる
   hook pre-tool-use                 hook PreToolUse が実行する。削除のシェルスクリプトの実行と書き換えを拒否する
 
 終了コード (計画の KTD14):
@@ -158,6 +159,11 @@ def cmd_judge_set(args):
 def cmd_script_create(args):
     from disk_usage_triage import script
     return _emit_status(script.create(args.run))
+
+
+def cmd_compare(args):
+    from disk_usage_triage import compare
+    return _emit_status(compare.compare(args.run))
 
 
 def cmd_hook_pre_tool_use(args):
@@ -431,6 +437,32 @@ def build_parser():
              _exit_help("作った (入れなかった項目があっても、excluded に理由を書いて 0 で終了する)",
                         "トリアージが無い・設定か記録が無いか壊れている・一覧か選んだ項目のファイルが壊れている・\n"
                         "     選んだ項目が無い・入れられる項目が無い・削除のシェルスクリプトを実行した後 (新しいトリアージで調べ直す)"))
+    p.add_argument("--run", required=True, help=_RUN_HELP)
+
+    p = _add(groups, "compare", cmd_compare,
+             "利用者が削除のシェルスクリプトを実行した後に、削除のシェルスクリプトに入れた項目 (before.json の項目) ごとの、\n"
+             "実行の前の使用量 (一覧の使用量。測り直さない) と実行の後の使用量 (du で測り直す)・結果、ディスクの空きの前と後を\n"
+             "比べる。空きが増えた量が消した量の 80% 未満なら、理由の候補と確認するコマンドを注記に書く。何も書かず、何度でも\n"
+             "実行できる。比べ方は計画の R46・KTD13 にあり、読むファイルの様式は文書 references/files.md の節「before.json」\n"
+             "「results.tsv」にある。\n"
+             f"項目ごとに時間の上限 (設定の timeout_seconds 秒) を付けて du で測るので、全体では\n{_BACKGROUND}",
+             "  run      トリアージの ID\n"
+             "  table    比較の表 (Markdown。実行する順)。スキルはそのまま示す。比べなかったときは null\n"
+             "  notes    表の下に示す注記の配列 (実行の回数と日時・結果ごとの数・消した量・ディスクの空き・理由の候補など)。\n"
+             "           スキルはそのまま示す\n"
+             "  items    項目の配列 (実行する順)。要素は {order, number, path, display, kind (tool か rm),\n"
+             "           before {bytes, size, measured_at (一覧を作った時刻)},\n"
+             "           after {state (measured・absent (パスが無い)・unmeasured (測れなかった)), bytes, size, error,\n"
+             "           unreadable_count (読めなかったパスの数。1 以上なら bytes は実際より少ない)},\n"
+             "           result (ok・failed・skipped・none (どの実行にも行が無い)), exit_code, reason}\n"
+             "  summary  {runs (実行の回数), counts {ok, failed, skipped, none}, deleted (消した量のバイト。決めないときは null),\n"
+             "           disk_free {before, after, gained, ratio (消した量に対する % の整数), error (比べない理由)},\n"
+             "           low_gain (空きが増えた量が消した量の 80% 未満か)}。比べなかったときは null\n"
+             "  errors   比べなかった理由の配列",
+             _exit_help("比べた (測れなかった項目があっても、表と注記に理由を書いて 0 で終了する)",
+                        "トリアージが無い・設定が無いか壊れている・削除のシェルスクリプトを作っていない・まだ実行していない\n"
+                        "     (結果のファイルが無い)・before.json が無いか壊れている・結果のファイルに形の違う行がある",
+                        "使わない (du が失敗したときと、時間の上限を超えたときは、その項目を「測れない」と示す)"))
     p.add_argument("--run", required=True, help=_RUN_HELP)
 
     g = groups.add_parser("hook", help="hook が実行する").add_subparsers(dest="command", required=True)
