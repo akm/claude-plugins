@@ -171,6 +171,32 @@ class ReadResultsTest(unittest.TestCase):
             with self.subTest(fragment=fragment):
                 self.assert_malformed(data, fragment)
 
+    def test_numbers_out_of_range(self):
+        """数を書く列の値は、削除のシェルスクリプトが書く範囲 (64 ビットの符号付き整数と、表せる時刻) の外なら、形の違う行に
+        する。int への変換と表示の関数が例外を送出して、トレースバックで終了しないようにするため (計画の KTD13)。"""
+        huge = "9" * 5000  # int への変換の桁数の上限 (4300 桁) を越える
+        cases = [
+            (tsv(start(time=99999999999999999999), ok("A1"), end()), "1 行目: 時刻が、数字でないか、表せる範囲の外"),
+            (tsv(start(time=huge), ok("A1"), end()), "1 行目: 時刻が、数字でないか、表せる範囲の外"),
+            (tsv(start(), ok("A1"), end(time=10 ** 13)), "3 行目: 時刻が、数字でないか、表せる範囲の外"),
+            (tsv(start(), ok("A1", time=10 ** 13), end()), "2 行目: 時刻が、数字でないか、表せる範囲の外"),
+            (tsv(start(), ok("A1"), end(free="9" * 400)), "3 行目: ディスクの空きが、数字か空でないか、表せる範囲の外"),
+            (tsv(start(), ok("A1"), end(free=2 ** 63)), "3 行目: ディスクの空きが、数字か空でないか、表せる範囲の外"),
+            (tsv(start(), ok("A1"), end(free=huge)), "3 行目: ディスクの空きが、数字か空でないか、表せる範囲の外"),
+            (tsv(start(), failed("A1", code=2 ** 63), end()), "2 行目: failed の行の終了コードが"),
+            (tsv(start(), failed("A1", code=huge), end()), "2 行目: failed の行の終了コードが"),
+        ]
+        for data, fragment in cases:
+            with self.subTest(fragment=fragment, size=len(data)):
+                self.assert_malformed(data, fragment)
+
+    def test_largest_numbers_are_read(self):
+        """範囲の中の最も大きい空き (2**63 - 1) は読み、表示できる。"""
+        results = self.read(start(free=2 ** 63 - 1), ok("A1"), end(free=2 ** 63 - 1))
+        free = compare.disk_free(results)
+        self.assertEqual(free["after"], 2 ** 63 - 1)
+        self.assertIn("ディスクの空き", compare._free_note(free, 1))
+
     def test_all_malformed_lines_are_reported(self):
         errors = self.assert_malformed(tsv(start(), ok("Z1"), ["bad"], end()), "2 行目", "3 行目")
         self.assertEqual(len(errors), 2)

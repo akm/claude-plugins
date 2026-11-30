@@ -27,6 +27,9 @@ TABLE_HEADER = "| 順 | 番号 | パス | 実行の前 | 実行の後 | 結果 |
 SNAPSHOT_COMMANDS = ("tmutil listlocalsnapshots /", "diskutil apfs listSnapshots /System/Volumes/Data")  # 計画の R46
 
 _DIGITS = re.compile(r"[0-9]+\Z")  # \d は ASCII でない数字にも一致するので使わない
+# 結果のファイルで数を書く列の値の上限 (この値は含まない)。削除のシェルスクリプトが書く数 (Unix 時刻・バイト・終了コード)
+# は、どれも 64 ビットの符号付き整数に入る
+_MAX_NUMBER = 2 ** 63
 _START, _ITEM, _END, _INTERRUPTED = script.RESULT_LINE_KINDS
 
 
@@ -41,21 +44,42 @@ class Malformed(Exception):
 # --- results.tsv の読み取り -----------------------------------------------------------------------------------------
 
 def _number(text):
-    return int(text) if _DIGITS.match(text) else None
+    """数を書く列の値。数字だけでできていて _MAX_NUMBER 未満なら int、そうでなければ None。
+
+    桁数を先に比べるのは、int への変換が 4300 桁を越える文字列で ValueError を送出するため。上限を設けるのは、使用量の表示
+    (lists.format_size) が、浮動小数点で表せない大きさの数で OverflowError を送出するため。
+    """
+    if not _DIGITS.match(text) or len(text) > len(str(_MAX_NUMBER)):
+        return None
+    value = int(text)
+    return value if value < _MAX_NUMBER else None
+
+
+def _timestamp(text):
+    """時刻を書く列の値。_number で読めて、datetime.datetime.fromtimestamp で表せる (表示できる) なら int、そうでなければ
+    None。"""
+    value = _number(text)
+    if value is None:
+        return None
+    try:
+        datetime.datetime.fromtimestamp(value)
+    except (OverflowError, ValueError, OSError):
+        return None
+    return value
 
 
 def _run_line(fields):
     """開始・終了・中断の行の時刻とディスクの空き。返り値は ({time, free}, 誤りの配列)。空きは、読めなかったときは None。"""
     errors = []
-    time = _number(fields[1])
+    time = _timestamp(fields[1])
     if time is None:
-        errors.append(f"時刻が数字でない ({fields[1]!r})")
+        errors.append(f"時刻が、数字でないか、表せる範囲の外 ({fields[1]!r})")
     if fields[2] == "":
         free = None
     else:
         free = _number(fields[2])
         if free is None:
-            errors.append(f"ディスクの空きが数字か空でない ({fields[2]!r})")
+            errors.append(f"ディスクの空きが、数字か空でないか、表せる範囲の外 ({fields[2]!r})")
     return {"time": time, "free": free}, errors
 
 
@@ -78,9 +102,9 @@ def _item_line(fields, ids):
         errors.append(f"{result} の行に理由がある")
     if result == "skipped" and reason == "":
         errors.append("skipped の行に理由が無い")
-    if _number(time) is None:
-        errors.append(f"時刻が数字でない ({time!r})")
-    return number, {"result": result, "exit_code": exit_code, "time": _number(time), "reason": reason or None}, errors
+    if _timestamp(time) is None:
+        errors.append(f"時刻が、数字でないか、表せる範囲の外 ({time!r})")
+    return number, {"result": result, "exit_code": exit_code, "time": _timestamp(time), "reason": reason or None}, errors
 
 
 def read_results(data, ids):
@@ -93,8 +117,9 @@ def read_results(data, ids):
       before_start  最初の開始の行より前に、ほかの行があるか (計画の R46)
       lines         項目の ID から、その項目の行の配列 (ファイルの順) への辞書。要素は {result, exit_code, time, reason}
 
-    形の違う行 (知らない行の種類・列の数の違い・数字でない時刻か空き・知らない結果・before.json に無い ID など) が 1 つでも
-    あれば、すべての行番号と理由を持つ Malformed を送出する (計画の KTD13)。最初の開始の行より前の行は、形の違う行に数えない。
+    形の違う行 (知らない行の種類・列の数の違い・数字でないか表せる範囲の外の時刻か空き・知らない結果・before.json に無い ID
+    など) が 1 つでもあれば、すべての行番号と理由を持つ Malformed を送出する (計画の KTD13)。最初の開始の行より前の行は、形の
+    違う行に数えない。
     """
     text = data.decode("utf-8", errors="surrogateescape")
     if text == "":
