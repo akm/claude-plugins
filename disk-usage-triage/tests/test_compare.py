@@ -535,6 +535,20 @@ class CompareRefuseTest(CompareCase):
                 self.write_home_text(f"runs/{run}/{script.BEFORE}", text)
                 self.assertIn("before.json が壊れている", self.compare(run, expected=3)["errors"][0])
 
+    def test_unreadable_files(self):
+        """結果のファイルか before.json が読めない (ここではディレクトリになっている) ときも、終了コード 3 で理由を示す。出力に
+        トリアージのディレクトリのパスを含めない (計画の KTD17)。"""
+        run = self.prepare("A2")
+        self.create(run)
+        os.mkdir(self.results_path(run))
+        self.assertIn("結果のファイル (results.tsv) を読めない", self.compare(run, expected=3)["errors"][0])
+        os.rmdir(self.results_path(run))
+        self.write_results(run, start(), ok("A2"), end())
+        before = self.run_file(run, script.BEFORE)
+        os.remove(before)
+        os.mkdir(before)
+        self.assertIn("before.json を読めない", self.compare(run, expected=3)["errors"][0])
+
     def test_malformed_results(self):
         run = self.prepare("A2")
         self.create(run)

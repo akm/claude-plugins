@@ -370,12 +370,19 @@ def _candidate_notes(gained, deleted):
 
 # --- サブコマンド compare -------------------------------------------------------------------------------------------
 
+def _unreadable(name, error):
+    """読めないファイルの誤り。OSError の文字列はパスを含むので、理由には strerror だけを使う (計画の KTD17)。"""
+    return lists.Rejected([f"{name} を読めない ({error.strerror or type(error).__name__})。比べられない"])
+
+
 def _load_before(run):
-    """before.json を読む。無ければ None。壊れていれば Rejected。"""
+    """before.json を読む。無ければ None。壊れているか読めなければ Rejected。"""
     try:
         data = store.read(lists.run_file(run, script.BEFORE))
     except store.Corrupt as e:
         raise lists.Rejected([f"{script.BEFORE} が壊れている ({e.reason})。比べられない"]) from None
+    except OSError as e:  # 権限が無い・ディレクトリになっているなど。無いとき (FileNotFoundError) は store.read が None を返す
+        raise _unreadable(script.BEFORE, e) from None
     if data is None:
         return None
     errors = script.before_errors(data)
@@ -389,11 +396,14 @@ def _load_before(run):
 
 
 def _read_results_file(run):
+    """結果のファイルの中身 (バイト列)。無ければ None。読めなければ Rejected。"""
     try:
         with open(os.path.join(store.home(), lists.run_file(run, script.RESULTS)), "rb") as f:
             return f.read()
     except FileNotFoundError:
         return None
+    except OSError as e:  # 権限が無い・ディレクトリになっているなど
+        raise _unreadable(f"結果のファイル ({script.RESULTS})", e) from None
 
 
 def _view(order, item, outcome_, after):
