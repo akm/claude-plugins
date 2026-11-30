@@ -29,6 +29,9 @@ _LINE = re.compile(r"([0-9]+)\t(.*)")  # 標準出力の行。キロバイトの
 _DENIED = re.compile(r"du: (.+): (?:Operation not permitted|Permission denied)")  # 読めなかったパス
 _VANISHED = re.compile(r"du: (.+): No such file or directory")  # 名前を読んだ後に消えたパス
 _SHOWN_LINES = 5  # 誤りの理由に含める、標準エラー出力の行の数
+# 使用量 (バイト) の上限 (この値は含まない)。上限を設けるのは、使用量の表示 (lists.format_size) が、浮動小数点で表せない大きさの
+# 数で OverflowError を送出するため。du が実際に出す使用量は、64 ビットの符号付き整数に入る
+_MAX_BYTES = 2 ** 63
 
 
 def du_command():
@@ -97,7 +100,11 @@ def _parse_stdout(stdout, root):
         match = _LINE.fullmatch(line)
         if not match:
             return None, [], f"du の標準出力の行の形が「数字・タブ・パス」でない: {line!r}"
-        size, path = int(match[1]) * 1024, match[2]
+        kilobytes, path = match[1], match[2]
+        # 桁数を先に比べるのは、int への変換が 4300 桁を越える文字列で ValueError を送出するため
+        if len(kilobytes) > len(str(_MAX_BYTES)) or int(kilobytes) * 1024 >= _MAX_BYTES:
+            return None, [], f"du の標準出力の使用量が、表せる範囲の外 (2**63 バイト以上): {path!r}"
+        size = int(kilobytes) * 1024
         if path in seen:
             return None, [], f"du の標準出力に、同じパスの行が 2 つある: {path!r}"
         seen.add(path)
@@ -118,8 +125,9 @@ def scan_directory(path, *, timeout):
 
     結果を使うのは、終了コード 0 で標準エラー出力が受け入れる行だけ (空を含む) のときと、終了コード 1 で標準エラー出力が
     1 行以上あり、すべて受け入れる行のときだけ。受け入れる行は、読めなかったパスの行 (`du: <パス>: Operation not permitted`
-    か `Permission denied`) と、消えたパスの行 (`du: <パス>: No such file or directory`)。標準出力の行の形が違うとき・調べた
-    ディレクトリでもその 1 つ下でもないパスがあるとき・ディレクトリ自身の行が無いときも、結果を使わない (計画の KTD4)。
+    か `Permission denied`) と、消えたパスの行 (`du: <パス>: No such file or directory`)。標準出力の行の形が違うとき・使用量が
+    2**63 バイト以上の行があるとき・調べたディレクトリでもその 1 つ下でもないパスがあるとき・ディレクトリ自身の行が無いときも、
+    結果を使わない (計画の KTD4)。
 
     返り値の辞書のキー:
       requested   渡された path

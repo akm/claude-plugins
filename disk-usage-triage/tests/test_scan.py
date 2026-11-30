@@ -199,6 +199,28 @@ class StdoutTest(OutputCase):
                 self.assertEqual(result["status"], scan.STATUS_FAILED)
                 assert_no_result(self, result)
 
+    def test_size_out_of_range(self):
+        """使用量が 2**63 バイト以上の行があれば、項目の行でもディレクトリ自身の行でも、結果を返さない (計画の KTD4)。
+        int への変換が ValueError を送出する、4300 桁を越える数字も同じ。"""
+        for kilobytes in (str(2 ** 53), "9" * 400, "9" * 5000):  # 2**53 キロバイトは 2**63 バイト
+            for line in ("item", "directory"):
+                stdout = (f"{kilobytes}\t{self.dir}/a\n8\t{self.dir}\n" if line == "item"
+                          else f"4\t{self.dir}/a\n{kilobytes}\t{self.dir}\n")
+                with self.subTest(digits=len(kilobytes), line=line):
+                    self.respond(stdout)
+                    result = self.scan()
+                    self.assertEqual(result["status"], scan.STATUS_FAILED)
+                    assert_no_result(self, result)
+                    self.assertIn("表せる範囲の外", result["error"])
+
+    def test_largest_size(self):
+        """2**63 バイト未満で最大のキロバイトの値 (2**53 - 1) は、そのまま読む。"""
+        self.respond(f"{2 ** 53 - 1}\t{self.dir}/a\n{2 ** 53 - 1}\t{self.dir}\n")
+        result = self.scan()
+        self.assertEqual(result["status"], scan.STATUS_OK)
+        self.assertEqual(result["bytes"], (2 ** 53 - 1) * KIB)
+        self.assertEqual(result["items"], [{"path": f"{self.dir}/a", "bytes": (2 ** 53 - 1) * KIB, "unreadable": []}])
+
     def test_newline_in_name(self):
         """名前に改行を含むディレクトリがあると、行が分かれて形が合わなくなるので、結果を返さない。"""
         self.respond(f"4\t{self.dir}/a\nb\n8\t{self.dir}\n")
