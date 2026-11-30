@@ -27,8 +27,8 @@ TABLE_HEADER = "| 順 | 番号 | パス | 実行の前 | 実行の後 | 結果 |
 SNAPSHOT_COMMANDS = ("tmutil listlocalsnapshots /", "diskutil apfs listSnapshots /System/Volumes/Data")  # 計画の R46
 
 _DIGITS = re.compile(r"[0-9]+\Z")  # \d は ASCII でない数字にも一致するので使わない
-# 結果のファイルで数を書く列の値の上限 (この値は含まない)。削除のシェルスクリプトが書く数 (Unix 時刻・バイト・終了コード)
-# は、どれも 64 ビットの符号付き整数に入る
+# 結果のファイルで数を書く列の値と、before.json の使用量 (bytes) の上限 (この値は含まない)。削除のシェルスクリプトが書く数
+# (Unix 時刻・バイト・終了コード) と、du で測った使用量は、どれも 64 ビットの符号付き整数に入る
 _MAX_NUMBER = 2 ** 63
 _START, _ITEM, _END, _INTERRUPTED = script.RESULT_LINE_KINDS
 
@@ -390,6 +390,8 @@ def _load_before(run):
         ids = [item["id"] for item in data["items"]]
         if len(set(ids)) != len(ids):
             errors.append("items の id が重複している")
+        errors += [f"items[{index}] の bytes が、表せる範囲の外 (2**63 以上)"
+                   for index, item in enumerate(data["items"]) if item["bytes"] >= _MAX_NUMBER]
     if errors:
         raise lists.Rejected([f"{script.BEFORE} が壊れている ({'。'.join(errors)})。比べられない"])
     return data

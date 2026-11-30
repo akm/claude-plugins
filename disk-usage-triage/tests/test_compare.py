@@ -530,6 +530,10 @@ class CompareRefuseTest(CompareCase):
                  json.dumps({"version": 1, "created_at": "2026-11-30T11:25:54+09:00", "items": [
                      {"id": "A2", "path": "/a", "bytes": 1, "measured_at": "2026-11-30T11:25:54+09:00", "kind": "rm"},
                      {"id": "A2", "path": "/b", "bytes": 1, "measured_at": "2026-11-30T11:25:54+09:00", "kind": "rm"}]})]
+        # 使用量の表示 (lists.format_size) が OverflowError を送出する大きさと、上限 (2**63) ちょうど
+        cases += [json.dumps({"version": 1, "created_at": "2026-11-30T11:25:54+09:00", "items": [
+                      {"id": "A2", "path": "/a", "bytes": size, "measured_at": "2026-11-30T11:25:54+09:00", "kind": "rm"}]})
+                  for size in (10 ** 400, 2 ** 63)]
         for text in cases:
             with self.subTest(text=text):
                 self.write_home_text(f"runs/{run}/{script.BEFORE}", text)
