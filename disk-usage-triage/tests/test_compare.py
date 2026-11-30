@@ -68,7 +68,7 @@ class ReadResultsTest(unittest.TestCase):
     def test_one_run(self):
         results = self.read(start(100, 1000), ok("A1"), failed("A2", 3), skipped("A3"), end(200, 3000))
         self.assertFalse(results["before_start"])
-        self.assertFalse(results["after_end"])
+        self.assertFalse(results["parallel"])
         self.assertEqual(results["runs"], [{"start": {"time": 100, "free": 1000},
                                             "end": {"kind": "run-end", "time": 200, "free": 3000}}])
         self.assertEqual(compare.outcome(results["lines"]["A1"]), {"result": "ok", "exit_code": 0, "reason": None})
@@ -129,23 +129,26 @@ class ReadResultsTest(unittest.TestCase):
         self.assertIsNone(free["before"])
         self.assertIn("最初の開始の行より前に", free["error"])
 
-    def test_lines_after_end(self):
-        """実行の終了の行の後の、開始の行の無い行 (同じ削除のシェルスクリプトを 2 つの端末で並行して実行すると、2 つの実行の
-        行が交互に並ぶ) は、形の違う行に数えず、項目の結果には使い、ディスクの空きは比べない (計画の R46・KTD13)。"""
+    def test_parallel_runs(self):
+        """同じ削除のシェルスクリプトを 2 つの端末で並行して実行すると、2 つの実行の行が交互に並ぶ。実行の終了の行の後の、開始の
+        行の無い行と、終了の行も中断の行も無い実行の後の開始の行は、形の違う行に数えず、項目の結果には使い、ディスクの空きは
+        比べない (計画の R46・KTD13)。片方が終了した後、もう片方が次の行を書く前の形も含む。"""
         cases = [
             (start(100, 1000), start(110, 1000), ok("A1"), skipped("A1", "前の実行で消した"), end(200, 2000), ok("A2"),
              end(300, 2500)),
             (start(100, 1000), ok("A1"), end(200, 2000), end(210, 2100, kind="interrupted")),
+            (start(100, 1000), ok("A1"), start(110, 1000), end(200, 2000)),
+            (start(100, 1000), start(110, 1000), ok("A1"), end(200, 2000)),
         ]
         for lines in cases:
             with self.subTest(lines=lines):
                 results = self.read(*lines)
-                self.assertTrue(results["after_end"])
+                self.assertTrue(results["parallel"])
                 self.assertEqual(compare.outcome(results["lines"]["A1"])["result"], "ok")
                 free = compare.disk_free(results)
                 self.assertEqual(free["before"], 1000)
                 self.assertIsNone(free["after"])
-                self.assertIn("実行の終了の行の後に", free["error"])
+                self.assertIn("並行して実行した", free["error"])
 
     def test_no_start_line_at_all(self):
         results = self.read(ok("A1"), end(200, 2000))

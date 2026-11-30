@@ -115,8 +115,9 @@ def read_results(data, ids):
                     end: {kind (run-end か interrupted), time, free} か None (終了の行も中断の行も無い)}。free は、
                     読めなかったときは None
       before_start  最初の開始の行より前に、ほかの行があるか (計画の R46)
-      after_end     実行の終了の行か中断の行の後に、開始の行の無い行があるか (同じ削除のシェルスクリプトを並行して実行した
-                    ときに起こる。計画の R46)
+      parallel      同じ削除のシェルスクリプトを並行して実行したかもしれない形があるか。実行の終了の行か中断の行の後に、開始の
+                    行の無い行がある形と、終了の行も中断の行も無い実行の後に、開始の行がある形 (計画の R46)。後の形は、前の
+                    実行が終了の行を書かずに終わった後に、もう一度実行したときにもでき、区別できない
       lines         項目の ID から、その項目の行の配列 (ファイルの順) への辞書。要素は {result, exit_code, time, reason}
 
     形の違う行 (知らない行の種類・列の数の違い・数字でないか表せる範囲の外の時刻か空き・知らない結果・before.json に無い ID
@@ -131,7 +132,7 @@ def read_results(data, ids):
     if complete:
         lines.pop()
     runs, item_lines, errors = [], {}, []
-    before_start = after_end = False
+    before_start = parallel = False
     for index, line in enumerate(lines, start=1):
         where = f"{index} 行目"
         if index == len(lines) and not complete:
@@ -149,7 +150,9 @@ def read_results(data, ids):
         if kind != _START and not runs:
             before_start = True
         elif kind != _START and runs[-1]["end"] is not None:
-            after_end = True
+            parallel = True
+        elif kind == _START and runs and runs[-1]["end"] is None:
+            parallel = True
         if kind == _ITEM:
             number, entry, found = _item_line(fields, ids)
             errors += [f"{where}: {error}" for error in found]
@@ -163,7 +166,7 @@ def read_results(data, ids):
             runs[-1]["end"] = {"kind": kind, **values}
     if errors:
         raise Malformed(errors)
-    return {"runs": runs, "before_start": before_start, "after_end": after_end, "lines": item_lines}
+    return {"runs": runs, "before_start": before_start, "parallel": parallel, "lines": item_lines}
 
 
 def outcome(lines):
@@ -188,10 +191,11 @@ def disk_free(results):
                 "error": "結果のファイルの最初の開始の行より前に、ほかの行がある (作り直す前と後の削除のシェルスクリプトを"
                          "並行して実行したときなど)。実行の前の空きが分からない"}
     before = runs[0]["start"]["free"]
-    if results["after_end"]:
+    if results["parallel"]:
         return {"before": before, "after": None,
-                "error": "結果のファイルに、実行の終了の行の後に、開始の行の無い行がある (同じ削除のシェルスクリプトを"
-                         "並行して実行したときなど)。実行の後の空きが分からない"}
+                "error": "結果のファイルに、実行の終了の行の後の、開始の行の無い行か、終了の行も中断の行も無い実行の後の開始の"
+                         "行がある (同じ削除のシェルスクリプトを並行して実行したときや、前の実行が終了の行を書かずに終わった"
+                         "後にもう一度実行したとき)。実行の後の空きが分からない"}
     last = runs[-1]["end"]
     if last is None:
         return {"before": before, "after": None,
