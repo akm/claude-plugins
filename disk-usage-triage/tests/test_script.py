@@ -1165,6 +1165,38 @@ class RunTest(ScriptCase):
         with open(self.run_file(run, script.RESULTS), "rb") as f:
             compare.read_results(f.read(), {"A1", "A2"})  # 形の違う行が無い (Malformed を送出しない)
 
+    def test_interrupt_while_writing_end_line_is_ignored(self):
+        """終了の行の時刻を読んでいる間の Ctrl-C は無視し、終了の行を書いて終了する。書く間に中断すると、終了の行も中断の行も
+        書かれず、比較がディスクの空きを比べられなくなるため (計画の R41・R46)。"""
+        run = self.prepare("A2")
+        self.create(run)
+        hold = os.path.join(self.root, "date.hold")
+        sent = []
+
+        def start_holding():  # 入力の後の date の呼び出しは、開始の行・ログの行・項目の行・終了の行の順。4 回目で待機させる
+            with open(hold, "w", encoding="utf-8"):
+                pass
+
+        def interrupt_when_held():
+            if os.path.exists(hold + ".waiting"):
+                sent.append(True)
+            return bool(sent)
+
+        def release_after_interrupt():
+            if sent:
+                os.remove(hold)
+            return bool(sent)
+
+        code, output = self.run_terminal(run, "1", before_answer=start_holding, interrupt_when=interrupt_when_held,
+                                         while_running=release_after_interrupt, FAKE_DATE_HOLD=hold,
+                                         FAKE_DATE_HOLD_SKIP="3")
+        self.assertEqual(code, 0, output)
+        self.assertTrue(sent, "終了の行の時刻を読む date が待機しなかった")
+        lines = self.results(run)
+        self.assertEqual([line[0] for line in lines], ["run-start", "item", "run-end"])
+        self.assertRegex(lines[2][1], r"\A[0-9]+\Z")
+        self.assertFalse(os.path.exists(self.paths["Homebrew"]))
+
     def test_interrupt_again_while_writing_interrupted_line(self):
         """中断の行を書いている間にもう一度中断しても、中断の行に時刻とディスクの空きを書く (計画の R41・KTD13)。"""
         run = self.prepare("A1", "A2")

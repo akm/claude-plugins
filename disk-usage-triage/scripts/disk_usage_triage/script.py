@@ -498,8 +498,11 @@ MODE=run
 items
 
 # --- 集計 (計画の R40) ---
-trap - INT TERM
+# 終了の行を書き終えるまでは、INT と TERM を無視する。書く間に中断すると、終了の行も中断の行も書かれず、比較がディスクの空きを
+# 比べられなくなるため (計画の R41・R46)
+trap '' INT TERM
 printf 'run-end\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"
+trap - INT TERM
 printf '\n成功: %s・失敗: %s・実行しなかった: %s\n' "$OK_COUNT" "$FAILED_COUNT" "$SKIPPED_COUNT"
 if [ -n "$FAILED_LINES" ]; then
   printf '失敗した項目 (コマンドの出力は %s にあります):\n%s' "$LOG" "$FAILED_LINES"
