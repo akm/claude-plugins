@@ -1,0 +1,3 @@
+#!/bin/sh
+# テストで使う偽の asdf のプラグインのスクリプト。parse-legacy-file が無いプラグイン (ファイルの中身を、空白で分けた語として読む)
+echo ".ruby-version"
