@@ -491,10 +491,10 @@ settle() {
   finish "$id" "$?"
 }
 
-# Docker の項目の再確認 (計画の R39)。引数は、確認の種類 (image・volume・container・none) と確認の引数。合わなければ変数
-# DOCKER_REASON に理由を入れ、項目が無ければ変数 DOCKER_GONE を 1 にする。docker は PATH で探す (計画の KTD11)
+# Docker の項目の再確認 (計画の R39)。引数は、確認の種類 (image・volume・container・volumes・none) と確認の引数。合わなければ
+# 変数 DOCKER_REASON に理由を入れ、項目が無ければ変数 DOCKER_GONE を 1 にする。docker は PATH で探す (計画の KTD11)
 docker_check() {
-  local kind="$1" actual ref expected
+  local kind="$1" actual ref expected found=0
   shift
   DOCKER_REASON=''
   DOCKER_GONE=0
@@ -519,6 +519,11 @@ docker_check() {
       for ref in "$@"; do
         actual=$(docker image inspect --format '{{.Id}}' "$ref" < /dev/null 2>/dev/null)
         if [ -z "$actual" ]; then
+          # もう一度実行するときは、無いタグを前の実行が外したものとして扱う。最後のタグの削除を Docker が拒否した後に、
+          # 残りのタグで消せるようにするため (計画の R39)
+          if [ "$RERUN" -eq 1 ]; then
+            continue
+          fi
           DOCKER_REASON="タグ $ref が無い (Docker の一覧を作った後に外された)"
           return
         fi
@@ -526,7 +531,11 @@ docker_check() {
           DOCKER_REASON="タグ $ref が、Docker の一覧を作った後に、別の image に付け替わった"
           return
         fi
+        found=1
       done
+      if [ "$#" -gt 0 ] && [ "$found" -eq 0 ]; then
+        DOCKER_REASON='どのタグも無い (Docker の一覧を作った後に外された)'
+      fi
       ;;
     volume)
       actual=$(docker volume inspect --format '{{.CreatedAt}}' "$1" < /dev/null 2>/dev/null)
@@ -541,7 +550,61 @@ docker_check() {
         DOCKER_GONE=1
       fi
       ;;
+    volumes)
+      # 匿名ボリュームのまとまり。引数は、まとまりの名前を持つ関数の名前。どの名前も無ければ無いとし、一部が無いことは合わない
+      # 理由にしない。実行するときは、今もある名前だけを消す (関数 volume_rm_existing。計画の R39)
+      "$1" volumes_missing
+      case $? in
+        0) DOCKER_GONE=1 ;;
+        1) ;;
+        *) DOCKER_REASON='ボリュームの一覧を取れなかった (docker volume ls が失敗した)' ;;
+      esac
+      ;;
   esac
+}
+
+# 匿名ボリュームのまとまりの名前のうち、どれも無ければ 0、1 つでもあれば 1、ボリュームの一覧を取れなければ 2 を返す
+# (計画の R39)
+volumes_missing() {
+  local existing name
+  existing=$(docker volume ls --format '{{.Name}}' < /dev/null 2>/dev/null) || return 2
+  for name in "$@"; do
+    if printf '%s\n' "$existing" | grep -Fxq -- "$name"; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+# 匿名ボリュームのまとまりの名前のうち、今もあるものだけを docker volume rm に渡す。どれも無ければ何もせずに成功する。一部だけを
+# 消して失敗した後に、もう一度実行して残りを消せるようにするため (計画の R39・R43)
+volume_rm_existing() {
+  local existing name names=()
+  existing=$(docker volume ls --format '{{.Name}}' < /dev/null) || return
+  for name in "$@"; do
+    if printf '%s\n' "$existing" | grep -Fxq -- "$name"; then
+      names[${#names[@]}]="$name"
+    fi
+  done
+  if [ "${#names[@]}" -eq 0 ]; then
+    return 0
+  fi
+  docker volume rm "${names[@]}"
+}
+
+# image のタグ (タグの無い image は ID) のうち、今もあるものだけを docker image rm に渡す。もう一度実行するときに、前の実行が
+# 外したタグを渡さないため (計画の R39)
+image_rm_existing() {
+  local ref refs=()
+  for ref in "$@"; do
+    if [ -n "$(docker image inspect --format '{{.Id}}' "$ref" < /dev/null 2>/dev/null)" ]; then
+      refs[${#refs[@]}]="$ref"
+    fi
+  done
+  if [ "${#refs[@]}" -eq 0 ]; then
+    return 0
+  fi
+  docker image rm "${refs[@]}"
 }
 
 # Docker の項目を 1 つ処理する。再確認をし (計画の R39)、変数 MODE で決まることを行う。引数は、番号・確認の種類・確認の引数の
@@ -686,17 +749,18 @@ def _command_text(entry):
 
 
 def _batch_function(entry):
-    """匿名ボリュームのまとまりの、100 個ずつの行をすべて実行する関数の名前。まとまりでなければ None (計画の R43)。"""
-    if entry["docker"] is None or not commands.is_batched(entry["command"]):
+    """匿名ボリュームのまとまりの名前を持つ関数の名前。まとまりでなければ None (計画の R39・R43)。"""
+    if entry["docker"] is None or entry["docker"]["item"]["kind"] != docker.ANONYMOUS_VOLUMES:
         return None
     return f"docker_volumes_{entry['number']}"
 
 
 def _batch_definition(entry):
-    """匿名ボリュームのまとまりの関数の定義。すべての行を実行し、最初に失敗した行の終了コードを返す (計画の R43)。"""
+    """匿名ボリュームのまとまりの関数の定義。100 個ずつの行ごとに、引数のコマンド (再確認の volumes_missing か、実行の
+    volume_rm_existing) に名前を渡してすべての行を実行し、最初に 0 でなかった行の終了コードを返す (計画の R39・R43)。"""
     lines = [f"{_batch_function(entry)}() {{", "  local code first=0"]
     for argv in commands.argv_lines(entry["command"]):
-        lines.append("  " + " ".join(_quote(word) for word in argv))
+        lines.append('  "$@" ' + " ".join(_quote(word) for word in argv[3:]))  # argv は docker volume rm <名前>...
         lines.append('  code=$?; if [ "$first" -eq 0 ]; then first=$code; fi')
     lines += ['  return "$first"', "}"]
     return "\n".join(lines)
@@ -733,12 +797,23 @@ def _comments(entry):
     return lines
 
 
+def _docker_call(entry):
+    """Docker の項目の、関数 docker_item の呼び出しの引数。匿名ボリュームのまとまりは、名前を持つ関数で確認して消し、image
+    は今もあるタグだけを消す。一部だけを消して失敗した後に、もう一度実行して残りを消せるようにするため (計画の R39)。"""
+    check, args = docker.check(entry["docker"]["item"])
+    function = _batch_function(entry)
+    if function:
+        return [check, [function], [function, "volume_rm_existing"]]
+    argv = commands.argv(entry["command"])
+    if entry["command"]["type"] == "docker-image":
+        return [check, args, ["image_rm_existing", *argv[3:]]]  # argv は docker image rm <参照>...
+    return [check, args, argv]
+
+
 def _call(entry):
     if entry["docker"] is not None:
-        check, args = docker.check(entry["docker"]["item"])
+        check, args, command = _docker_call(entry)
         head = ["docker_item", entry["number"], check, str(len(args)), *args]
-        function = _batch_function(entry)
-        command = [function] if function else commands.argv(entry["command"])
         return " ".join(_quote(word) for word in head) + " \\\n  " + " ".join(_quote(w) for w in command)
     names = entry["result"]["process_names"]
     identity = "" if entry["kind"] == "asdf" else entry["identity"]  # asdf uninstall は確認しない (計画の R39)
@@ -792,8 +867,8 @@ def render(run, entries, created_at, script_id):
              _inputs_function(run),
              _BODY.rstrip("\n"), ""]
     if batches:
-        parts += ["# 匿名ボリュームのまとまりの docker volume rm。100 個ずつの行をすべて実行し、最初に失敗した行の終了コードを返す",
-                  "# (計画の R43・KTD11)", "\n\n".join(batches), ""]
+        parts += ["# 匿名ボリュームのまとまりの名前。100 個ずつの行ごとに、引数のコマンド (volumes_missing か volume_rm_existing) を",
+                  "# 実行し、最初に 0 でなかった行の終了コードを返す (計画の R39・R43・KTD11)", "\n\n".join(batches), ""]
     parts += ["# --- 項目 (計画の R43 の順)。全項目の再確認・--dry-run・実行の 3 つの場面で呼ぶ (計画の KTD7) ---",
               "items() {"]
     for index, kind in enumerate(kind for kind in KINDS if any(entry["kind"] == kind for entry in entries)):

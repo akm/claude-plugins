@@ -546,6 +546,8 @@ class DockerScriptTest(DockerScriptCase):
         self.assertEqual(texts[GROUP], "docker volume rm <名前 3 個>")
         self.assertEqual(texts[DB_VOLUME], "docker volume rm app_db-data")
         self.assertEqual(texts[APP_IMAGE], "docker image rm example/app:1.0 example/app:latest")
+        self.assertIn("  image_rm_existing example/app:1.0 example/app:latest", self.script_text(run),
+                      "image は、今もあるタグだけを消す関数で消す (計画の R39)")
         self.assertEqual(texts[SCRATCH], f"docker container rm {CONTAINER['scratch']}")
         self.assertEqual(texts[BUILD], "docker buildx prune -f --builder desktop-linux")
         for line in self.docker_lines(run):
@@ -624,8 +626,8 @@ class DockerScriptTest(DockerScriptCase):
         self.assertIn("Docker.raw はその後も小さくなる", notes)
 
     def test_batches(self):
-        """匿名ボリュームのまとまりは 100 個ずつの行になり、1 行が失敗しても残りの行を実行し、項目は失敗になる
-        (計画の R43・KTD11)。"""
+        """匿名ボリュームのまとまりは 100 個ずつの行になり、1 行が失敗しても残りの行を実行し、項目は失敗になる。もう一度実行すると、
+        今もある名前だけを消して成功する (計画の R39・R43・KTD11)。"""
         extra = [hx(f"extra-{i}") for i in range(250)]
 
         def add(state):
@@ -637,21 +639,94 @@ class DockerScriptTest(DockerScriptCase):
         run, number = self.prepare_docker(group)
         payload = self.create(run)
         self.assertEqual(payload["items"][0]["command_text"], "docker volume rm <名前 253 個を 100 個ずつ 3 回>")
-        self.assertEqual([len(line.split()) - 3 for line in self.docker_lines(run) if line.startswith("docker volume rm")],
+        text = self.script_text(run)
+        function = text[text.index(f"docker_volumes_{number[group]}() {{"):]
+        function = function[:function.index("\n}")]
+        self.assertEqual([len(line.split()) - 1 for line in function.splitlines() if line.startswith('  "$@" ')],
                          [100, 100, 53])
         dry = self.dry_run(run)
         self.assertIn("docker volume rm <名前 253 個を 100 個ずつ 3 回>", dry.stdout)
-        vanished = extra[150 - 3]  # まとまりの 151 番目 (2 行目) の名前
+        used = extra[150 - 3]  # まとまりの 151 番目 (2 行目) の名前
 
-        def remove(state):
-            state["df"]["Volumes"] = [v for v in state["df"]["Volumes"] if v["Name"] != vanished]
-        self.docker.update(remove)
+        def use(links):
+            def change(state):
+                next(v for v in state["df"]["Volumes"] if v["Name"] == used)["Links"] = links
+            return change
+        self.docker.update(use("1"))  # 一覧を作った後に、コンテナが使い始めた
         code, output = self.run_terminal(run, "1")
         self.assertEqual(code, 1, output)
         [item] = [row for row in self.results(run) if row[0] == "item"]
         self.assertEqual(item[2:4], ["failed", "1"])
         left = [v["Name"] for v in self.docker.state()["df"]["Volumes"]]
-        self.assertFalse(set(extra) & set(left), "失敗した行の後の行も実行する")
+        self.assertEqual(set(extra) & set(left), {used}, "失敗した行の後の行も実行する")
+        self.docker.update(use("0"))
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        last = [row for row in self.results(run) if row[0] == "item"][-1]
+        self.assertEqual(last[2:4], ["ok", "0"], "もう一度実行すると、残っていた名前だけを消して成功する")
+        self.assertNotIn(used, [v["Name"] for v in self.docker.state()["df"]["Volumes"]])
+
+    def test_group_partly_gone(self):
+        """匿名ボリュームのまとまりの一部の名前が、実行の前に無くなっていても、残りの名前を消して成功する (計画の R39)。"""
+        run, number = self.prepare_docker(GROUP)
+        self.create(run)
+        self.docker.update(lambda state: state["df"].update(
+            Volumes=[v for v in state["df"]["Volumes"] if v["Name"] != ANON["1"]]))
+        dry = self.dry_run(run)
+        self.assertIn(f"実行する    {number[GROUP]}", dry.stdout)
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        [item] = [row for row in self.results(run) if row[0] == "item"]
+        self.assertEqual(item[2:4], ["ok", "0"])
+        left = [v["Name"] for v in self.docker.state()["df"]["Volumes"]]
+        self.assertFalse({ANON["2"], ANON["4"]} & set(left))
+
+    def test_group_all_gone(self):
+        """匿名ボリュームのまとまりのどの名前も無ければ、「無い」として実行しない (計画の R39)。"""
+        run, number = self.prepare_docker(GROUP)
+        self.create(run)
+        gone = {ANON["1"], ANON["2"], ANON["4"]}
+        self.docker.update(lambda state: state["df"].update(
+            Volumes=[v for v in state["df"]["Volumes"] if v["Name"] not in gone]))
+        dry = self.dry_run(run)
+        self.assertIn(f"{number[GROUP]}  {GROUP}", dry.stdout)
+        self.assertIn("(無い (Docker の一覧を作った後に消えた))", dry.stdout)
+        self.assertNotIn(f"実行する    {number[GROUP]}", dry.stdout)
+
+    def test_image_rerun_after_partial(self):
+        """タグが 2 つの image で、最後のタグの削除を Docker が拒否すると、項目は失敗になる。もう一度実行するときは、外れたタグを
+        前の実行が外したものとして扱い、残っているタグだけを消す (計画の R39)。"""
+        run, number = self.prepare_docker(APP_IMAGE)
+        self.create(run)
+
+        def containers(count):
+            def change(state):
+                next(i for i in state["df"]["Images"] if i["ID"] == IMAGE["app"])["Containers"] = count
+            return change
+        self.docker.update(containers("1"))  # 一覧を作った後に、コンテナが使い始めた
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 1, output)
+        tags = [f"{line['Repository']}:{line['Tag']}" for line in self.docker.state()["images"]
+                if line["ID"] == IMAGE["app"]]
+        self.assertEqual(tags, ["example/app:latest"], "1 つ目のタグだけが外れ、最後のタグは残る")
+        self.docker.update(containers("0"))
+        dry = self.dry_run(run)
+        self.assertIn(f"実行する    {number[APP_IMAGE]}", dry.stdout)
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        last = [row for row in self.results(run) if row[0] == "item"][-1]
+        self.assertEqual(last[2:4], ["ok", "0"])
+        self.assertNotIn(IMAGE["app"], [i["ID"] for i in self.docker.state()["df"]["Images"]])
+
+    def test_image_tag_gone_before_first_run(self):
+        """通常の実行の前に外れたタグは、合わない理由になる (計画の R39)。"""
+        run, number = self.prepare_docker(APP_IMAGE)
+        self.create(run)
+        self.docker.update(lambda state: state.update(
+            images=[line for line in state["images"] if (line["Repository"], line["Tag"]) != ("example/app", "latest")]))
+        dry = self.dry_run(run)
+        self.assertIn("タグ example/app:latest が無い (Docker の一覧を作った後に外された)", dry.stdout)
+        self.assertNotIn(f"実行する    {number[APP_IMAGE]}", dry.stdout)
 
     def test_recheck(self):
         """Docker Engine の ID・タグが指す image・ボリュームの作られた時刻・あること を、実行の直前に確認する (計画の R39)。"""

@@ -13,7 +13,8 @@ disk-usage-triage/tests/fakedocker_case.py のクラス FakeDockerCase)。
     version     docker version --format json の出力のオブジェクト。null なら、Docker Desktop が起動していないとして、
                 どのコマンドも終了コード 1 で終了する
     engine_id   docker info --format {{.ID}} の出力
-    df          docker system df -v --format json の出力のオブジェクト (キー Images・Containers・Volumes・BuildCache)
+    df          docker system df -v --format json の出力のオブジェクト (キー Images・Containers・Volumes・BuildCache)。
+                docker volume ls --format {{.Name}} は、この Volumes の名前を出す
     images      docker image ls --no-trunc --format json の出力の行の配列 (タグごとに 1 行)
     volumes     docker volume inspect の出力の要素の配列
     containers  docker container inspect の出力の要素の配列
@@ -57,7 +58,7 @@ def fail(message, code=1):
 
 def name_of(args):
     """コマンドの名前 (fail と hang のキー)。"""
-    if args[:2] in (["system", "df"], ["image", "ls"], ["volume", "inspect"], ["container", "inspect"],
+    if args[:2] in (["system", "df"], ["image", "ls"], ["volume", "ls"], ["volume", "inspect"], ["container", "inspect"],
                     ["image", "inspect"], ["volume", "rm"], ["image", "rm"], ["container", "rm"], ["buildx", "prune"]):
         return " ".join(args[:2])
     return args[0] if args else ""
@@ -147,10 +148,18 @@ def image_rm(state, refs):
         refs_now = tag_refs(state)
         if image is None and ref in refs_now:
             image = next(i for i in images if i["ID"] == refs_now[ref])
+            others = [line for line in state["images"]
+                      if line["ID"] == image["ID"] and f"{line['Repository']}:{line['Tag']}" != ref]
+            if not others and image["Containers"] != "0":
+                # 実際の Docker と同じく、最後のタグを外すと消える image をコンテナが使っていれば、タグも外さずに失敗する
+                sys.stderr.write(f"Error response from daemon: conflict: unable to remove repository reference \"{ref}\" "
+                                 "(must force) - container is using its referenced image\n")
+                code = 1
+                continue
             state["images"] = [line for line in state["images"]
                                if f"{line['Repository']}:{line['Tag']}" != ref]
             print(f"Untagged: {ref}")
-            if any(line["ID"] == image["ID"] for line in state["images"]):
+            if others:
                 continue
         elif image is None:
             sys.stderr.write(f"Error response from daemon: No such image: {ref}\n")
@@ -204,6 +213,8 @@ def main():
         sys.stdout.write(json.dumps(state["df"]))  # 実際の出力と同じく、末尾に改行が無い
     elif args == ["image", "ls", "--no-trunc", "--format", "json"]:
         sys.stdout.write("".join(json.dumps(line) + "\n" for line in state["images"]))
+    elif args == ["volume", "ls", "--format", "{{.Name}}"]:
+        sys.stdout.write("".join(volume["Name"] + "\n" for volume in state["df"]["Volumes"]))
     elif args[:2] == ["volume", "inspect"] and len(args) > 2:
         volume_inspect(state, args[2:])
     elif args[:2] == ["container", "inspect"] and len(args) > 2:

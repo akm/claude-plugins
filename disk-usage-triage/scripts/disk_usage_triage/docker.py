@@ -574,7 +574,9 @@ def selection_key(item):
 def check(item):
     """削除のシェルスクリプトの再確認で、Docker Engine の ID のほかに確認すること (計画の R39)。返り値は (種類, 引数の配列)。
 
-    種類は image (ID と、それぞれのタグが指す ID)・volume (名前と作られた時刻)・container (ID)・none (Docker Engine の ID だけ)。
+    種類は image (ID と、それぞれのタグが指す ID)・volume (名前と作られた時刻)・container (ID)・volumes (匿名ボリュームの
+    まとまり。どれかの名前があるか。引数は、削除のシェルスクリプトが名前を持つ関数の名前を渡すので空)・none (Docker Engine の ID
+    だけ)。
     """
     kind = item["kind"]
     if kind == IMAGE:
@@ -583,6 +585,8 @@ def check(item):
         return "volume", [item["name"], item["created_at"]]
     if kind == CONTAINER:
         return "container", [item["id"]]
+    if kind == ANONYMOUS_VOLUMES:
+        return "volumes", []
     return "none", []
 
 
