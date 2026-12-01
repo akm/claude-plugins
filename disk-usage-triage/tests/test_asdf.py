@@ -291,7 +291,10 @@ class JudgeTest(AsdfCase):
         result = asdf.judge_modcache({"tool": "golang", "version": "1.24.5", "path": path})
         self.assertEqual(result["judgment"], "deletable")
         go = os.path.join(self.data_dir, "installs", "golang", "1.24.5", "go", "bin", "go")
-        self.assertEqual(result["command"], {"type": "tool", "args": [go, "clean", "-modcache"], "env": {"GOMODCACHE": path}})
+        packages = os.path.join(self.data_dir, "installs", "golang", "1.24.5", "packages")
+        self.assertEqual(result["command"], {"type": "tool", "args": [go, "clean", "-modcache"],
+                                             "env": {"GOPATH": packages, "GOMODCACHE": path}},
+                         "Go 1.14 までの go は GOMODCACHE を読まないので、GOPATH も版の packages にする")
 
     def test_modcache_directory(self):
         version_dir = self.install("golang", "1.24.5")
@@ -514,7 +517,8 @@ class AsdfListTest(AsdfListCase):
         self.assertEqual(cache["asdf"]["kind"], "modcache")
         go = os.path.join(self.versions[("golang", "1.24.5")], "go", "bin", "go")
         self.assertEqual(cache["command"], {"type": "tool", "args": [go, "clean", "-modcache"],
-                                            "env": {"GOMODCACHE": self.mod}})
+                                            "env": {"GOPATH": os.path.dirname(os.path.dirname(self.mod)),
+                                                    "GOMODCACHE": self.mod}})
         with open(self.list_file(run, "B"), encoding="utf-8") as f:
             data = json.load(f)
         self.assertEqual(lists.list_errors(data, "B"), [])
@@ -758,7 +762,8 @@ class AsdfScriptTest(AsdfScriptCase):
         self.assertEqual(go_build["asdf_pins"], [{"tool": "golang", "version": "1.24.5", "env": "ASDF_GOLANG_VERSION",
                                                   "reason": "~/.tool-versions に golang が無いため"}])
         go = os.path.join(self.versions[("golang", "1.24.5")], "go", "bin", "go")
-        self.assertEqual(cache["command_text"], f"/usr/bin/env GOMODCACHE={self.mod} {go} clean -modcache")
+        packages = os.path.dirname(os.path.dirname(self.mod))
+        self.assertEqual(cache["command_text"], f"/usr/bin/env GOPATH={packages} GOMODCACHE={self.mod} {go} clean -modcache")
         self.assertEqual(cache["asdf_pins"], [])
         self.assertEqual(version["command_text"], "asdf uninstall golang 1.25.4")
         self.assertEqual(payload["recorded"], [], "asdf の一覧の項目は記録しない (計画の R21)")

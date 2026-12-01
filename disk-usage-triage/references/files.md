@@ -369,7 +369,7 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 
 | 種類 | 実行するコマンド |
 | --- | --- |
-| ツールのコマンド | 判定表か Claude が書いたコマンドの `{path}`・`{name}` を置き換えたもの。環境変数があれば `/usr/bin/env <名前>=<値> <コマンド>`。asdf の一覧の Go のモジュールのキャッシュは、`/usr/bin/env GOMODCACHE=<キャッシュのディレクトリ> <版のディレクトリ>/go/bin/go clean -modcache` (計画の R27) |
+| ツールのコマンド | 判定表か Claude が書いたコマンドの `{path}`・`{name}` を置き換えたもの。環境変数があれば `/usr/bin/env <名前>=<値> <コマンド>`。asdf の一覧の Go のモジュールのキャッシュは、`/usr/bin/env GOPATH=<版のディレクトリ>/packages GOMODCACHE=<キャッシュのディレクトリ> <版のディレクトリ>/go/bin/go clean -modcache` (計画の R27。Go 1.14 までの `go` は `GOPATH` の `pkg/mod` を消すため、`GOPATH` も渡す) |
 | `rm` | `/bin/rm -rf -- <パス>` |
 | `asdf uninstall` | `asdf uninstall <ツール> <版>` (計画の R26)。`asdf` は `PATH` で探す |
 

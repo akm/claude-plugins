@@ -449,9 +449,15 @@ def go_executable(version_dir):
 
 
 def modcache_command(path):
-    """Go のモジュールのキャッシュ path を消すコマンド (計画の R27)。その版の go を絶対パスで呼ぶ。"""
-    version_dir = os.path.dirname(os.path.dirname(os.path.dirname(path)))
-    return {"type": "tool", "args": [go_executable(version_dir), "clean", "-modcache"], "env": {"GOMODCACHE": path}}
+    """Go のモジュールのキャッシュ path を消すコマンド (計画の R27)。その版の go を絶対パスで呼ぶ。
+
+    環境変数 GOMODCACHE に加えて、GOPATH も path の 2 つ上 (版のディレクトリの下の packages) にする。Go 1.14 までの go は
+    GOMODCACHE を読まず、GOPATH の pkg/mod を消すため。
+    """
+    packages = os.path.dirname(os.path.dirname(path))
+    version_dir = os.path.dirname(packages)
+    return {"type": "tool", "args": [go_executable(version_dir), "clean", "-modcache"],
+            "env": {"GOPATH": packages, "GOMODCACHE": path}}
 
 
 def judge_modcache(item):
