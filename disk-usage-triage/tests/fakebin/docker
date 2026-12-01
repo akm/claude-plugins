@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""テストで、docker の代わりに実行する偽のコマンド (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U11)。
+
+Python のスクリプトも削除のシェルスクリプトも、docker を PATH で探す (計画の KTD11)。テストは、このファイルをテストの Python で
+起動する、名前が docker のシェルスクリプトを作り、そのディレクトリを環境変数 PATH の先頭に足す (ファイル
+disk-usage-triage/tests/fakedocker_case.py のクラス FakeDockerCase)。
+
+偽の du (ファイル disk-usage-triage/tests/fakebin/du) と違い、引数ごとの応答ではなく、Docker の状態を書いた JSON のファイルを
+読み、そこから出力を作る。削除のコマンド (volume rm など) は、その状態を書き換える。削除のシェルスクリプトをもう一度実行した
+ときに、消したものが無くなっていることを試すため。
+
+- FAKE_DOCKER_STATE: Docker の状態の JSON のファイル。キー:
+    version     docker version --format json の出力のオブジェクト。null なら、Docker Desktop が起動していないとして、
+                どのコマンドも終了コード 1 で終了する
+    engine_id   docker info --format {{.ID}} の出力
+    df          docker system df -v --format json の出力のオブジェクト (キー Images・Containers・Volumes・BuildCache)
+    images      docker image ls --no-trunc --format json の出力の行の配列 (タグごとに 1 行)
+    volumes     docker volume inspect の出力の要素の配列
+    containers  docker container inspect の出力の要素の配列
+    fail        コマンドの名前 (例: "system df"・"volume rm") ごとの終了コード。指定したコマンドは、何もせずにその終了コードで
+                終了する
+    hang        コマンドの名前の配列。指定したコマンドは、何も書かずに終了しない (呼び出し元の時間の上限を試す)
+- FAKE_DOCKER_LOG: 受けた引数を、JSON の配列の 1 行として追記するファイル
+
+知らないコマンドは、標準エラー出力に引数を書いて終了コード 99 で終了する (指定の漏れを、成功した応答と取り違えないため)。
+"""
+
+import fcntl
+import json
+import os
+import sys
+import time
+
+
+def load():
+    with open(os.environ["FAKE_DOCKER_STATE"], encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save(state):
+    with open(os.environ["FAKE_DOCKER_STATE"], "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
+
+
+def log(args):
+    path = os.environ.get("FAKE_DOCKER_LOG")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            f.write(json.dumps(args, ensure_ascii=False) + "\n")
+
+
+def fail(message, code=1):
+    sys.stderr.write(message + "\n")
+    sys.exit(code)
+
+
+def name_of(args):
+    """コマンドの名前 (fail と hang のキー)。"""
+    if args[:2] in (["system", "df"], ["image", "ls"], ["volume", "inspect"], ["container", "inspect"],
+                    ["image", "inspect"], ["volume", "rm"], ["image", "rm"], ["container", "rm"], ["buildx", "prune"]):
+        return " ".join(args[:2])
+    return args[0] if args else ""
+
+
+def tag_refs(state):
+    return {f"{line['Repository']}:{line['Tag']}": line["ID"] for line in state["images"]
+            if line["Repository"] != "<none>" and line["Tag"] != "<none>"}
+
+
+def format_arg(args):
+    """--format <書式> の書式と、それを除いた引数。"""
+    if "--format" in args:
+        index = args.index("--format")
+        return args[index + 1], args[:index] + args[index + 2:]
+    return None, args
+
+
+def volume_inspect(state, args):
+    fmt, names = format_arg(args)
+    found, code = [], 0
+    for name in names:
+        entry = next((v for v in state["volumes"] if v["Name"] == name), None)
+        if entry is None:
+            sys.stderr.write(f"Error response from daemon: get {name}: no such volume\n")
+            code = 1
+        else:
+            found.append(entry)
+    if fmt == "{{.CreatedAt}}":
+        sys.stdout.write("".join(entry["CreatedAt"] + "\n" for entry in found))
+    else:
+        sys.stdout.write(json.dumps(found, indent=4) + "\n")
+    sys.exit(code)
+
+
+def container_inspect(state, args):
+    fmt, ids = format_arg(args)
+    found, code = [], 0
+    for ident in ids:
+        entry = next((c for c in state["containers"] if c["Id"] == ident), None)
+        if entry is None:
+            sys.stderr.write(f"Error response from daemon: No such container: {ident}\n")
+            code = 1
+        else:
+            found.append(entry)
+    if fmt == "{{.Id}}":
+        sys.stdout.write("".join(entry["Id"] + "\n" for entry in found))
+    else:
+        sys.stdout.write(json.dumps(found, indent=4) + "\n")
+    sys.exit(code)
+
+
+def image_inspect(state, args):
+    fmt, refs = format_arg(args)
+    if fmt != "{{.Id}}" or len(refs) != 1:
+        fail("fake-docker: image inspect は --format {{.Id}} と 1 つの参照だけを受け付ける: " + json.dumps(refs), 99)
+    ref = refs[0]
+    ids = {image["ID"] for image in state["df"]["Images"]}
+    image_id = ref if ref in ids else tag_refs(state).get(ref)
+    if image_id is None:
+        fail(f"Error response from daemon: No such image: {ref}")
+    print(image_id)
+
+
+def volume_rm(state, names):
+    code = 0
+    for name in names:
+        df_entry = next((v for v in state["df"]["Volumes"] if v["Name"] == name), None)
+        if df_entry is None:
+            sys.stderr.write(f"Error response from daemon: get {name}: no such volume\n")
+            code = 1
+        elif df_entry["Links"] != "0":
+            sys.stderr.write(f"Error response from daemon: remove {name}: volume is in use\n")
+            code = 1
+        else:
+            state["df"]["Volumes"].remove(df_entry)
+            state["volumes"] = [v for v in state["volumes"] if v["Name"] != name]
+            print(name)
+    return code
+
+
+def image_rm(state, refs):
+    code = 0
+    for ref in refs:
+        images = state["df"]["Images"]
+        image = next((i for i in images if i["ID"] == ref), None)
+        refs_now = tag_refs(state)
+        if image is None and ref in refs_now:
+            image = next(i for i in images if i["ID"] == refs_now[ref])
+            state["images"] = [line for line in state["images"]
+                               if f"{line['Repository']}:{line['Tag']}" != ref]
+            print(f"Untagged: {ref}")
+            if any(line["ID"] == image["ID"] for line in state["images"]):
+                continue
+        elif image is None:
+            sys.stderr.write(f"Error response from daemon: No such image: {ref}\n")
+            code = 1
+            continue
+        if image["Containers"] != "0":
+            sys.stderr.write(f"Error response from daemon: conflict: unable to delete {ref} (image is being used)\n")
+            code = 1
+            continue
+        images.remove(image)
+        state["images"] = [line for line in state["images"] if line["ID"] != image["ID"]]
+        print(f"Deleted: {image['ID']}")
+    return code
+
+
+def container_rm(state, ids):
+    code = 0
+    for ident in ids:
+        entry = next((c for c in state["df"]["Containers"] if c["ID"] == ident), None)
+        if entry is None:
+            sys.stderr.write(f"Error response from daemon: No such container: {ident}\n")
+            code = 1
+        elif entry["State"] == "running":
+            sys.stderr.write(f"Error response from daemon: cannot remove container {ident}: container is running\n")
+            code = 1
+        else:
+            state["df"]["Containers"].remove(entry)
+            state["containers"] = [c for c in state["containers"] if c["Id"] != ident]
+            print(ident)
+    return code
+
+
+def main():
+    args = sys.argv[1:]
+    log(args)
+    state = load()
+    name = name_of(args)
+    if name in state.get("hang", []):
+        while True:
+            time.sleep(1)
+    if name in state.get("fail", {}):
+        fail(f"fake-docker: {name} が失敗した", state["fail"][name])
+    if state["version"] is None:
+        fail("failed to connect to the docker API at unix:///Users/u/.docker/run/docker.sock; check if the path is correct "
+             "and if the daemon is running")
+    if args == ["version", "--format", "json"]:
+        sys.stdout.write(json.dumps(state["version"]) + "\n")
+    elif args == ["info", "--format", "{{.ID}}"]:
+        print(state["engine_id"])
+    elif args == ["system", "df", "-v", "--format", "json"]:
+        sys.stdout.write(json.dumps(state["df"]))  # 実際の出力と同じく、末尾に改行が無い
+    elif args == ["image", "ls", "--no-trunc", "--format", "json"]:
+        sys.stdout.write("".join(json.dumps(line) + "\n" for line in state["images"]))
+    elif args[:2] == ["volume", "inspect"] and len(args) > 2:
+        volume_inspect(state, args[2:])
+    elif args[:2] == ["container", "inspect"] and len(args) > 2:
+        container_inspect(state, args[2:])
+    elif args[:2] == ["image", "inspect"]:
+        image_inspect(state, args[2:])
+    elif args[:2] == ["volume", "rm"] and len(args) > 2 and not any(a.startswith("-") for a in args[2:]):
+        code = volume_rm(state, args[2:])
+        save(state)
+        sys.exit(code)
+    elif args[:2] == ["image", "rm"] and len(args) > 2 and not any(a.startswith("-") for a in args[2:]):
+        code = image_rm(state, args[2:])
+        save(state)
+        sys.exit(code)
+    elif args[:2] == ["container", "rm"] and len(args) > 2 and not any(a.startswith("-") for a in args[2:]):
+        code = container_rm(state, args[2:])
+        save(state)
+        sys.exit(code)
+    elif args[:4] == ["buildx", "prune", "-f", "--builder"] and len(args) == 5:
+        state["df"]["BuildCache"] = [entry for entry in state["df"]["BuildCache"] if entry["InUse"] == "true"]
+        save(state)
+        print("Total:\t2GB")
+    else:
+        fail("fake-docker: 知らない引数: " + json.dumps(args), 99)
+
+
+if __name__ == "__main__":
+    main()

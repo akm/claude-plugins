@@ -1,0 +1,48 @@
+[
+    {
+        "Id": "881d39f6884c1f709c343935c124844904c8c7c4fc470f0ff28654bb18fa8084",
+        "Created": "2026-11-20T01:00:00.000000000Z",
+        "Name": "/app-db-1",
+        "Image": "sha256:e56b32ac7bfbb039cb4dccb979949235c168d0a06e604fa9d96befadff720ad0",
+        "Config": {
+            "Labels": {
+                "com.docker.compose.project": "app",
+                "com.docker.compose.service": "db"
+            },
+            "Image": "sha256:e56b32ac7bfbb039cb4dccb979949235c168d0a06e604fa9d96befadff720ad0"
+        },
+        "State": {
+            "Status": "exited"
+        }
+    },
+    {
+        "Id": "c97d80ab1921106f7e3304c3a16a73429c39c4555b9f697a9027f5c18f5ff7ee",
+        "Created": "2026-11-20T01:00:00.000000000Z",
+        "Name": "/web-1",
+        "Image": "sha256:83aedf28197ea477b9b02e8ebb42a7e1e20c7225874f57eea38a2d63c7d71fbd",
+        "Config": {
+            "Labels": {
+                "com.docker.compose.project": "web",
+                "com.docker.compose.service": "web",
+                "com.example.note": "p=1,q=2"
+            },
+            "Image": "sha256:83aedf28197ea477b9b02e8ebb42a7e1e20c7225874f57eea38a2d63c7d71fbd"
+        },
+        "State": {
+            "Status": "running"
+        }
+    },
+    {
+        "Id": "5e835c786a7cfdbd1cabec53c8de9bf1d03805d7d4614e801d191b1948fe924c",
+        "Created": "2026-11-20T01:00:00.000000000Z",
+        "Name": "/scratch",
+        "Image": "sha256:ecea6b2d37d8cba634d1489e176681e1c2afa1bb20d52cd1b54124f0e150419d",
+        "Config": {
+            "Labels": null,
+            "Image": "sha256:ecea6b2d37d8cba634d1489e176681e1c2afa1bb20d52cd1b54124f0e150419d"
+        },
+        "State": {
+            "Status": "created"
+        }
+    }
+]
