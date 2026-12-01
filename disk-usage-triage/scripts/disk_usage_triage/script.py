@@ -14,6 +14,10 @@ R26・R27・R37〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD13・KTD15・KTD17
 - 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
 - asdf の一覧の版は asdf uninstall で消し、asdf の shim を経由するツールのコマンドには、版を環境変数で指定する (計画の R43。
   決め方は、モジュール asdf の関数 pins)。
+- Docker の項目は、コンテナ → ボリューム → image → ビルドキャッシュの順に、ほかの種類の後に並べる (計画の R43)。実行の直前に、
+  Docker Engine の ID と、image のタグ・ボリュームの作られた時刻が、Docker の一覧を作った時と同じかを確認する (計画の R39)。
+  匿名ボリュームのまとまりは、100 個ずつの行をすべて実行する関数にする (計画の R43・KTD11)。Docker の項目を入れたときは、
+  Docker.raw の du を before.json に書く (計画の KTD11・KTD13)。
 - 削除のシェルスクリプトには、作るたびに変わる ID を書く。削除のシェルスクリプトは、作った後の変更の検査 (選んだ項目・記録・
   設定が作った時のコピーと同じか、トリアージのディレクトリの削除のシェルスクリプトに同じ ID が書いてあるか) を行う
   (計画の R10。行う時点は、計画の R38・R39)。
@@ -27,22 +31,29 @@ import shlex
 import stat
 import time
 
-from . import asdf, commands, config, judge, lists, records, store
+from . import asdf, commands, config, docker, judge, lists, records, store
 
 SCRIPT = "disk-usage-triage-delete.sh"
 BEFORE = "before.json"
 RESULTS = "results.tsv"
 LOG = "log.txt"
 SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコピーを書く、トリアージのディレクトリの下のディレクトリ (計画の R10)
-KINDS = ("tool", "rm", "asdf")  # 実行する種類の順 (計画の R43)。git worktree remove・Docker は U11・U12 で足す
-KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "asdf": "asdf uninstall"}
+# 実行する種類の順 (計画の R43)。git worktree remove は U12 で、rm と asdf の間に足す
+KINDS = ("tool", "rm", "asdf", "docker-container", "docker-volume", "docker-image", "docker-build-cache")
+DOCKER_KINDS = KINDS[3:]
+KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "asdf": "asdf uninstall", "docker-container": "docker container rm",
+               "docker-volume": "docker volume rm", "docker-image": "docker image rm",
+               "docker-build-cache": "docker buildx prune"}
 MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
 RESULT_LINE_KINDS = ("run-start", "item", "run-end", "interrupted")  # files.md の results.tsv の表と同じ順序
 ITEM_RESULTS = ("ok", "failed", "skipped")
 SCRIPT_EXIT_CODES = {0: "失敗した項目が無い", 1: "失敗した項目がある", 2: "冒頭の検査・全項目の再確認・端末からの入力・引数の誤りで終了した",
                      130: "中断した"}
 BEFORE_KEYS = ("version", "created_at", "items")  # files.md の before.json のキーの表と同じ順序
+DOCKER_BEFORE_KEYS = BEFORE_KEYS + ("docker_raw",)  # Docker の項目を入れたときの before.json のキー (計画の KTD13)
 BEFORE_ITEM_KEYS = ("id", "path", "bytes", "measured_at", "kind")
+DOCKER_BEFORE_ITEM_KEYS = BEFORE_ITEM_KEYS + ("label",)  # before.json の Docker の項目のキー
+RAW_KEYS = ("path", "bytes", "error")  # before.json の docker_raw のキー
 TABLE_HEADER = "| 順 | 番号 | パス | 使用量 | 判定 | 消し方 |"
 
 _ESCAPES = {"\n": "\\n", "\t": "\\t", "\r": "\\r"}
@@ -121,6 +132,8 @@ def _prepare(selected, ctx, listed, clock, *, search=True):
     search が偽なら、選べない理由のうち、下を探す検査をしない (関数 lists.blockers_without_search)。関数 create がロックの中で
     もう一度確認するときに使う。
     """
+    if lists.is_docker_selected(selected):
+        return _prepare_docker(selected, ctx, listed)
     number, item_path = selected["number"], selected["path"]
     identity, reasons = _identity(item_path)
     if reasons:
@@ -148,7 +161,39 @@ def _prepare(selected, ctx, listed, clock, *, search=True):
     return {"number": number, "path": item_path, "bytes": selected["bytes"], "result": result,
             "kind": command["type"], "command": command, "claude": claude, "identity": identity,
             "measured_at": listed.get(number[0])["created_at"], "packages": list(listed_item.get("packages", [])),
-            "pins": []}, []
+            "pins": [], "selected": selected, "docker": None}, []
+
+
+def _prepare_docker(selected, ctx, listed):
+    """選んだ Docker の項目 1 つを、削除のシェルスクリプトに入れる形にする (計画の R12・R28〜R31・R39)。返り値は関数 _prepare
+    と同じ。判定が「残す」の項目は入れない。"""
+    number = selected["number"]
+    listed_item = listed.selected_entry(selected)
+    section = listed.section(number)
+    result = listed.judge(ctx, number, listed_item)
+    reasons = [blocker["reason"] for blocker in lists.docker_blockers(result)]
+    if reasons:
+        return None, reasons
+    command = result["command"]
+    return {"number": number, "path": None, "bytes": selected["bytes"], "result": result, "kind": command["type"],
+            "command": command, "claude": None, "identity": None, "measured_at": listed.get(number[0])["created_at"],
+            "packages": [], "pins": [], "selected": selected,
+            "docker": {"item": listed_item, "section": section, "label": docker.display(listed_item, section)}}, []
+
+
+def _display(entry):
+    """項目を示す文字列。Docker の項目は種類と名前、ほかは ~ で始まるパス。"""
+    if entry["docker"] is not None:
+        return entry["docker"]["label"]
+    return lists.display_path(entry["path"])
+
+
+def _sort_key(entry):
+    """実行する順 (計画の R43)。種類の順、同じ種類の中は使用量の多い順で、同じ使用量はパスの順。Docker の項目は、量が不明の
+    image を最後にし、同じ量は名前 (コンテナは名前、image は ID) の順。"""
+    if entry["docker"] is not None:
+        return (KINDS.index(entry["kind"]), *docker.sort_key({**entry["docker"]["item"], "bytes": entry["bytes"]}))
+    return (KINDS.index(entry["kind"]), False, -entry["bytes"], entry["path"])
 
 
 def _pin(entries, ctx):
@@ -408,6 +453,14 @@ item() {
       reason="アプリ $name が起動しているかを確認できなかった。pgrep の終了コードは $code"
     fi
   done
+  settle "$id" "$previous" "$reason" "$@"
+}
+
+# 再確認の結果で、変数 MODE で決まることを行う。引数は、番号・前の実行で消したか前の実行の後に無くなったか (1 か 0)・再確認に
+# 合わない理由 (合えば空)・実行するコマンド
+settle() {
+  local id="$1" previous="$2" reason="$3"
+  shift 3
   # 作った後の変更の検査 (計画の R10・R39)。消し始めた後に変わると、残りの項目はどれも合わなくなり、実行しない
   if [ -z "$reason" ] && ! unchanged; then
     reason="$CHANGE"
@@ -436,6 +489,90 @@ item() {
   printf '=== %s %s %s\n' "$(date +%s)" "$id" "$(item_command "$id")" >> "$LOG"
   "$@" < /dev/null >> "$LOG" 2>&1
   finish "$id" "$?"
+}
+
+# Docker の項目の再確認 (計画の R39)。引数は、確認の種類 (image・volume・container・none) と確認の引数。合わなければ変数
+# DOCKER_REASON に理由を入れ、項目が無ければ変数 DOCKER_GONE を 1 にする。docker は PATH で探す (計画の KTD11)
+docker_check() {
+  local kind="$1" actual ref expected
+  shift
+  DOCKER_REASON=''
+  DOCKER_GONE=0
+  actual=$(docker info --format '{{.ID}}' < /dev/null 2>/dev/null)
+  if [ -z "$actual" ]; then
+    DOCKER_REASON='Docker Engine に接続できなかった (Docker Desktop が起動していないことがある)'
+    return
+  fi
+  if [ "$actual" != "$DOCKER_ENGINE_ID" ]; then
+    DOCKER_REASON='Docker Engine が、Docker の一覧を作った時と違う (コンテキストを切り替えたか、Docker Desktop を初期化した)'
+    return
+  fi
+  case "$kind" in
+    image)
+      # タグが別の image に付け替わると、docker image rm <リポジトリ>:<タグ> が別の image を消すため、ID を確認する
+      expected="$1"
+      shift
+      if [ -z "$(docker image inspect --format '{{.Id}}' "$expected" < /dev/null 2>/dev/null)" ]; then
+        DOCKER_GONE=1
+        return
+      fi
+      for ref in "$@"; do
+        actual=$(docker image inspect --format '{{.Id}}' "$ref" < /dev/null 2>/dev/null)
+        if [ -z "$actual" ]; then
+          DOCKER_REASON="タグ $ref が無い (Docker の一覧を作った後に外された)"
+          return
+        fi
+        if [ "$actual" != "$expected" ]; then
+          DOCKER_REASON="タグ $ref が、Docker の一覧を作った後に、別の image に付け替わった"
+          return
+        fi
+      done
+      ;;
+    volume)
+      actual=$(docker volume inspect --format '{{.CreatedAt}}' "$1" < /dev/null 2>/dev/null)
+      if [ -z "$actual" ]; then
+        DOCKER_GONE=1
+      elif [ "$actual" != "$2" ]; then
+        DOCKER_REASON='Docker の一覧を作った後に、同じ名前のボリュームが作り直された (作られた時刻が違う)'
+      fi
+      ;;
+    container)
+      if [ -z "$(docker container inspect --format '{{.Id}}' "$1" < /dev/null 2>/dev/null)" ]; then
+        DOCKER_GONE=1
+      fi
+      ;;
+  esac
+}
+
+# Docker の項目を 1 つ処理する。再確認をし (計画の R39)、変数 MODE で決まることを行う。引数は、番号・確認の種類・確認の引数の
+# 数・確認の引数・実行するコマンド。Docker のコマンドには -f・--force を付けず、使われているものは Docker の拒否に任せる
+docker_item() {
+  local id="$1" check="$2" count="$3" reason='' previous=0
+  local checks=()
+  shift 3
+  while [ "$count" -gt 0 ]; do
+    checks[${#checks[@]}]="$1"
+    shift
+    count=$((count - 1))
+  done
+  if done_before "$id"; then
+    previous=1
+    reason='前の実行で消した'
+  else
+    docker_check "$check" ${checks[@]+"${checks[@]}"}
+    if [ "$DOCKER_GONE" -eq 1 ]; then
+      # もう一度実行するときは、ディレクトリの項目のパスが無いときと同じく飛ばす (計画の R38・R39)
+      if [ "$RERUN" -eq 1 ]; then
+        previous=1
+        reason='前の実行の後に無くなった'
+      else
+        reason='無い (Docker の一覧を作った後に消えた)'
+      fi
+    else
+      reason="$DOCKER_REASON"
+    fi
+  fi
+  settle "$id" "$previous" "$reason" "$@"
 }
 """
 
@@ -538,11 +675,31 @@ exit 0
 
 
 def _label(entry):
+    if entry["docker"] is not None:
+        return f"{printable(_display(entry))}  {lists.size_text(entry['bytes'])} (Docker の中の量)"
     return f"{printable(lists.display_path(entry['path']))}  {lists.format_size(entry['bytes'])}"
 
 
 def _command_text(entry):
-    return printable(" ".join(_quote(word) for word in commands.argv(entry["command"])))
+    """実行するコマンドの表示。匿名ボリュームのまとまりは、名前を並べずに数と行の数で示す (計画の R43)。"""
+    return printable(lists.command_text(entry["command"]))
+
+
+def _batch_function(entry):
+    """匿名ボリュームのまとまりの、100 個ずつの行をすべて実行する関数の名前。まとまりでなければ None (計画の R43)。"""
+    if entry["docker"] is None or not commands.is_batched(entry["command"]):
+        return None
+    return f"docker_volumes_{entry['number']}"
+
+
+def _batch_definition(entry):
+    """匿名ボリュームのまとまりの関数の定義。すべての行を実行し、最初に失敗した行の終了コードを返す (計画の R43)。"""
+    lines = [f"{_batch_function(entry)}() {{", "  local code first=0"]
+    for argv in commands.argv_lines(entry["command"]):
+        lines.append("  " + " ".join(_quote(word) for word in argv))
+        lines.append('  code=$?; if [ "$first" -eq 0 ]; then first=$code; fi')
+    lines += ['  return "$first"', "}"]
+    return "\n".join(lines)
 
 
 def _case_function(name, entries, value):
@@ -567,6 +724,8 @@ def _comments(entry):
     if claude is not None:
         basis = "・".join(printable(text) for text in claude["basis"])
         lines.append(f"#     Claude が調べて書いたコマンド (記録した日: {claude['decided_on']}。根拠: {basis})")
+    if _batch_function(entry):
+        lines.append(f"#     匿名ボリューム {len(entry['command']['names']):,} 個。名前は、関数 {_batch_function(entry)} にある")
     if entry["kind"] == "asdf" and entry["packages"]:
         lines.append(f"#     消えるグローバルなパッケージ: {'・'.join(printable(name) for name in entry['packages'])}")
     for pin in entry["pins"]:
@@ -575,6 +734,12 @@ def _comments(entry):
 
 
 def _call(entry):
+    if entry["docker"] is not None:
+        check, args = docker.check(entry["docker"]["item"])
+        head = ["docker_item", entry["number"], check, str(len(args)), *args]
+        function = _batch_function(entry)
+        command = [function] if function else commands.argv(entry["command"])
+        return " ".join(_quote(word) for word in head) + " \\\n  " + " ".join(_quote(w) for w in command)
     names = entry["result"]["process_names"]
     identity = "" if entry["kind"] == "asdf" else entry["identity"]  # asdf uninstall は確認しない (計画の R39)
     head = ["item", entry["number"], entry["path"], identity, str(len(names)), *names]
@@ -613,15 +778,24 @@ def render(run, entries, created_at, script_id):
         f'RESULTS="$RUN_DIR/{RESULTS}"',
         f'LOG="$RUN_DIR/{LOG}"',
     ]
+    sections = {entry["docker"]["section"]["engine_id"] for entry in entries if entry["docker"] is not None}
+    if sections:
+        # 選んだ項目の Docker の項目は、1 つの Docker の一覧のものだけ (計画の R10) なので、Docker Engine の ID は 1 つ
+        [engine_id] = sections
+        variables.append(f"DOCKER_ENGINE_ID={_quote(engine_id)}  # Docker の一覧を作った時の Docker Engine の ID (計画の R39)")
+    batches = [_batch_definition(entry) for entry in entries if _batch_function(entry)]
     parts = [head, "\n".join(variables), "",
              "# 項目の表示 (端末からの入力の前・--dry-run・結果の表示に使う)",
              _case_function("item_label", entries, _label), "",
              _case_function("item_command", entries, _command_text), "",
              "# 作った時の選んだ項目・記録・設定と、今のファイルを比べる (計画の R10)",
              _inputs_function(run),
-             _BODY.rstrip("\n"), "",
-             "# --- 項目 (計画の R43 の順)。全項目の再確認・--dry-run・実行の 3 つの場面で呼ぶ (計画の KTD7) ---",
-             "items() {"]
+             _BODY.rstrip("\n"), ""]
+    if batches:
+        parts += ["# 匿名ボリュームのまとまりの docker volume rm。100 個ずつの行をすべて実行し、最初に失敗した行の終了コードを返す",
+                  "# (計画の R43・KTD11)", "\n\n".join(batches), ""]
+    parts += ["# --- 項目 (計画の R43 の順)。全項目の再確認・--dry-run・実行の 3 つの場面で呼ぶ (計画の KTD7) ---",
+              "items() {"]
     for index, kind in enumerate(kind for kind in KINDS if any(entry["kind"] == kind for entry in entries)):
         parts += ["", f"# --- {index + 1}. {KIND_LABELS[kind]} ---"]
         for entry in (entry for entry in entries if entry["kind"] == kind):
@@ -632,11 +806,46 @@ def render(run, entries, created_at, script_id):
 
 # --- before.json ----------------------------------------------------------------------------------------------------
 
-def before_errors(data):
-    """before.json の中身の形の誤りの配列 (files.md の節「`before.json`」)。"""
-    if not isinstance(data, dict) or list(data) != list(BEFORE_KEYS):
-        return [f"キーが {'・'.join(BEFORE_KEYS)} のオブジェクトでない"]
+def _raw_errors(raw):
+    if (not isinstance(raw, dict) or list(raw) != list(RAW_KEYS) or not isinstance(raw["path"], str)
+            or not os.path.isabs(raw["path"])):
+        return ["docker_raw が、キー path (絶対パス)・bytes・error を持つオブジェクトでない"]
+    measured = type(raw["bytes"]) is int and raw["bytes"] >= 0 and raw["error"] is None
+    unmeasured = raw["bytes"] is None and isinstance(raw["error"], str)
+    return [] if measured or unmeasured else ["docker_raw の bytes が 0 以上の整数で error が null か、bytes が null で error が"
+                                              "文字列か、のどちらでもない"]
+
+
+def _before_item_errors(where, item):
+    """before.json の項目の誤りの配列。Docker の項目は path が null で、label を持ち、bytes は null (量が不明の image) でもよい。"""
+    is_docker = isinstance(item, dict) and item.get("kind") in DOCKER_KINDS
+    keys = DOCKER_BEFORE_ITEM_KEYS if is_docker else BEFORE_ITEM_KEYS
+    if not isinstance(item, dict) or list(item) != list(keys):
+        return [f"{where} が、キー {'・'.join(BEFORE_ITEM_KEYS)} (Docker の項目は、それと label) だけを持つオブジェクトでない"]
     errors = []
+    if not isinstance(item["id"], str) or not _NUMBER.match(item["id"]):
+        errors.append(f"{where} の id が番号の形でない")
+    if is_docker:
+        if item["path"] is not None or not isinstance(item["label"], str):
+            errors.append(f"{where} の path が null でないか、label が文字列でない")
+    elif not isinstance(item["path"], str) or not os.path.isabs(item["path"]):
+        errors.append(f"{where} の path が絶対パスでない")
+    if not (type(item["bytes"]) is int and item["bytes"] >= 0) and not (is_docker and item["bytes"] is None):
+        errors.append(f"{where} の bytes が 0 以上の整数でない")
+    try:
+        datetime.datetime.fromisoformat(item["measured_at"])
+    except (TypeError, ValueError):
+        errors.append(f"{where} の measured_at が ISO 8601 の時刻でない")
+    if item["kind"] not in KINDS:
+        errors.append(f"{where} の kind が {'・'.join(KINDS)} のどれでもない")
+    return errors
+
+
+def before_errors(data):
+    """before.json の中身の形の誤りの配列 (files.md の節「`before.json`」)。Docker の項目を入れたときは、キー docker_raw も持つ。"""
+    if not isinstance(data, dict) or list(data) not in (list(BEFORE_KEYS), list(DOCKER_BEFORE_KEYS)):
+        return [f"キーが {'・'.join(BEFORE_KEYS)} (Docker の項目を入れたときは、それと docker_raw) のオブジェクトでない"]
+    errors = _raw_errors(data["docker_raw"]) if "docker_raw" in data else []
     try:
         datetime.datetime.fromisoformat(data["created_at"])
     except (TypeError, ValueError):
@@ -644,29 +853,26 @@ def before_errors(data):
     if not isinstance(data["items"], list):
         return errors + ["items が配列でない"]
     for index, item in enumerate(data["items"]):
-        where = f"items[{index}]"
-        if not isinstance(item, dict) or list(item) != list(BEFORE_ITEM_KEYS):
-            errors.append(f"{where} が、キー {'・'.join(BEFORE_ITEM_KEYS)} だけを持つオブジェクトでない")
-            continue
-        if not isinstance(item["id"], str) or not _NUMBER.match(item["id"]):
-            errors.append(f"{where} の id が番号の形でない")
-        if not isinstance(item["path"], str) or not os.path.isabs(item["path"]):
-            errors.append(f"{where} の path が絶対パスでない")
-        if type(item["bytes"]) is not int or item["bytes"] < 0:
-            errors.append(f"{where} の bytes が 0 以上の整数でない")
-        try:
-            datetime.datetime.fromisoformat(item["measured_at"])
-        except (TypeError, ValueError):
-            errors.append(f"{where} の measured_at が ISO 8601 の時刻でない")
-        if item["kind"] not in KINDS:
-            errors.append(f"{where} の kind が {'・'.join(KINDS)} のどれでもない")
+        errors += _before_item_errors(f"items[{index}]", item)
+    if any(isinstance(item, dict) and item.get("kind") in DOCKER_KINDS for item in data["items"]) != ("docker_raw" in data):
+        errors.append("Docker の項目があるのに docker_raw が無いか、Docker の項目が無いのに docker_raw がある")
     return errors
 
 
-def _before(entries, created_at):
-    return {"version": store.VERSION, "created_at": created_at.isoformat(timespec="seconds"),
-            "items": [{"id": entry["number"], "path": entry["path"], "bytes": entry["bytes"],
-                       "measured_at": entry["measured_at"], "kind": entry["kind"]} for entry in entries]}
+def _before(entries, created_at, raw):
+    """before.json の中身。raw は Docker.raw の du (モジュール docker の関数 raw_usage の返り値)。Docker の項目が無ければ None
+    で、キー docker_raw を書かない (計画の KTD11・KTD13)。"""
+    items = []
+    for entry in entries:
+        item = {"id": entry["number"], "path": entry["path"], "bytes": entry["bytes"], "measured_at": entry["measured_at"],
+                "kind": entry["kind"]}
+        if entry["docker"] is not None:
+            item["label"] = entry["docker"]["label"]
+        items.append(item)
+    data = {"version": store.VERSION, "created_at": created_at.isoformat(timespec="seconds"), "items": items}
+    if raw is not None:
+        data["docker_raw"] = {key: raw[key] for key in RAW_KEYS}
+    return data
 
 
 # --- 出力 -----------------------------------------------------------------------------------------------------------
@@ -674,8 +880,8 @@ def _before(entries, created_at):
 def _item_view(order, entry):
     result = entry["result"]
     return {"order": order, "number": entry["number"], "path": entry["path"],
-            "display": lists.display_path(entry["path"]), "bytes": entry["bytes"],
-            "size": lists.format_size(entry["bytes"]), "judgment": result["judgment"],
+            "display": _display(entry), "bytes": entry["bytes"],
+            "size": lists.size_text(entry["bytes"]), "judgment": result["judgment"],
             "judgment_label": lists.judgment_label(result), "reason": result["reason"], "kind": entry["kind"],
             "command_text": lists.command_text(entry["command"]), "impact": result["impact"],
             "process_names": list(result["process_names"]), "claude_command": entry["claude"] is not None,
@@ -688,7 +894,8 @@ def _table(views):
         command = lists.code_span(view["command_text"])
         if view["claude_command"]:
             command += " (Claude が書いたコマンド)"
-        lines.append(f"| {view['order']} | {view['number']} | {lists.table_cell(lists.code_span(view['display']))} | "
+        shown = view["display"] if view["path"] is None else lists.code_span(view["display"])
+        lines.append(f"| {view['order']} | {view['number']} | {lists.table_cell(shown)} | "
                      f"{view['size']} | {lists.table_cell(view['judgment_label'])} | {lists.table_cell(command)} |")
     return "\n".join(lines)
 
@@ -699,11 +906,29 @@ def _previous(previous):
     return {key: previous[key] for key in ("judgment", "decided_by", "decided_on")}
 
 
+def _selected_display(selected, listed):
+    """選んだ項目のファイルの要素を示す文字列。Docker の項目は、一覧のファイルから種類と名前を求める。"""
+    if not lists.is_docker_selected(selected):
+        return lists.display_path(selected["path"])
+    try:
+        item = listed.selected_entry(selected)
+    except lists.Rejected:
+        return f"Docker の項目 {selected['docker']['key']}"
+    return docker.display(item, listed.section(selected["number"]))
+
+
 def _require_entries(entries, excluded):
     """入れられる項目が 1 つも無ければ、作らないことと、入れなかった項目ごとの理由を示す lists.Rejected を送出する。"""
     if not entries:
         raise lists.Rejected(["削除のシェルスクリプトに入れられる項目が無いので、作らない"]
                              + [f"{e['number']} ({e['display']}): {'。'.join(e['reasons'])}" for e in excluded])
+
+
+def _pair(selected):
+    """選んだ項目のファイルの要素を区別する値。ディレクトリは番号とパス、Docker の項目は番号と種類と名前か ID。"""
+    if lists.is_docker_selected(selected):
+        return selected["number"], ("docker", selected["docker"]["kind"], selected["docker"]["key"])
+    return selected["number"], selected["path"]
 
 
 def _still_valid(entry, selected, excluded):
@@ -712,14 +937,16 @@ def _still_valid(entry, selected, excluded):
     いる間など) に、項目が選んだ項目から外されるか、ディレクトリが消えるか置き換わることがあるため (計画の R10・R12)。
     番号も比べるのは、外した項目を別の番号で選び直したときに、選んだ項目に無い番号を書かないため。判定と選べない理由は、
     関数 create が、再度読み込んだ記録と設定で関数 _prepare をもう一度呼んで確認する。"""
-    if (entry["number"], entry["path"]) not in selected:
+    if _pair(entry["selected"]) not in selected:
         reasons = ["作っている間に、選んだ項目から外された"]
+    elif entry["docker"] is not None:
+        reasons = []
     else:
         identity, reasons = _identity(entry["path"])
         if not reasons and identity != entry["identity"]:
             reasons = ["作るときの確認の後に、別のディレクトリに置き換わった"]
     if reasons:
-        excluded.append({"number": entry["number"], "display": lists.display_path(entry["path"]), "reasons": reasons})
+        excluded.append({"number": entry["number"], "display": _display(entry), "reasons": reasons})
         return False
     return True
 
@@ -730,7 +957,7 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
     now は作った時刻 (datetime。テストで使う)、today は記録に書く日付、clock は下の探索の時間の上限に使う時計。
     """
     base = {"run": run, "script": None, "commands": None, "table": None, "items": [], "claude_commands": [],
-            "excluded": [], "recorded": [], "summary": None}
+            "excluded": [], "recorded": [], "summary": None, "docker_summary": None, "docker_raw": None}
     excluded = []
     try:
         lists.check_run(run)
@@ -744,14 +971,18 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
         for item in selected:
             entry, reasons = _prepare(item, ctx, listed, clock)
             if reasons:
-                excluded.append({"number": item["number"], "display": lists.display_path(item["path"]), "reasons": reasons})
+                excluded.append({"number": item["number"], "display": _selected_display(item, listed), "reasons": reasons})
             else:
                 entries.append(entry)
         _require_entries(entries, excluded)
+        # Docker の項目を入れるときは、Docker.raw の du を測って before.json に書く (計画の KTD11・KTD13)。時間がかかることが
+        # あるので、ロックを取る前に測る
+        raw = (docker.raw_usage(docker.raw_path(ctx.env.home), timeout=ctx.timeout)
+               if any(entry["docker"] is not None for entry in entries) else None)
         with store.transaction() as tx:
             _check_not_run(run)  # ロックを取る前に、利用者が実行したことがあるため
             current = lists.read_selection(run, tx)
-            pairs = {(item["number"], item["path"]) for item in current}
+            pairs = {_pair(item) for item in current}
             # 作るときの確認の後に、ほかのプロセスが記録と設定を変えたことがあるので、再度読み込んで、判定と選べない理由の検査を
             # もう一度行う。下を探す検査は時間がかかるので、もう一度行わない (計画の R12)。書き込みはどれもロックを取って
             # 行うので、ここで読んだ内容は、書き終えるまで変わらない
@@ -760,29 +991,27 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             for entry in entries:
                 if not _still_valid(entry, pairs, excluded):
                     continue
-                again, reasons = _prepare({key: entry[key] for key in ("number", "path", "bytes")}, ctx, listed, clock,
-                                          search=False)
+                again, reasons = _prepare(entry["selected"], ctx, listed, clock, search=False)
                 if reasons:
-                    excluded.append({"number": entry["number"], "display": lists.display_path(entry["path"]),
-                                     "reasons": reasons})
+                    excluded.append({"number": entry["number"], "display": _display(entry), "reasons": reasons})
                 else:
                     rechecked.append(again)
             entries = rechecked
             # 作るときの確認の後に足された項目は確認していないので入れず、選んだ項目にあるのに入れなかったことを示す
-            known = {(item["number"], item["path"]) for item in selected}
-            excluded.extend({"number": item["number"], "display": lists.display_path(item["path"]),
+            known = {_pair(item) for item in selected}
+            excluded.extend({"number": item["number"], "display": _selected_display(item, listed),
                              "reasons": ["作っている間に、選んだ項目に足された。入れるには、script create をもう一度実行する"]}
-                            for item in current if (item["number"], item["path"]) not in known)
+                            for item in current if _pair(item) not in known)
             _require_entries(entries, excluded)
-            entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
+            entries.sort(key=_sort_key)
             _pin(entries, ctx)
             moment = now or datetime.datetime.now().astimezone()
             text = render(run, entries, moment, secrets.token_hex(16))
             # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目と、使われているかどうかで判定が決まった項目
-            # (asdf の一覧の項目) は記録しない (計画の R21)
+            # (asdf の一覧の項目) と、Docker の項目は記録しない (計画の R21)
             targets = [entry for entry in entries
                        if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")
-                       and entry["result"]["source"] != "usage"]
+                       and entry["result"]["source"] != "usage" and entry["docker"] is None]
             # 親のディレクトリの記録で判定が決まった項目の新しい記録には、その判定のプロセス名と影響を持たせる (計画の R21)
             inherit = {entry["path"]: {"process_names": list(entry["result"]["process_names"]),
                                        "impact": entry["result"]["impact"]}
@@ -801,7 +1030,7 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             # 書かずに誤りを返す。実行中の削除のシェルスクリプトは、開始の行を書いた後と項目ごとに自分のファイルを確認し、
             # 書いた results.tsv を消して終了するか、残りの項目を実行しない (計画の KTD13)
             _check_not_run(run)
-            tx.write(lists.run_file(run, BEFORE), _before(entries, moment))
+            tx.write(lists.run_file(run, BEFORE), _before(entries, moment, raw))
             tx.write_text(lists.run_file(run, SCRIPT), text)
             if data is not None:
                 records.save(tx, data)
@@ -809,7 +1038,7 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
                 tx.copy(live, copy)
         views = [_item_view(order, entry) for order, entry in enumerate(entries, start=1)]
         script_path = path(run)
-        total = sum(entry["bytes"] for entry in entries)
+        total = sum(entry["bytes"] for entry in entries if entry["docker"] is None)
         expires_at = moment + datetime.timedelta(seconds=MAX_AGE_SECONDS)
         return {"status": "ok", **base,
                 "script": {"path": script_path, "created_at": moment.isoformat(timespec="seconds"),
@@ -824,7 +1053,11 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
                 "excluded": excluded,
                 "recorded": [{"number": entry["number"], "display": lists.display_path(entry["path"]),
                               "previous": _previous(item["previous"])} for entry, item in zip(targets, written)],
-                "summary": {"count": len(entries), "bytes": total, "size": lists.format_size(total)},
+                "summary": {"count": sum(1 for entry in entries if entry["docker"] is None), "bytes": total,
+                            "size": lists.format_size(total)},
+                "docker_summary": lists.docker_summary([entry["selected"] for entry in entries]),
+                "docker_raw": None if raw is None else {"display": lists.display_path(raw["path"]), "bytes": raw["bytes"],
+                                                        "error": raw["error"]},
                 "errors": []}
     except lists.Rejected as e:
         return {"status": "unsatisfied", **base, "excluded": excluded, "errors": e.errors}

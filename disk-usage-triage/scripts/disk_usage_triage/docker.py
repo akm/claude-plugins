@@ -593,11 +593,11 @@ def raw_path(home):
     return os.path.join(home, *RAW_PARTS)
 
 
-def raw_usage(home, *, timeout):
-    """Docker.raw の du -k の値 (計画の KTD11・KTD13)。返り値は {path, bytes, error}。無いか測れなければ bytes は None。"""
+def raw_usage(path, *, timeout):
+    """Docker.raw (パス path。関数 raw_path) の du -k の値 (計画の KTD11・KTD13)。返り値は {path, bytes, error}。無いか
+    測れなければ bytes は None。"""
     from . import scan  # モジュール scan の du の実行の仕方 (偽の du を含む) を使う
 
-    path = raw_path(home)
     if not os.path.isfile(path):
         return {"path": path, "bytes": None, "error": "Docker Desktop のデフォルトの場所に Docker.raw が無い"}
     result = proc.run([scan.du_command(), "-k", path], timeout=timeout, extra_env={"LC_ALL": scan.DU_LOCALE})

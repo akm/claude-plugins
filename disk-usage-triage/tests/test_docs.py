@@ -224,12 +224,13 @@ class ScriptDocTest(unittest.TestCase):
 
     def test_before_keys_and_example(self):
         text = section(self.doc, "### `before.json`")
-        self.assertEqual(key_names(text)[:len(script.BEFORE_KEYS)], list(script.BEFORE_KEYS))
-        self.assertEqual(key_names(text, "項目のキー:"), list(script.BEFORE_ITEM_KEYS))
+        self.assertEqual(key_names(text)[:len(script.DOCKER_BEFORE_KEYS)], list(script.DOCKER_BEFORE_KEYS))
+        self.assertEqual(key_names(text, "項目のキー:")[:len(script.BEFORE_ITEM_KEYS)], list(script.BEFORE_ITEM_KEYS))
+        self.assertEqual(key_names(text, "`docker_raw` のキー:"), list(script.RAW_KEYS))
         examples = json_blocks(text)
         self.assertEqual(len(examples), 1)
         self.assertEqual(script.before_errors(examples[0]), [], "例が様式どおりであること")
-        kinds = re.findall(r"`([a-z]+)`", dict(table_rows(text.split("項目のキー:", 1)[1], "| キー | 値 |"))["`kind`"])
+        kinds = re.findall(r"`([a-z-]+)`", dict(table_rows(text.split("項目のキー:", 1)[1], "| キー | 値 |"))["`kind`"])
         self.assertEqual(kinds, list(script.KINDS))
 
     def test_result_lines(self):

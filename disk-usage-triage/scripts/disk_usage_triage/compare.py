@@ -10,6 +10,8 @@
 - 結果のファイル `results.tsv` の 1 行目が開始の行であることを前提にしない (計画の R46)。
 - 何も書かない。実行するたびに、実行の後の使用量を測り直す (計画の KTD13)。
 - 出力に、トリアージのディレクトリのパスを含めない。Claude がそのパスをコマンドに書くと、hook が拒否するため (計画の KTD17)。
+- Docker の項目は、実行の後の使用量を測らず、消した量に入れない。Docker.raw の du を、作成の時と比較の時で示す。成功した
+  Docker の項目があれば、「かなり少ない」の判定をしない (計画の R46・KTD13)。
 """
 
 import datetime
@@ -17,7 +19,7 @@ import os
 import re
 import stat
 
-from . import lists, scan as du_scan, script, store
+from . import docker, lists, scan as du_scan, script, store
 
 ITEM_COLUMNS = 6  # 項目の行をタブで区切った列の数 (種類・項目の ID・結果・終了コード・時刻・理由。files.md の節「`results.tsv`」)
 RUN_COLUMNS = 3  # 開始・終了・中断の行をタブで区切った列の数 (種類・時刻・ディスクの空き)
@@ -210,6 +212,10 @@ def disk_free(results):
 
 # --- 実行の後の使用量 -----------------------------------------------------------------------------------------------
 
+# Docker の項目の実行の後 (測らない。計画の R46)
+DOCKER_AFTER = {"state": "docker", "bytes": None, "error": None, "unreadable": 0}
+
+
 def _unmeasured(error):
     return {"state": "unmeasured", "bytes": None, "error": error, "unreadable": 0}
 
@@ -249,10 +255,10 @@ def deleted_amount(entries):
     """消した量。成功した項目ごとの「実行の前の使用量 − 実行の後の使用量」(負なら 0) の合計 (計画の R46)。
 
     entries の要素は {number, bytes (実行の前の使用量), result, after (関数 measure の返り値)}。返り値は (消した量か None,
-    実行の後の使用量を測れなかった成功した項目の番号の配列)。1 つでもあれば、消した量は None。Docker の項目は入れない
-    (計画の KTD13。Docker の項目は U11 で足す)。
+    実行の後の使用量を測れなかった成功した項目の番号の配列)。1 つでもあれば、消した量は None。Docker の項目 (after の state が
+    docker) は入れない (計画の KTD13)。
     """
-    oks = [entry for entry in entries if entry["result"] == "ok"]
+    oks = [entry for entry in entries if entry["result"] == "ok" and entry["after"]["state"] != "docker"]
     missing = [entry["number"] for entry in oks if entry["after"]["state"] == "unmeasured"]
     if missing:
         return None, missing
@@ -289,6 +295,8 @@ def _clock(timestamp):
 
 
 def _after_cell(after):
+    if after["state"] == "docker":
+        return "測らない (Docker の項目)"
     if after["state"] == "absent":
         return "無い"
     if after["state"] == "unmeasured":
@@ -309,7 +317,8 @@ def _result_cell(view):
 def _table(views):
     lines = [TABLE_HEADER, "| --- | --- | --- | --- | --- | --- |"]
     for view in views:
-        cells = [str(view["order"]), view["number"], lists.code_span(view["display"]), view["before"]["size"],
+        shown = view["display"] if view["path"] is None else lists.code_span(view["display"])
+        cells = [str(view["order"]), view["number"], shown, view["before"]["size"],
                  _after_cell(view["after"]), _result_cell(view)]
         lines.append("| " + " | ".join(lists.table_cell(cell) for cell in cells) + " |")
     return "\n".join(lines)
@@ -378,6 +387,32 @@ def _candidate_notes(gained, deleted):
             "ボリュームの空き) に表れない"]
 
 
+def _raw(before, timeout):
+    """Docker.raw の du の、作成の時と比較の時の値 (計画の KTD13)。before.json に docker_raw が無ければ (Docker の項目を入れて
+    いなければ) None。返り値は {before, after, change (比較の時 − 作成の時。どちらかを測れなければ None), error}。"""
+    if "docker_raw" not in before:
+        return None
+    created = before["docker_raw"]
+    now = docker.raw_usage(created["path"], timeout=timeout)
+    errors = []
+    if created["error"]:
+        errors.append(f"作成の時: {created['error']}")
+    if now["error"]:
+        errors.append(f"比較の時: {now['error']}")
+    change = None if created["bytes"] is None or now["bytes"] is None else now["bytes"] - created["bytes"]
+    return {"before": created["bytes"], "after": now["bytes"], "change": change, "error": "。".join(errors) or None}
+
+
+def _raw_note(raw):
+    """Docker.raw の du の注記 (計画の R46・KTD13)。"""
+    if raw["change"] is None:
+        return f"Docker.raw の du は比べない ({raw['error']})。"
+    change = (f"{lists.format_size(-raw['change'])} 減った" if raw["change"] <= 0
+              else f"{lists.format_size(raw['change'])} 増えた")
+    return (f"Docker.raw の du: 作成の時 {lists.format_size(raw['before'])}、比較の時 {lists.format_size(raw['after'])} "
+            f"({change})。Docker の項目を消して macOS で空いた量の目安で、その間のほかの Docker の利用による増減も入る。")
+
+
 # --- サブコマンド compare -------------------------------------------------------------------------------------------
 
 def _unreadable(name, error):
@@ -401,7 +436,7 @@ def _load_before(run):
         if len(set(ids)) != len(ids):
             errors.append("items の id が重複している")
         errors += [f"items[{index}] の bytes が、表せる範囲の外 (2**63 以上)"
-                   for index, item in enumerate(data["items"]) if item["bytes"] >= _MAX_NUMBER]
+                   for index, item in enumerate(data["items"]) if item["bytes"] is not None and item["bytes"] >= _MAX_NUMBER]
     if errors:
         raise lists.Rejected([f"{script.BEFORE} が壊れている ({'。'.join(errors)})。比べられない"])
     return data
@@ -420,9 +455,9 @@ def _read_results_file(run):
 
 def _view(order, item, outcome_, after):
     size = None if after["bytes"] is None else lists.format_size(after["bytes"])
-    return {"order": order, "number": item["id"], "path": item["path"], "display": lists.display_path(item["path"]),
-            "kind": item["kind"],
-            "before": {"bytes": item["bytes"], "size": lists.format_size(item["bytes"]), "measured_at": item["measured_at"]},
+    display = item["label"] if item["path"] is None else lists.display_path(item["path"])
+    return {"order": order, "number": item["id"], "path": item["path"], "display": display, "kind": item["kind"],
+            "before": {"bytes": item["bytes"], "size": lists.size_text(item["bytes"]), "measured_at": item["measured_at"]},
             "after": {"state": after["state"], "bytes": after["bytes"], "size": size, "error": after["error"],
                       "unreadable_count": after["unreadable"]},
             **outcome_}
@@ -456,13 +491,15 @@ def compare(run):
             raise lists.Rejected([f"結果のファイル ({script.RESULTS}) に形の違う行があるので、比べない"]
                                  + [_text(error) for error in e.errors]) from None
         views = [_view(order, item, outcome(results["lines"].get(item["id"], [])),
-                       measure(item["path"], timeout=current["timeout_seconds"]))
+                       DOCKER_AFTER if item["path"] is None else measure(item["path"], timeout=current["timeout_seconds"]))
                  for order, item in enumerate(before["items"], start=1)]
+        docker_ok = [view["number"] for view in views if view["path"] is None and view["result"] == "ok"]
+        raw = _raw(before, current["timeout_seconds"])
         deleted, missing = deleted_amount([{"number": view["number"], "bytes": view["before"]["bytes"],
                                             "result": view["result"], "after": view["after"]} for view in views])
         free = disk_free(results)
         gained = None if free["error"] else free["after"] - free["before"]
-        low = gained is not None and deleted is not None and low_gain(gained, deleted)
+        low = gained is not None and deleted is not None and not docker_ok and low_gain(gained, deleted)
         counts = {name: sum(1 for view in views if view["result"] == name) for name in OUTCOMES}
         notes = [_runs_note(results["runs"]), _counts_note(counts)]
         if deleted is None:
@@ -471,6 +508,11 @@ def compare(run):
         else:
             notes.append(f"消した量 (成功した項目の、実行の前と後の使用量の差の合計): {lists.format_size(deleted)}。")
         notes.append(_free_note(free, deleted))
+        if raw is not None:
+            notes.append(_raw_note(raw))
+        if docker_ok and gained is not None and deleted is not None:
+            notes.append(f"成功した Docker の項目 ({'・'.join(docker_ok)}) があるので、空きが増えた量と消した量を比べず、「かなり"
+                         "少ない」の判定をしない。空きが増えた量に、Docker.raw が減った量が入るため。")
         notes.append(_measured_note(before["items"]))
         unreadable = [view["number"] for view in views if view["after"]["unreadable_count"]]
         if unreadable:
@@ -482,7 +524,7 @@ def compare(run):
                    "disk_free": {"before": free["before"], "after": free["after"], "gained": gained,
                                  "ratio": None if gained is None or deleted is None else ratio(gained, deleted),
                                  "error": free["error"]},
-                   "low_gain": low}
+                   "low_gain": low, "docker_raw": raw}
         return {"status": "ok", **base, "table": _table(views), "notes": notes, "items": views, "summary": summary,
                 "errors": []}
     except lists.Rejected as e:
