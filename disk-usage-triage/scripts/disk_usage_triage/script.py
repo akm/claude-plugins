@@ -1003,6 +1003,10 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
                              "reasons": ["作っている間に、選んだ項目に足された。入れるには、script create をもう一度実行する"]}
                             for item in current if _pair(item) not in known)
             _require_entries(entries, excluded)
+            # 確認し直しで Docker の項目が無くなったら、ロックの前に測った Docker.raw の du を書かない。docker_raw は、Docker の
+            # 項目を入れたときだけ書く (計画の KTD11・KTD13。before.json の検査 before_errors も、そのとおりかを見る)
+            if not any(entry["docker"] is not None for entry in entries):
+                raw = None
             entries.sort(key=_sort_key)
             _pin(entries, ctx)
             moment = now or datetime.datetime.now().astimezone()

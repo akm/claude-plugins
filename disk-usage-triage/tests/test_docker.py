@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import unittest
+from unittest import mock
 
 from fakedocker_case import ENGINE_ID, FakeDockerMixin
 from test_lists import ListsCase, table_rows, user_record
@@ -565,6 +566,29 @@ class DockerScriptTest(DockerScriptCase):
         self.assertEqual(script.before_errors(before), [])
         self.assertEqual(before["docker_raw"], {"path": self.raw, "bytes": self.RAW_KIB * 1024, "error": None})
         self.assertEqual([item.get("label") for item in before["items"]][1:3], [SCRATCH, GROUP])
+
+    def test_docker_items_removed_in_lock(self):
+        """作るときの確認の後に、Docker の項目が「残す」になってロックの中で除かれると、before.json に docker_raw を書かない
+        (計画の KTD11・KTD13)。"""
+        run, number = self.prepare_docker(DB_VOLUME, directory=True)
+        real = script.lists.load_context
+        calls = []
+
+        def load_context():
+            calls.append(1)
+            if len(calls) == 2:  # ロックの中で読み込み直すとき。ほかのプロセスが、その間に「残す」と記録したことにする
+                self.write_records(user_record(self.app, "deletable"), keep_record("docker-volume", "app_db-data"))
+            return real()
+        with mock.patch.object(script.lists, "load_context", side_effect=load_context):
+            payload = script.create(run)
+        self.assertEqual(payload["status"], "ok", payload["errors"])
+        self.assertEqual([item["kind"] for item in payload["items"]], ["rm"])
+        self.assertEqual(payload["excluded"][0]["number"], number[DB_VOLUME])
+        self.assertIsNone(payload["docker_raw"])
+        with open(self.run_file(run, script.BEFORE), encoding="utf-8") as f:
+            before = json.load(f)
+        self.assertNotIn("docker_raw", before)
+        self.assertEqual(script.before_errors(before), [])
 
     def test_run_and_compare(self):
         """利用者が実行すると Docker の項目が消え、比較では Docker の項目を測らず、Docker.raw の du の前後を示す
