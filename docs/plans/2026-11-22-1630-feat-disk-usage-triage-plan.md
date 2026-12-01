@@ -227,7 +227,8 @@ Claude Code で git worktree を使うようになり、worktree ごとに Docke
   - Docker の項目の実行の後の使用量は測らず、「測らない (Docker の項目)」と示す。Docker の項目は `du` で測れないため。
   - `Docker.raw` の `du` の、作成の時と比較の時の値と差を示す (KTD13)。差には、その間のほかの Docker の利用による増減も入る。
   - 成功した Docker の項目が 1 つでもあれば、「かなり少ない」の判定をせず、そのことを示す。空きが増えた量に `Docker.raw` が減った量が入り、ディレクトリを消した量と比べられないため。
-- R47. 比較では、Docker の中で空いた領域を `Docker.raw` から解放するコマンド (`docker run --rm --privileged --pid=host docker/desktop-reclaim-space`) を案内しない。U1 で、Docker の中でボリュームを消すと、何もしなくても 10 秒以内に `Docker.raw` の `du` が減ることを確認したため ([Issue #310 の U1 の結果](https://github.com/akm/claude-plugins/issues/310#issuecomment-7095568105) の項目 3)。
+  - 成功した Docker の項目が 1 つでもあれば、比較の時のディスクの空きも測って示し、実行の前の空きとの差も示す。実行の後の空き (`results.tsv` の値) は、削除のシェルスクリプトが終了した時の値で、`Docker.raw` はその後も小さくなるので、Docker の項目で空いた量が入っていないことがある。しばらく後に比べ直すと、`Docker.raw` の `du` の差と比較の時の空きが増えることがあることも示す (U11 の Verification で、終了した時の空きが 1.1 MB しか増えていなかったため。2026-12-02 に利用者が決めた)。
+- R47. 比較では、Docker の中で空いた領域を `Docker.raw` から解放するコマンド (`docker run --rm --privileged --pid=host docker/desktop-reclaim-space`) を案内しない。U1 で、Docker の中でボリュームを消すと、何もしなくても 10 秒以内に `Docker.raw` の `du` が減ることを確認したため ([Issue #310 の U1 の結果](https://github.com/akm/claude-plugins/issues/310#issuecomment-7095568105) の項目 3)。U11 の Verification (2026-12-02) では、匿名ボリューム 1,152 個 (Docker の中の量 169.9 GB) を消すと、`Docker.raw` の `du` は、何もしなくても、削除のシェルスクリプトが終了した後の 1 分ほどのうちに 102.4 GB から 13.5 GB に減った (終了から数十秒後の比較では、まだ 53.3 GB だった)。ディスクの空きは 17.1 GB から 106.0 GB に増えた。
 
 ### Key Decisions
 
