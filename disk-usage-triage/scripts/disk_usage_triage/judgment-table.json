@@ -134,10 +134,9 @@
   {
     "pattern": "~/.asdf/installs",
     "judgment": "keep",
-    "reason": "asdf がインストールした版。版ごとに、参照されているかで判定する",
+    "reason": "asdf の版のディレクトリ。asdf のデータの場所 (環境変数 ASDF_DATA_DIR) が別の場所なので、asdf の一覧を作らない。版ごとに判定できないので残す",
     "impact": "すべてのツールのすべての版が消える",
     "command": null,
-    "dedicated_list": "asdf",
     "sources": [{"url": "https://asdf-vm.com/manage/versions.html", "checked_on": "2026-11-25"}]
   },
   {

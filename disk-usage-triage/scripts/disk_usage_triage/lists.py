@@ -1,5 +1,5 @@
-"""トリアージ・一覧・選んだ項目 (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の R4〜R13・R20・KD15・KTD3・
-KTD4・KTD15・KTD17)。
+"""トリアージ・一覧・選んだ項目 (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の R4〜R13・R20・R25〜R27・KD15・
+KTD3・KTD4・KTD10・KTD15・KTD17)。
 
 調べるディレクトリと一覧の項目をモジュール scan で調べ、英字と番号の付いた一覧にして、トリアージのディレクトリに保存する。
 一覧の項目から、消す項目を選ぶ。ファイルの様式の SSOT は、文書 `disk-usage-triage/references/files.md` の節
@@ -7,6 +7,9 @@ KTD4・KTD15・KTD17)。
 
 - 一覧のファイルには、項目の番号・パス・使用量・読めなかったパスを保存し、判定は保存しない。判定は、一覧を示すたびに、その時の
   設定・記録・判定表からモジュール judge で求める (KTD17)。
+- asdf の一覧 (計画の R26) は、asdf のデータの場所の installs か、その下のツールのディレクトリを指定したときに作る。一覧の
+  ファイルには、参照の探索の結果 (モジュール asdf の関数 search) も、du の使用量と同じく測ったときの値として保存し、判定は、
+  保存した結果と、その時の保護の一覧・記録から求める (計画の R25・KTD17)。
 - 一覧の表 (Markdown) と注記の文は、このモジュールが作る。スキルは、出力の表と注記をそのまま示す (KTD17)。
 - 選んだ項目は、パスで区別する。親と子の両方を選ぶと、親だけを残す (R10)。
 - 出力に、トリアージのディレクトリのパスを含めない。Claude がそのパスをコマンドに書くと、hook が拒否するため (KTD17)。
@@ -18,7 +21,7 @@ import re
 import shlex
 import time
 
-from . import commands, config, judge, records, scan as du_scan, store
+from . import asdf, commands, config, judge, records, scan as du_scan, store
 
 RUNS = "runs"
 LISTS = "lists"
@@ -29,18 +32,28 @@ MB = 1_000_000
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"  # 1 つのトリアージで作れる一覧は 26 個まで (R9)
 
 LIST_KEYS = ("version", "letter", "created_at", "source", "dirs", "items")  # files.md の一覧のキーの表と同じ順序
+ASDF_LIST_KEYS = LIST_KEYS + ("asdf",)  # asdf の一覧のキー
 DIR_KEYS = ("requested", "path", "status", "bytes", "error", "unreadable")
 ITEM_KEYS = ("number", "path", "bytes", "unreadable")
-SOURCE_KINDS = {"scan_dirs": (), "item": ("number", "path")}
+ASDF_ITEM_KEYS = ITEM_KEYS + ("kind", "tool", "version", "references", "packages")  # asdf の一覧の項目のキー
+SOURCE_KINDS = {"scan_dirs": (), "item": ("number", "path"), "asdf": ("number", "path")}
+# asdf の一覧のキー asdf と、その search のキー (files.md の節「asdf の一覧」の表と同じ順序)
+ASDF_KEYS = ("data_dir", "search", "modcache_errors", "package_errors")
+SEARCH_KEYS = ("project_dirs", "legacy", "legacy_filenames", "ignored_env", "timeout_seconds", "timed_out", "unreadable",
+               "failures")
+PATH_ERROR_KEYS = ("path", "error")
 SELECTION_KEYS = ("version", "items")
 SELECTED_KEYS = ("number", "path", "bytes")
 TABLE_HEADER = "| 番号 | パス | 使用量 | 判定 | 理由 |"
+ASDF_TABLE_HEADER = "| 番号 | パス | 使用量 | 判定 | 理由 | グローバルなパッケージ |"  # 計画の R26
 
 _RUN_ID = re.compile(r"[0-9]{8}-[0-9]{6}\Z")
 _NUMBER = re.compile(r"([A-Z])([1-9][0-9]*)\Z")
 _LETTER = re.compile(r"[A-Z]\Z")
 _RESTART = "このトリアージは使わずに、run start で新しいトリアージを始めて調べ直す"
 DU_NOTE = "使用量は du で測った値で、APFS のクローンとハードリンクのために、消して空く量と一致しないことがある。"
+ASDF_ENV_NOTE = ("シェルの環境変数 ASDF_<TOOL>_VERSION で指定した版は、参照として数えていない (シェルごとに違い、調べられない"
+                 "ため)。")
 
 
 class Rejected(Exception):
@@ -137,9 +150,31 @@ class Context:
         self.env = judge.environment(current)
         self.rows = judge.load_table()
         self.records = judge.DirectoryRecords(records_)
+        self.all_records = list(records_)
 
-    def judge(self, path):
-        return judge.judge(path, self.env, self.rows, self.records)
+    def judge_item(self, data, item):
+        """一覧 data の項目 item の判定。asdf の一覧の項目は、一覧のファイルに保存した参照の探索の結果で判定する
+        (計画の R25〜R27・KTD17)。"""
+        usage = None
+        if data["source"]["kind"] == "asdf":
+            def usage(_path):
+                return self._asdf_usage(data, item)
+        return judge.judge(item["path"], self.env, self.rows, self.records, usage)
+
+    def _asdf_usage(self, data, item):
+        """asdf の一覧の項目の判定。版は、ツールと版の組の「残す」の記録があれば「残す」にし (計画の KTD3)、無ければ参照の
+        有無で決める。保護の一覧とディレクトリの記録の「残す」は、関数 judge.judge が先に調べる (計画の R13)。"""
+        if item["kind"] == asdf.MODCACHE:
+            return asdf.judge_modcache(item)
+        target = {"kind": "asdf-version", "tool": item["tool"], "version": item["version"]}
+        record = records.find(self.all_records, target)
+        if record is not None and record["judgment"] == "keep":
+            who = judge.DECIDER_LABELS[record["decided_by"]]
+            reason = record["reason"] or f"{who}が {record['decided_on']} に {records.display(target)} を「残す」と記録した"
+            return {"judgment": "keep", "reason": reason, "impact": None, "command": None, "process_names": [],
+                    "source": "record", "record": {"path": item["path"], "decided_by": record["decided_by"],
+                                                   "decided_on": record["decided_on"], "judgment": "keep"}}
+        return asdf.judge_version(item, data["asdf"]["search"], lambda path: code_span(display_path(path)))
 
 
 def load_context():
@@ -206,12 +241,74 @@ def _dir_errors(index, value):
     return errors
 
 
+def _is_name(value):
+    return isinstance(value, str) and value != "" and "/" not in value and value not in (".", "..")
+
+
+def _strings(value):
+    return isinstance(value, list) and all(isinstance(text, str) for text in value)
+
+
+def _asdf_item_errors(where, item):
+    """asdf の一覧の項目の、ITEM_KEYS のほかのキーの誤りの配列 (files.md の節「asdf の一覧」)。"""
+    errors = []
+    if item["kind"] not in asdf.ITEM_KINDS:
+        errors.append(f"{where} の kind が {'・'.join(asdf.ITEM_KINDS)} のどれでもない")
+    if not _is_name(item["tool"]) or not _is_name(item["version"]):
+        errors.append(f"{where} の tool か version が、/ を含まない空でない名前でない")
+    error = _paths_error(item["references"], f"{where} の references")
+    if error:
+        errors.append(error)
+    if not _strings(item["packages"]):
+        errors.append(f"{where} の packages が、文字列の配列でない")
+    return errors
+
+
+def _path_errors_errors(value, key):
+    if not isinstance(value, list) or not all(
+            isinstance(entry, dict) and set(entry) == set(PATH_ERROR_KEYS) and isinstance(entry["path"], str)
+            and os.path.isabs(entry["path"]) and isinstance(entry["error"], str) for entry in value):
+        return [f"asdf の {key} が、キー path (絶対パス) と error (文字列) だけを持つオブジェクトの配列でない"]
+    return []
+
+
+def _asdf_errors(section):
+    """asdf の一覧のキー asdf の中身の形の誤りの配列 (files.md の節「asdf の一覧」)。"""
+    if not isinstance(section, dict) or set(section) != set(ASDF_KEYS):
+        return [f"asdf が、キー {'・'.join(ASDF_KEYS)} だけを持つオブジェクトでない"]
+    errors = []
+    if not isinstance(section["data_dir"], str) or section["data_dir"] == "":
+        errors.append("asdf の data_dir が空でない文字列でない")
+    search = section["search"]
+    if not isinstance(search, dict) or set(search) != set(SEARCH_KEYS):
+        errors.append(f"asdf の search が、キー {'・'.join(SEARCH_KEYS)} だけを持つオブジェクトでない")
+    else:
+        if not _strings(search["project_dirs"]) or not _strings(search["ignored_env"]) or not _strings(search["failures"]):
+            errors.append("asdf の search の project_dirs・ignored_env・failures が、文字列の配列でない")
+        filenames = search["legacy_filenames"]
+        if not isinstance(filenames, dict) or not all(_strings(names) for names in filenames.values()):
+            errors.append("asdf の search の legacy_filenames が、文字列の配列を値に持つオブジェクトでない")
+        if not isinstance(search["legacy"], bool) or not isinstance(search["timed_out"], bool):
+            errors.append("asdf の search の legacy か timed_out が、真偽値でない")
+        if type(search["timeout_seconds"]) is not int or search["timeout_seconds"] < 1:
+            errors.append("asdf の search の timeout_seconds が、1 以上の整数でない")
+        error = _paths_error(search["unreadable"], "asdf の search の unreadable")
+        if error:
+            errors.append(error)
+    errors += _path_errors_errors(section["modcache_errors"], "modcache_errors")
+    errors += _path_errors_errors(section["package_errors"], "package_errors")
+    return errors
+
+
 def list_errors(data, letter=None):
-    """一覧のファイルの中身の形の誤りの配列 (files.md の節「`lists/<英字>.json`」)。letter はファイル名の英字。"""
+    """一覧のファイルの中身の形の誤りの配列 (files.md の節「`lists/<英字>.json`」と「asdf の一覧」)。letter はファイル名の英字。"""
     if not isinstance(data, dict):
         return ["JSON のオブジェクトでない"]
-    if set(data) != set(LIST_KEYS):
-        return [f"キーが {'・'.join(LIST_KEYS)} でない"]
+    source = data.get("source")
+    is_asdf = isinstance(source, dict) and source.get("kind") == "asdf"
+    keys = ASDF_LIST_KEYS if is_asdf else LIST_KEYS
+    if set(data) != set(keys):
+        return [f"キーが {'・'.join(keys)} でない"]
     errors = []
     if not isinstance(data["letter"], str) or not _LETTER.match(data["letter"]):
         errors.append("letter が A〜Z の 1 文字でない")
@@ -224,13 +321,14 @@ def list_errors(data, letter=None):
             datetime.datetime.fromisoformat(data["created_at"])
         except ValueError:
             errors.append("created_at が ISO 8601 の時刻でない")
-    source = data["source"]
     kind = source.get("kind") if isinstance(source, dict) else None
     if not isinstance(kind, str) or kind not in SOURCE_KINDS or set(source) != {"kind", *SOURCE_KINDS[kind]}:
-        errors.append("source が、{\"kind\": \"scan_dirs\"} か {\"kind\": \"item\", \"number\", \"path\"} の形でない")
-    elif kind == "item" and (not isinstance(source["number"], str) or not _NUMBER.match(source["number"])
-                             or not isinstance(source["path"], str) or not os.path.isabs(source["path"])):
+        errors.append("source が、{\"kind\": \"scan_dirs\"} か、{\"kind\": \"item\" か \"asdf\", \"number\", \"path\"} の形でない")
+    elif kind != "scan_dirs" and (not isinstance(source["number"], str) or not _NUMBER.match(source["number"])
+                                  or not isinstance(source["path"], str) or not os.path.isabs(source["path"])):
         errors.append("source の number が番号の形でないか、path が絶対パスでない")
+    if is_asdf:
+        errors += _asdf_errors(data["asdf"])
     dirs = data["dirs"]
     if not isinstance(dirs, list) or not dirs:
         errors.append("dirs が、1 つ以上の要素を持つ配列でない")
@@ -241,11 +339,14 @@ def list_errors(data, letter=None):
     if not isinstance(items, list):
         return errors + ["items が配列でない"]
     paths = set()
+    item_keys = ASDF_ITEM_KEYS if is_asdf else ITEM_KEYS
     for index, item in enumerate(items):
         where = f"items[{index}]"
-        if not isinstance(item, dict) or set(item) != set(ITEM_KEYS):
-            errors.append(f"{where} が、キー {'・'.join(ITEM_KEYS)} だけを持つオブジェクトでない")
+        if not isinstance(item, dict) or set(item) != set(item_keys):
+            errors.append(f"{where} が、キー {'・'.join(item_keys)} だけを持つオブジェクトでない")
             continue
+        if is_asdf:
+            errors += _asdf_item_errors(where, item)
         if type(item["number"]) is not int or item["number"] != index + 1:
             errors.append(f"{where} の number が {index + 1} でない (番号は 1 から順に付ける)")
         if not isinstance(item["path"], str) or not os.path.isabs(item["path"]):
@@ -337,6 +438,18 @@ class Lists:
             raise Rejected(list(dict.fromkeys(errors)))
         return resolved
 
+    def judge(self, ctx, number, item):
+        """番号 number の項目 item (関数 resolve か entry の返り値) の判定。項目の一覧のファイルを使う (asdf の一覧のため)。"""
+        return ctx.judge_item(self.get(number[0]), item)
+
+    def entry(self, number, path):
+        """選んだ項目 (番号とパス) の、一覧の項目。番号の項目のパスが違えば Rejected (選んだ項目のファイルが壊れている)。"""
+        letter, index = _parse_number(number)
+        items = self.get(letter)["items"]
+        if index > len(items) or items[index - 1]["path"] != path:
+            raise Rejected([f"選んだ項目 {number} ({display_path(path)}) が、一覧 {letter} の項目と合わない。{_RESTART}"])
+        return items[index - 1]
+
 
 # --- 一覧を作る・示す -----------------------------------------------------------------------------------------------
 
@@ -344,19 +457,76 @@ def _dir_record(result):
     return {key: result[key] for key in DIR_KEYS}
 
 
-def _create_list(run, source, results, now):
-    """調べた結果から一覧を作って保存し、その中身を返す。項目は使用量の多い順、同じ使用量はパスの順 (R5)。"""
-    items = [item for result in results if result["status"] == du_scan.STATUS_OK for item in result["items"]]
-    items.sort(key=lambda item: (-item["bytes"], item["path"]))
+def _create_list(run, source, results, now, items=None, section=None):
+    """調べた結果から一覧を作って保存し、その中身を返す。項目は使用量の多い順、同じ使用量はパスの順 (R5)。
+
+    items を省くと、結果の項目を一覧の項目にする。asdf の一覧は、版とキャッシュの項目を items に、キー asdf の中身を section
+    に渡す。
+    """
+    if items is None:
+        items = [item for result in results if result["status"] == du_scan.STATUS_OK for item in result["items"]]
+    items = sorted(items, key=lambda item: (-item["bytes"], item["path"]))
+    keys = ITEM_KEYS if section is None else ASDF_ITEM_KEYS
     moment = now or datetime.datetime.now().astimezone()
     with store.transaction() as tx:
         letter = _next_letter(run)  # du を実行している間に、ほかのプロセスが一覧を作ったことがあるので、ロックを取ってから決める
         data = {"version": store.VERSION, "letter": letter, "created_at": moment.isoformat(timespec="seconds"),
                 "source": source, "dirs": [_dir_record(result) for result in results],
-                "items": [{"number": index, "path": item["path"], "bytes": item["bytes"],
-                           "unreadable": list(item["unreadable"])} for index, item in enumerate(items, start=1)]}
+                "items": [{"number": index, **{key: item[key] for key in keys[1:]}, "unreadable": list(item["unreadable"])}
+                          for index, item in enumerate(items, start=1)]}
+        if section is not None:
+            data["asdf"] = section
         tx.write(run_file(run, LISTS, f"{letter}.json"), data)
     return data
+
+
+def _version_item(item, tool, version, references, packages):
+    return {"path": item["path"], "bytes": item["bytes"], "unreadable": list(item["unreadable"]), "kind": asdf.VERSION,
+            "tool": tool, "version": version, "references": references, "packages": packages}
+
+
+def _create_asdf_list(run, ctx, number, entry, kind, now, clock):
+    """asdf の一覧を作って保存し、その中身を返す (計画の R25〜R27・KTD10)。kind は、指定した項目の種類 ("installs" か "tool")。
+
+    版の使用量を du で測り (installs は 2 つ下の階層、ツールのディレクトリは 1 つ下の階層)、参照を探し、判定が「消してよい」で
+    ない Go の版に、モジュールのキャッシュの項目を足す。du が結果を出せなければ、一覧を作らない (計画の R4)。
+    """
+    scanned = du_scan.scan_directory(entry["path"], timeout=ctx.timeout, depth=2 if kind == "installs" else 1)
+    if scanned["status"] != du_scan.STATUS_OK:
+        raise Rejected([f"{number} ({display_path(entry['path'])}) の asdf の版を調べられなかったので、一覧を作らない "
+                        f"({scanned['error']})"])
+    found = asdf.search(ctx.env.asdf, home=ctx.env.home, project_dirs=ctx.config["project_dirs"], timeout=ctx.timeout,
+                        clock=clock)
+    section = {"data_dir": ctx.env.asdf.data_dir, "search": found["record"], "modcache_errors": [], "package_errors": []}
+    versions = []
+    for item in scanned["items"]:
+        tool, version = os.path.basename(os.path.dirname(item["path"])), os.path.basename(item["path"])
+        names, error = asdf.packages(item["path"], tool)
+        if error:
+            section["package_errors"].append({"path": item["path"], "error": error})
+        versions.append(_version_item(item, tool, version, found["references"].get((tool, version), []), names))
+    source = {"kind": "asdf", "number": number, "path": entry["path"]}
+    provisional = {"source": source, "asdf": section}
+    caches = []
+    for item in versions:
+        if item["tool"] != asdf.GOLANG or ctx.judge_item(provisional, item)["judgment"] == "deletable":
+            continue
+        path = asdf.modcache(item["path"])
+        if path is None:
+            continue
+        go = asdf.go_executable(item["path"])
+        if not os.path.isfile(go) or not os.access(go, os.X_OK):
+            section["modcache_errors"].append({"path": path, "error": f"版の go の実行ファイル ({display_path(go)}) が無い"})
+            continue
+        measured = du_scan.scan_directory(path, timeout=ctx.timeout)
+        if measured["status"] != du_scan.STATUS_OK:
+            section["modcache_errors"].append({"path": path, "error": measured["error"]})
+            continue
+        unreadable = [p for child in measured["items"] for p in child["unreadable"]] + measured["unreadable"]
+        caches.append({"path": measured["path"], "bytes": measured["bytes"], "unreadable": unreadable,
+                       "kind": asdf.MODCACHE, "tool": item["tool"], "version": item["version"], "references": [],
+                       "packages": []})
+    return _create_list(run, source, [scanned], now, items=versions + caches, section=section)
 
 
 def _number(letter, item):
@@ -370,17 +540,28 @@ def item_view(number, item, result):
             "reason": result["reason"], "record": result["record"], "impact": result["impact"],
             "command": result["command"], "command_text": command_text(result["command"]),
             "process_names": list(result["process_names"]), "dedicated_list": result["dedicated_list"],
-            "unreadable_count": len(item["unreadable"])}
+            "asdf": _asdf_view(item), "unreadable_count": len(item["unreadable"])}
 
 
-def _table(letter, shown, others):
-    lines = [TABLE_HEADER, "| --- | --- | --- | --- | --- |"]
+def _asdf_view(item):
+    """asdf の一覧の項目の、種類・ツール・版・参照しているファイルのすべてのパス・グローバルなパッケージのすべての名前
+    (計画の R26)。asdf の一覧の項目でなければ None。"""
+    if "kind" not in item:
+        return None
+    return {"kind": item["kind"], "tool": item["tool"], "version": item["version"],
+            "references": [display_path(path) for path in item["references"]], "packages": list(item["packages"])}
+
+
+def _table(letter, shown, others, *, packages=False):
+    """一覧の表。packages が真なら、asdf の一覧の表として、列「グローバルなパッケージ」を足す (計画の R26)。"""
+    lines = [ASDF_TABLE_HEADER if packages else TABLE_HEADER, "| --- " * (6 if packages else 5) + "|"]
     for item, result in shown:
+        extra = f" {table_cell(asdf.packages_text(item['packages']))} |" if packages else ""
         lines.append(f"| {_number(letter, item)} | {table_cell(code_span(display_path(item['path'])))} | {format_size(item['bytes'])} | "
-                     f"{table_cell(judgment_label(result))} | {table_cell(result['reason'])} |")
+                     f"{table_cell(judgment_label(result))} | {table_cell(result['reason'])} |{extra}")
     if others:
         total = sum(item["bytes"] for item, _ in others)
-        lines.append(f"| | その他 {len(others)} 項目 | 合計 {format_size(total)} | | |")
+        lines.append(f"| | その他 {len(others)} 項目 | 合計 {format_size(total)} | | |" + (" |" if packages else ""))
     return "\n".join(lines)
 
 
@@ -423,6 +604,55 @@ def _unreadable_notes(letter, data, shown, others):
     return notes
 
 
+def _asdf_scope_note(search):
+    """参照を探した範囲の注記 (計画の R23・R24)。"""
+    dirs = "・".join(code_span(value) for value in search["project_dirs"])
+    text = (f"参照を探した範囲: {code_span('~/.tool-versions')} と、プロジェクトのディレクトリ ({dirs}) の下とその親の "
+            f"{code_span('.tool-versions')}、プロジェクトのディレクトリの下の {code_span('pyvenv.cfg')} (ディレクトリ "
+            f"{code_span('.git')}・{code_span('node_modules')} と、Python の仮想環境の下は探していない)。")
+    names = sorted({name for values in search["legacy_filenames"].values() for name in values})
+    if not search["legacy"]:
+        text += (f"{code_span('~/.asdfrc')} に {code_span('legacy_version_file = yes')} が無いので、{code_span('.nvmrc')} "
+                 "などのほかのツールの版のファイルは読んでいない。")
+    elif names:
+        text += f"ほかのツールの版のファイル ({'・'.join(code_span(name) for name in names)}) も、同じ範囲で読んだ。"
+    else:
+        text += ("ほかのツールの版のファイルを読む設定だが、ファイルの名前を挙げたプラグインは無かった。")
+    return text
+
+
+def _asdf_notes(data):
+    """asdf の一覧の注記 (計画の KTD10)。参照を探した範囲・探索を完了しなかったこと・キャッシュ・読んでいない環境変数。"""
+    section = data["asdf"]
+    search = section["search"]
+    notes = [f"{code_span(display_path(result['path']))} は {format_size(result['bytes'])}。" for result in data["dirs"]
+             if result["status"] == du_scan.STATUS_OK]
+    notes.append(_asdf_scope_note(search))
+    incomplete = "どの版も「消してよい」にせず「確認が要る」にした。"
+    if search["timed_out"]:
+        notes.append(f"参照の探索が、時間の上限 ({search['timeout_seconds']} 秒) までに完了しなかった。{incomplete}")
+    if search["unreadable"]:
+        notes.append(f"参照の探索で、読めなかったディレクトリかファイルが {len(search['unreadable'])} 個ある。{incomplete}"
+                     "読めなかったパスは、依頼すると示す。")
+    if search["failures"]:
+        notes.append(f"参照の探索で、次のものを読めなかった。{incomplete}" + "".join(f" {text}。" for text in search["failures"]))
+    caches = [item for item in data["items"] if item["kind"] == asdf.MODCACHE]
+    if caches:
+        numbers = "・".join(_number(data["letter"], item) for item in caches)
+        notes.append(f"Go の版の使用量は、その版のモジュールのキャッシュ ({numbers}) を含む。版とキャッシュの両方は選べない "
+                     "(キャッシュは版の下のディレクトリのため)。")
+    for entry in section["modcache_errors"]:
+        notes.append(f"{code_span(display_path(entry['path']))} (Go のモジュールのキャッシュ) は、項目にしていない ({entry['error']})。")
+    for entry in section["package_errors"]:
+        notes.append(f"{code_span(display_path(entry['path']))} のグローバルなパッケージを読めなかった ({entry['error']})。"
+                     "表のグローバルなパッケージは空になっている。")
+    for name in search["ignored_env"]:
+        notes.append(f"環境変数 {name} が設定されているが、読んでいない ({code_span('~/.asdfrc')} と "
+                     f"{code_span('.tool-versions')} だけを読む)。")
+    notes.append(ASDF_ENV_NOTE)
+    return notes
+
+
 def _deletable(judged):
     return [(item, result) for item, result in judged if result["judgment"] == "deletable"]
 
@@ -454,14 +684,17 @@ def _deletable_note(letter, judged, all_items):
 
 
 def _unreadable_view(letter, data, shown):
+    """読めなかったパス (KTD4)。search は、asdf の一覧の参照の探索で読めなかったディレクトリとファイル (計画の KTD10)。"""
+    search = data["asdf"]["search"]["unreadable"] if "asdf" in data else []
     return {"items": [{"number": _number(letter, item), "display": display_path(item["path"]),
                        "paths": [display_path(path) for path in item["unreadable"]]}
                       for item, _ in shown if item["unreadable"]],
-            "unmapped": [display_path(path) for result in data["dirs"] for path in result["unreadable"]]}
+            "unmapped": [display_path(path) for result in data["dirs"] for path in result["unreadable"]],
+            "search": [display_path(path) for path in search]}
 
 
 def _source_view(source):
-    if source["kind"] == "item":
+    if source["kind"] != "scan_dirs":
         return {**source, "display": display_path(source["path"])}
     return dict(source)
 
@@ -473,13 +706,14 @@ _EMPTY_VIEW = {"letter": None, "created_at": None, "source": None, "table": None
 def _view(data, ctx, *, all_items=False, unreadable=False):
     """一覧の出力。判定は、その時の設定・記録・判定表から求める (KTD17)。"""
     letter = data["letter"]
-    judged = [(item, ctx.judge(item["path"])) for item in data["items"]]
+    judged = [(item, ctx.judge_item(data, item)) for item in data["items"]]
     shown, others = (judged, []) if all_items else (judged[:SHOWN], judged[SHOWN:])
     hidden_deletable = _deletable(others)
-    notes = (_dir_notes(data) + _unreadable_notes(letter, data, shown, others) + [DU_NOTE]
-             + _deletable_note(letter, judged, all_items))
+    is_asdf = data["source"]["kind"] == "asdf"
+    head = _asdf_notes(data) if is_asdf else _dir_notes(data)
+    notes = head + _unreadable_notes(letter, data, shown, others) + [DU_NOTE] + _deletable_note(letter, judged, all_items)
     return {"letter": letter, "created_at": data["created_at"], "source": _source_view(data["source"]),
-            "table": _table(letter, shown, others), "notes": notes,
+            "table": _table(letter, shown, others, packages=is_asdf), "notes": notes,
             "items": [item_view(_number(letter, item), item, result) for item, result in shown],
             "others": {"count": len(others), "bytes": sum(item["bytes"] for item, _ in others),
                        "size": format_size(sum(item["bytes"] for item, _ in others)),
@@ -489,9 +723,11 @@ def _view(data, ctx, *, all_items=False, unreadable=False):
             "unreadable": _unreadable_view(letter, data, shown) if unreadable else None}
 
 
-def scan(run, item=None, *, now=None):
+def scan(run, item=None, *, now=None, clock=time.monotonic):
     """サブコマンド scan。item (番号) が無ければ、設定の調べるディレクトリを調べて最初の一覧を作る。item があれば、その項目の
-    1 つ下の階層を調べて一覧を作る。専用の一覧の項目 (KTD5) なら、一覧を作らずに専用の一覧の種類を返す (専用の一覧は U10〜U12)。
+    1 つ下の階層を調べて一覧を作る。asdf のデータの場所の installs かツールのディレクトリなら、asdf の一覧を作る (計画の R26)。
+    ほかの専用の一覧の項目 (KTD5) なら、一覧を作らずに専用の一覧の種類を返す (Docker とアプリの worktree は U11・U12)。
+    clock は、asdf の参照の探索の時間の上限に使う時計。
 
     同じものをもう一度調べると、そのたびに新しい一覧を作る (R5)。結果を出せた調べるディレクトリが無いときと、項目の下の階層を
     調べて結果を出せなかったときは、一覧を作らない (R4)。
@@ -508,9 +744,15 @@ def scan(run, item=None, *, now=None):
                                 + [f"{display_path(result['path'])}: {result['error']}" for result in results])
             source = {"kind": "scan_dirs"}
         else:
-            [(number, entry)] = Lists(run).resolve([item])
-            result = ctx.judge(entry["path"])
+            lists = Lists(run)
+            [(number, entry)] = lists.resolve([item])
+            result = lists.judge(ctx, number, entry)
             base["item"] = item_view(number, entry, result)
+            kind = ctx.env.asdf.kind(os.path.realpath(entry["path"]))
+            if result["dedicated_list"] == "asdf" and kind is not None:
+                _next_letter(run)
+                data = _create_asdf_list(run, ctx, number, entry, kind, now, clock)
+                return {"status": "ok", **base, "dedicated_list": "asdf", **_view(data, ctx), "errors": []}
             if result["dedicated_list"] is not None:
                 return {"status": "ok", **base, "dedicated_list": result["dedicated_list"], **_EMPTY_VIEW, "errors": []}
             _next_letter(run)
@@ -660,7 +902,7 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
             if not isinstance(all_deletable, str) or not _LETTER.match(all_deletable):
                 raise Rejected([f"一覧の英字 ({all_deletable!r}) が、大文字の英字 1 つでない"])
             data = lists.get(all_deletable)
-            judged = [(item, ctx.judge(item["path"])) for item in data["items"]]
+            judged = [(item, ctx.judge_item(data, item)) for item in data["items"]]
             scope = judged if include_others else judged[:SHOWN]
             candidates = [(_number(all_deletable, item), item) for item, _ in _deletable(scope)]
             if not include_others:
@@ -683,7 +925,7 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
                 base["rejected"].append({**_short(number, path), "reasons": [
                     f"親のディレクトリの {parent['number']} ({display_path(parent['path'])}) を選んでいる"]})
                 continue
-            result = ctx.judge(path)
+            result = lists.judge(ctx, number, item)
             reasons = blockers(path, result, ctx, clock)
             if reasons:
                 base["rejected"].append({**_short(number, path), "reasons": [r["reason"] for r in reasons]})
@@ -755,11 +997,13 @@ def select_show(run):
         check_run(run)
         ctx = load_context()
         selected = read_selection(run)
+        lists = Lists(run)
         views = []
         lines = ["| 番号 | パス | 使用量 | 判定 |", "| --- | --- | --- | --- |"]
         for entry in selected:
-            result = ctx.judge(entry["path"])
-            views.append(item_view(entry["number"], {**entry, "unreadable": []}, result))
+            listed = lists.entry(entry["number"], entry["path"])
+            result = lists.judge(ctx, entry["number"], listed)
+            views.append(item_view(entry["number"], {**listed, "bytes": entry["bytes"], "unreadable": []}, result))
             lines.append(f"| {entry['number']} | {table_cell(code_span(display_path(entry['path'])))} | {format_size(entry['bytes'])} | "
                          f"{table_cell(judgment_label(result))} |")
         for view in views:
@@ -810,8 +1054,12 @@ def judge_set(run, number, input_file, *, today=None):
     try:
         check_run(run)
         ctx = load_context()
-        [(text, item)] = Lists(run).resolve([number])
-        result = ctx.judge(item["path"])
+        lists = Lists(run)
+        [(text, item)] = lists.resolve([number])
+        if lists.get(text[0])["source"]["kind"] == "asdf":
+            raise Rejected([f"{text} ({display_path(item['path'])}) は asdf の一覧の項目で、判定は参照の有無で決まっているので、"
+                            "Claude の判定を記録しない"])
+        result = lists.judge(ctx, text, item)
         error = _judge_set_error(text, item["path"], result)
         if error:
             raise Rejected([error])
@@ -822,18 +1070,28 @@ def judge_set(run, number, input_file, *, today=None):
         if recorded["status"] != "ok":
             raise Rejected(recorded["errors"])
         after = load_context()
-        return {"status": "ok", **base, "item": item_view(text, item, after.judge(item["path"])),
+        return {"status": "ok", **base, "item": item_view(text, item, lists.judge(after, text, item)),
                 "record": recorded["record"], "previous": recorded["previous"], "errors": []}
     except Rejected as e:
         return {"status": "unsatisfied", **base, "errors": e.errors}
 
 
 def add_keep(run, number, input_file):
-    """サブコマンド records add に引数 --run と --item を付けたとき。番号の項目を、利用者の「残す」として記録する (KTD3)。"""
+    """サブコマンド records add に引数 --run と --item を付けたとき。番号の項目を、利用者の「残す」として記録する (KTD3)。
+
+    asdf の一覧の版の項目は、ツールと版の組 (対象の種類 asdf-version) として記録し、ほかの項目 (Go のモジュールのキャッシュの
+    項目を含む) は、ディレクトリとして記録する (計画の KTD3)。
+    """
     try:
         check_run(run)
-        [(_, item)] = Lists(run).resolve([number])
+        lists = Lists(run)
+        [(text, item)] = lists.resolve([number])
+        is_asdf = lists.get(text[0])["source"]["kind"] == "asdf"
     except Rejected as e:
         return {"status": "unsatisfied", "record": None, "previous": None, "path": records.path(), "errors": e.errors,
                 "display": None}
-    return records.add_from_file(input_file, item_path=item["path"])
+    if is_asdf and item["kind"] == asdf.VERSION:
+        target = {"kind": "asdf-version", "tool": item["tool"], "version": item["version"]}
+    else:
+        target = {"kind": "directory", "path": item["path"]}
+    return records.add_from_file(input_file, item_target=target)

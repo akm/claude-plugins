@@ -188,7 +188,7 @@ class FirstListTest(ListsCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(shown["unreadable"], {"items": [{"number": "A1", "display": "~/Library/Caches/app00",
                                                           "paths": ["~/Library/Caches/app00/Data"]}],
-                                               "unmapped": ["~/Library/Caches/hidden"]})
+                                               "unmapped": ["~/Library/Caches/hidden"], "search": []})
 
     def test_direct_files_note(self):
         """調べたディレクトリごとに、使用量と、項目に入らない使用量 (直下のファイルなど) を注記に示す (計画の R5)。"""
@@ -294,15 +294,16 @@ class ItemListTest(ListsCase):
         self.assertEqual(shown["items"][0]["number"], "A1")
 
     def test_dedicated_list_item(self):
-        """専用の一覧を持つ項目を指定すると、下の階層を調べずに専用の一覧の種類を返す (計画の KTD5。専用の一覧そのものは U10〜U12)。"""
-        asdf = self.make_dir("user-home", ".asdf")
-        self.make_dir("user-home", ".asdf", "installs")
-        self.write_config(["~/.asdf"])
-        self.du_responses([self.du(asdf, [("installs", 100)])])
+        """専用の一覧を持つ項目を指定すると、下の階層を調べずに専用の一覧の種類を返す (計画の KTD5。Docker の一覧は U11。
+        asdf の一覧のテストは、ファイル tests/test_asdf.py)。"""
+        containers = self.make_dir("user-home", "Library", "Containers")
+        self.make_dir("user-home", "Library", "Containers", "com.docker.docker")
+        self.write_config(["~/Library/Containers"])
+        self.du_responses([self.du(containers, [("com.docker.docker", 100)])])
         run = self.start()
         self.scan_ok(run)
         payload = self.scan_ok(run, "--item", "A1")
-        self.assertEqual(payload["dedicated_list"], "asdf")
+        self.assertEqual(payload["dedicated_list"], "docker")
         self.assertIsNone(payload["letter"])
         self.assertEqual(payload["item"]["number"], "A1")
         self.assertFalse(os.path.exists(self.list_file(run, "B")))
@@ -498,8 +499,22 @@ class SelectionBlockerTest(ListsCase):
         self.assertIn("Claude Desktop のディレクトリ", self.reasons("Library")[0])
 
     def test_contains_keep_table_row(self):
-        """判定表の判定が「残す」の行に一致するディレクトリを含む親は選べない。"""
+        """判定表の判定が「残す」の行に一致するディレクトリを含む親は選べない。asdf のデータの場所を別の場所にして、
+        ~/.asdf/installs が判定表の行 ~/.asdf/installs だけに一致するようにする。"""
+        saved = os.environ.get("ASDF_DATA_DIR")
+        self.addCleanup(lambda: os.environ.pop("ASDF_DATA_DIR", None) if saved is None
+                        else os.environ.__setitem__("ASDF_DATA_DIR", saved))
+        os.environ["ASDF_DATA_DIR"] = self.make_dir("asdf-data")
         self.assertIn("判定表の判定が「残す」", self.reasons(".asdf")[0])
+
+    def test_contains_asdf_installs(self):
+        """asdf のデータの場所の installs を含む親は選べない (計画の R12・R26)。"""
+        saved = os.environ.pop("ASDF_DATA_DIR", None)
+        if saved is not None:
+            self.addCleanup(os.environ.__setitem__, "ASDF_DATA_DIR", saved)
+        self.assertEqual(self.reasons(".asdf"),
+                         [f"下に、asdf がインストールした版のディレクトリ ({self.user_home}/.asdf/installs) がある "
+                          "(版は、asdf の一覧で判定する)"], "判定表の行と同じディレクトリの理由は、1 つだけ示す")
 
     def test_contains_keep_record(self):
         """記録の「残す」のディレクトリを含む親は選べない。"""

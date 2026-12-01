@@ -195,16 +195,18 @@ _BACKGROUND = ("Bash ツールの時間の上限より長くかかることが�
 _RUN_HELP = "run start が出力したトリアージの ID (YYYYMMDD-HHMMSS)"
 
 _ITEM_FIELDS = ("number, path, display, bytes, size, judgment, judgment_label, reason,\n"
-                "                   record, impact, command, command_text, process_names, dedicated_list, unreadable_count")
+                "                   record, impact, command, command_text, process_names, dedicated_list, asdf, unreadable_count")
 
 _LIST_OUTPUT = (
     "  letter           一覧の英字。一覧が無いときは null\n"
     "  created_at       一覧を作った時刻\n"
-    "  source           何を調べた一覧か。{kind: scan_dirs} か {kind: item, number, path, display}\n"
+    "  source           何を調べた一覧か。{kind: scan_dirs} か {kind: item か asdf, number, path, display}\n"
     "  table            一覧の表 (Markdown)。スキルはそのまま示す\n"
     "  notes            表の下に示す注記の配列 (調べたディレクトリごとの使用量・読めなかったディレクトリなど)。スキルはそのまま示す\n"
     f"  items            表に示した項目の配列。要素は {{{_ITEM_FIELDS}}}。\n"
-    "                   judgment は deletable・review・keep か null (判定なし)。impact と command_text は表に出さない\n"
+    "                   judgment は deletable・review・keep か null (判定なし)。impact と command_text は表に出さない。\n"
+    "                   asdf は、asdf の一覧の項目なら {kind (version か modcache), tool, version, references (参照している\n"
+    "                   ファイルのすべてのパス), packages (グローバルなパッケージのすべての名前)}、ほかは null\n"
     "  others           その他の行 {count, bytes, size, deletable_count, deletable_bytes, unreadable_count}。無ければ null\n")
 
 _LISTS_UNSATISFIED = ("トリアージ・一覧・番号が無いか形が違う・設定か記録 (records.json) が無いか壊れている・\n"
@@ -262,7 +264,8 @@ def build_parser():
 
     p = _add(g, "add", cmd_records_add,
              "引数 --input-file の JSON のファイルの対象を、利用者の「残す」として記録する。引数 --run と --item で一覧の項目を\n"
-             "指定すると、入力に target を書かず、その項目のディレクトリを対象にする。同じ対象の記録があれば置き換え、\n"
+             "指定すると、入力に target を書かず、その項目のディレクトリ (asdf の一覧の版の項目は、ツールと版の組) を対象にする。\n"
+             "同じ対象の記録があれば置き換え、\n"
              "判定・だれが決めたか・日付 (と、入力に書いたときは理由) だけを変える。入力の様式と検査の内容は、文書\n"
              "references/files.md の節「records add の入力」にある。ディレクトリの記録には設定 (config.json) が要る。\n"
              "誤りはすべて errors に書き、1 つでもあれば何も記録しない",
@@ -279,7 +282,8 @@ def build_parser():
                    help="Claude が Write ツールで書いた入力の JSON のファイル (config show の inputs_dir の下に置く)")
     p.add_argument("--run", help=f"{_RUN_HELP}。--item と一緒に指定する")
     p.add_argument("--item", metavar="番号",
-                   help="記録する一覧の項目の番号 (例: A3)。指定すると、入力に target を書かず、この項目のディレクトリを記録する")
+                   help="記録する一覧の項目の番号 (例: A3)。指定すると、入力に target を書かず、この項目のディレクトリ (asdf の"
+                        "一覧の版の項目は、ツールと版の組) を記録する")
 
     p = _add(g, "remove", cmd_records_remove,
              "records list で表示した一覧の番号の記録を消す。一覧を表示した後に記録が変わっていれば (一覧の ID が違えば)、\n"
@@ -305,12 +309,16 @@ def build_parser():
     p = _add(groups, "scan", cmd_scan,
              "調べるディレクトリ (設定の scan_dirs) を du で調べ、1 つ下の階層の項目を使用量の多い順に並べた、最初の一覧 (英字 A) を\n"
              "作る。引数 --item で一覧の項目を指定すると、その 1 つ下の階層を調べて、次の英字の一覧を作る。同じものをもう一度\n"
-             "調べると、そのたびに新しい一覧を作る。一覧は 1 つのトリアージで 26 個 (A〜Z) まで。専用の一覧の項目 (~/.asdf/installs\n"
-             "など) を指定すると、一覧を作らずに dedicated_list を返す。結果を出せた調べるディレクトリが無いときと、--item の項目の\n"
-             "下の階層を調べられなかったときは、一覧を作らない。\n"
-             f"調べるディレクトリごとに時間の上限 (設定の timeout_seconds 秒) があり、全体では\n{_BACKGROUND}",
+             "調べると、そのたびに新しい一覧を作る。一覧は 1 つのトリアージで 26 個 (A〜Z) まで。asdf のデータの場所の installs か\n"
+             "その下のツールのディレクトリを指定すると、du で版を調べ、プロジェクトのディレクトリ (設定の project_dirs) から版の\n"
+             "参照を探して、asdf の一覧を作る。ほかの専用の一覧の項目 (~/Library/Containers/com.docker.docker など) を指定すると、\n"
+             "一覧を作らずに dedicated_list を返す。結果を出せた調べるディレクトリが無いときと、--item の項目の下の階層を\n"
+             "調べられなかったときは、一覧を作らない。\n"
+             "調べるディレクトリごとと、asdf の参照の探索に時間の上限 (設定の timeout_seconds 秒) があり、全体では\n"
+             f"{_BACKGROUND}",
              "  run              トリアージの ID\n"
-             "  dedicated_list   --item の項目が専用の一覧の項目なら、その種類 (asdf・docker・worktree)。ほかは null\n"
+             "  dedicated_list   --item の項目が専用の一覧の項目なら、その種類 (asdf・docker・worktree)。asdf なら、asdf の一覧を\n"
+             "                   作り、その一覧を letter・table などに出力する。ほかは null\n"
              "  item             --item の項目 (items の要素と同じ形)。--item が無いときと、番号が無いときは null\n"
              + _LIST_OUTPUT +
              "  unreadable       null (読めなかったパスは list show の --unreadable で出力する)\n"
@@ -328,8 +336,9 @@ def build_parser():
              "多い順に 30 項目を示し、残りをその他の行にまとめる。--all を付けると、すべての項目を示す",
              "  run              トリアージの ID\n"
              + _LIST_OUTPUT +
-             "  unreadable       --unreadable のときだけ、{items: [{number, display, paths}], unmapped}。表に示した項目 (--all なら\n"
-             "                   すべての項目) の読めなかったパスと、どの項目にも入らない読めなかったパス。ほかは null\n"
+             "  unreadable       --unreadable のときだけ、{items: [{number, display, paths}], unmapped, search}。表に示した項目\n"
+             "                   (--all ならすべての項目) の読めなかったパスと、どの項目にも入らない読めなかったパスと、asdf の\n"
+             "                   一覧の参照の探索で読めなかったディレクトリとファイル (ほかの一覧は空の配列)。ほかは null\n"
              "  errors           表示しなかった理由の配列",
              _exit_help("表示した", _LISTS_UNSATISFIED))
     p.add_argument("--run", required=True, help=_RUN_HELP)
@@ -414,7 +423,8 @@ def build_parser():
              "選んだ項目から、削除のシェルスクリプト (トリアージのディレクトリのファイル disk-usage-triage-delete.sh) を作る。\n"
              "利用者が中身を確認してから端末で実行するもので、Claude は実行しない。選んだ項目ごとに、判定を求め直し、select add と\n"
              "同じ選べない理由の検査をもう一度行い、選べない項目は入れずに理由を excluded に書く (選んだ項目からは外さない)。\n"
-             "入れたディレクトリの項目は、今の判定が判定表の「消してよい」の項目を除いて、利用者の「消してよい」として記録する。\n"
+             "入れたディレクトリの項目は、今の判定が判定表の「消してよい」の項目と asdf の一覧の項目を除いて、利用者の\n"
+             "「消してよい」として記録する。asdf の shim を経由するツールのコマンドには、PATH の shim から asdf の版を指定する。\n"
              "通常の実行をする前 (結果のファイルが無い間) は作り直せ、作り直すと削除のシェルスクリプトを置き換える。\n"
              "様式と削除のシェルスクリプトの振る舞いは、文書 references/files.md の節「削除のシェルスクリプト」にある。\n"
              "項目の下にアプリの worktree があるかを、項目ごとに時間の上限 (設定の timeout_seconds 秒) の中で探すので、全体では\n"
@@ -426,7 +436,8 @@ def build_parser():
              "                   ツールの入力には書かない\n"
              "  table            入れた項目の表 (Markdown。実行する順)。スキルはそのまま示す。作らなかったときは null\n"
              "  items            入れた項目の配列 (実行する順)。要素は {order, number, path, display, bytes, size, judgment,\n"
-             "                   judgment_label, reason, kind (tool か rm), command_text, impact, process_names, claude_command}\n"
+             "                   judgment_label, reason, kind (tool・rm・asdf), command_text, impact, process_names, claude_command,\n"
+             "                   asdf_pins (asdf の版の指定の配列。要素は {tool, version, env (環境変数の名前), reason})}\n"
              "  claude_commands  Claude が書いたコマンドの項目の配列。要素は {number, display, command_text, impact, reason,\n"
              "                   decided_on}\n"
              "  excluded         入れなかった項目の配列。要素は {number, display, reasons (理由の配列)}\n"

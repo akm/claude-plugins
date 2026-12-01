@@ -528,21 +528,22 @@ def add_input_errors(data, with_target=True):
     return errors
 
 
-def add_from_file(input_file, item_path=None):
+def add_from_file(input_file, item_target=None):
     """サブコマンド records add。入力のファイルの「残す」を記録する。返り値には display (記録した対象を示す文字列) を足す。
 
-    item_path は、対象を一覧の番号で指定したとき (引数 --run と --item) に、モジュール lists が一覧のファイルから求めた項目の
-    ディレクトリの絶対パス。そのときは、入力に target を書かせず、この項目のディレクトリを対象にする (計画の KTD3)。
+    item_target は、対象を一覧の番号で指定したとき (引数 --run と --item) に、モジュール lists が一覧のファイルから求めた
+    項目の対象 (ディレクトリか、asdf の一覧の版のツールと版の組)。そのときは、入力に target を書かせず、この対象を記録する
+    (計画の KTD3)。
     """
     from . import config
 
     data, errors = read_input(input_file)
     if not errors:
-        errors = add_input_errors(data, with_target=item_path is None)
+        errors = add_input_errors(data, with_target=item_target is None)
     env = None
     target = None
     if not errors:
-        target = data["target"] if item_path is None else {"kind": "directory", "path": item_path}
+        target = data["target"] if item_target is None else item_target
     if not errors and isinstance(target, dict) and target.get("kind") == "directory":
         try:
             current = config.load()

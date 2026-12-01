@@ -304,6 +304,43 @@ class PathTest(OutputCase):
         self.assertEqual(self.du_calls(), [])
 
 
+class DepthTwoTest(OutputCase):
+    """2 つ下の階層を項目にする調べ方 (asdf の installs の版。計画の KTD10)。"""
+
+    def respond_two(self, stdout, stderr="", exit_code=0):
+        self.du_responses([{"args": ["-k", "-d", "2", self.dir], "stdout": stdout, "stderr": stderr, "exit": exit_code}])
+
+    def test_items_are_two_levels_below(self):
+        """2 つ下の階層のディレクトリを項目にし、1 つ下の階層の行は項目にしない。"""
+        self.respond_two(f"40\t{self.dir}/golang/1.24.5\n8\t{self.dir}/golang/1.25.4\n50\t{self.dir}/golang\n"
+                         f"0\t{self.dir}/empty\n60\t{self.dir}\n")
+        result = scan.scan_directory(self.dir, timeout=30, depth=2)
+        self.assertEqual(result["status"], scan.STATUS_OK)
+        self.assertEqual([item["path"] for item in result["items"]],
+                         [f"{self.dir}/golang/1.24.5", f"{self.dir}/golang/1.25.4"])
+        self.assertEqual(result["bytes"], 60 * KIB)
+        self.assertEqual(self.du_calls()[0]["args"], ["-k", "-d", "2", self.dir])
+
+    def test_unreadable_paths(self):
+        """読めなかったパスを、2 つ下の階層の項目に対応させる。1 つ下の階層のディレクトリそのものが読めないときは、
+        どの項目にも入らない読めなかったパスにする。"""
+        self.respond_two(f"40\t{self.dir}/golang/1.24.5\n50\t{self.dir}/golang\n60\t{self.dir}\n",
+                         f"du: {self.dir}/golang/1.24.5/pkg: Permission denied\ndu: {self.dir}/locked: Permission denied\n", 1)
+        result = scan.scan_directory(self.dir, timeout=30, depth=2)
+        self.assertEqual(result["items"][0]["unreadable"], [f"{self.dir}/golang/1.24.5/pkg"])
+        self.assertEqual(result["unreadable"], [f"{self.dir}/locked"])
+
+    def test_deeper_path_is_an_error(self):
+        self.respond_two(f"4\t{self.dir}/a/b/c\n8\t{self.dir}\n")
+        result = scan.scan_directory(self.dir, timeout=30, depth=2)
+        self.assertEqual(result["status"], scan.STATUS_FAILED)
+        self.assertIn("その 2 つ下までの階層", result["error"])
+
+    def test_other_depth_is_a_programming_error(self):
+        with self.assertRaises(ValueError):
+            scan.scan_directory(self.dir, timeout=30, depth=3)
+
+
 class RunTest(FakeDuCase):
 
     def test_timeout_and_other_directories(self):
