@@ -17,10 +17,11 @@ import unittest
 from unittest import mock
 
 from test_judge import FakeClock
-from test_lists import ListsCase, table_rows, user_record
+from test_lists import ListsCase, table_rows
+from test_script import FAKEBIN, ScriptCase
 from triage_case import HERE, TriageCase
 
-from disk_usage_triage import asdf, judge, lists  # noqa: E402
+from disk_usage_triage import asdf, judge, lists, script  # noqa: E402
 
 TODAY = datetime.date.today().isoformat()
 
@@ -670,6 +671,152 @@ class AsdfProtectionTest(AsdfListCase):
             self.assertIn("保護の一覧にある", item["reason"])
             selected = lists.select_add(run, [item["number"]])
             self.assertIn("保護の一覧にある", selected["rejected"][0]["reasons"][0])
+
+
+class AsdfScriptCase(AsdfListCase, ScriptCase):
+    """asdf の一覧の項目を削除のシェルスクリプトに入れる (計画の R26・R27・R39・R43)。
+
+    調べるディレクトリは ~/.asdf と ~/Library/Caches。最初の一覧は A1 が ~/.asdf/installs、A2 が ~/Library/Caches/go-build (判定表の
+    go clean -cache)。asdf の一覧 B は、B1 golang 1.24.5 (確認が要る)・B2 golang 1.25.4・B3 golang 1.24.5 のモジュールのキャッシュ・
+    B4 nodejs 22.1.0。偽の asdf (ファイル tests/fakebin/asdf) は版のディレクトリを消し、Go の版の go は偽のツールのコマンドにする。
+    """
+
+    def setUp(self):
+        super().setUp()
+        os.symlink(os.path.join(FAKEBIN, "asdf"), os.path.join(self.bin, "asdf"))
+        self.asdf_log = os.path.join(self.root, "asdf.log")
+        go = os.path.join(self.versions[("golang", "1.24.5")], "go", "bin", "go")
+        os.remove(go)
+        os.symlink(os.path.join(FAKEBIN, "tool"), go)
+        self.write_asdf_config(["~/.asdf", "~/Library/Caches"])
+        self.shims = self.make_dir("user-home", ".asdf", "shims")
+        self.cli_env = {**os.environ, "PATH": f"{self.shims}:{os.environ['PATH']}"}
+
+    def shim(self, command, *lines):
+        path = write(os.path.join(self.shims, command),
+                     "#!/usr/bin/env bash\n" + "".join(f"# asdf-plugin: {tool} {version}\n" for tool, version in lines))
+        os.chmod(path, 0o755)
+
+    def prepare_asdf(self, *numbers):
+        """最初の一覧と asdf の一覧を作り、numbers の項目を選ぶ。返り値はトリアージの ID。"""
+        self.du_responses([self.du(self.data_dir, [("installs", 6000)]), self.du(self.caches, [("go-build", 4000)]),
+                           self.du_installs(), self.du_mod()])
+        run = self.start()
+        self.scan_ok(run)
+        self.scan_ok(run, "--item", "A1")
+        self.select(run, *numbers)
+        return run
+
+    def create_asdf(self, run):
+        code, payload, stderr = self.cli("script", "create", "--run", run, env=self.cli_env)
+        self.assertEqual(code, 0, f"{stderr}\n{json.dumps(payload, ensure_ascii=False, indent=1)}")
+        return payload
+
+    def script_env(self, **extra):
+        return super().script_env(FAKE_ASDF_LOG=self.asdf_log, **extra)
+
+    def asdf_calls(self):
+        if not os.path.exists(self.asdf_log):
+            return []
+        with open(self.asdf_log, encoding="utf-8") as f:
+            return [line.rstrip("\n").split("\t") for line in f]
+
+
+class AsdfScriptTest(AsdfScriptCase):
+
+    def test_uninstall_modcache_and_pin(self):
+        """asdf uninstall は rm より後に並び、Go のモジュールのキャッシュは版の go を絶対パスで呼ぶ。shim を経由するツールの
+        コマンドには、残る最も新しい版を指定する (shim に残ったインストールされていない版の行は使わない)。"""
+        self.shim("go", ("golang", "1.25.1"), ("golang", "1.24.5"), ("golang", "1.25.4"))
+        run = self.prepare_asdf("A2", "B2", "B3")
+        payload = self.create_asdf(run)
+        self.assertEqual([(item["number"], item["kind"]) for item in payload["items"]],
+                         [("A2", "tool"), ("B3", "tool"), ("B2", "asdf")])
+        go_build, cache, version = payload["items"]
+        self.assertEqual(go_build["command_text"],
+                         f"/usr/bin/env GOCACHE={self.caches}/go-build ASDF_GOLANG_VERSION=1.24.5 go clean -cache")
+        self.assertEqual(go_build["asdf_pins"], [{"tool": "golang", "version": "1.24.5", "env": "ASDF_GOLANG_VERSION",
+                                                  "reason": "~/.tool-versions に golang が無いため"}])
+        go = os.path.join(self.versions[("golang", "1.24.5")], "go", "bin", "go")
+        self.assertEqual(cache["command_text"], f"/usr/bin/env GOMODCACHE={self.mod} {go} clean -modcache")
+        self.assertEqual(cache["asdf_pins"], [])
+        self.assertEqual(version["command_text"], "asdf uninstall golang 1.25.4")
+        self.assertEqual(payload["recorded"], [], "asdf の一覧の項目は記録しない (計画の R21)")
+        self.assertFalse(os.path.exists(os.path.join(self.home, "records.json")))
+        text = self.script_text(run)
+        self.assertLess(text.index(". ツールのコマンド ---"), text.index(". asdf uninstall ---"))
+        self.assertIn("#     asdf の版の指定: golang 1.24.5 (~/.tool-versions に golang が無いため)", text)
+        self.assertIn("#     消えるグローバルなパッケージ: gopls", text)
+        self.assertIn(f"item B2 {self.versions[('golang', '1.25.4')]} '' 0 \\\n  asdf uninstall golang 1.25.4", text)
+        with open(self.run_file(run, script.BEFORE), encoding="utf-8") as f:
+            before = json.load(f)
+        self.assertEqual(script.before_errors(before), [])
+        self.assertEqual([item["kind"] for item in before["items"]], ["tool", "tool", "asdf"])
+
+        code, output = self.run_terminal(run, "3")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.asdf_calls(), [["uninstall", "golang", "1.25.4"]])
+        self.assertFalse(os.path.exists(self.versions[("golang", "1.25.4")]))
+        calls = self.tool_calls()
+        self.assertEqual([(call["name"], call["args"]) for call in calls],
+                         [("go", ["clean", "-cache"]), ("go", ["clean", "-modcache"])])
+        self.assertEqual(calls[1]["env"]["GOMODCACHE"], self.mod)
+
+        # 比較 (計画の R46)。asdf uninstall で消えた版は「無い」になり、消した量に入る
+        self.du_responses([self.du(os.path.join(self.caches, "go-build"), []), self.du_mod()])
+        code, compared, stderr = self.cli("compare", "--run", run)
+        self.assertEqual(code, 0, stderr)
+        rows = {row[1]: row for row in table_rows(compared["table"])}
+        self.assertEqual(rows["B2"][4:], ["無い", "成功"])
+        # 偽の du は、go-build を 0、キャッシュを作った時と同じ使用量と答えるので、消した量は B2 と A2 の使用量の合計
+        self.assertEqual(compared["summary"]["deleted"], (2000 + 4000) * 1024)
+
+    def test_no_remaining_version_pins_a_removed_one(self):
+        """残る版が無いときは、asdf uninstall する版のうち最も新しい版を指定し、ツールのコマンドを先に実行する。"""
+        self.shim("go", ("golang", "1.25.4"))
+        run = self.prepare_asdf("A2", "B2")
+        payload = self.create_asdf(run)
+        [pin] = payload["items"][0]["asdf_pins"]
+        self.assertEqual(pin["version"], "1.25.4")
+        self.assertIn("残る版が無いので、asdf uninstall する版を指定する", pin["reason"])
+        self.assertEqual([item["kind"] for item in payload["items"]], ["tool", "asdf"])
+
+    def test_home_tool_versions_needs_no_pin(self):
+        self.shim("go", ("golang", "1.24.5"))
+        write(os.path.join(self.user_home, ".tool-versions"), "golang 1.24.5\n")
+        run = self.prepare_asdf("A2")
+        self.assertEqual(self.create_asdf(run)["items"][0]["asdf_pins"], [])
+
+    def test_missing_version_directory_is_skipped(self):
+        """もう一度実行するとき、版のディレクトリが無ければ、asdf uninstall を実行せずに skipped を書く (計画の R39・R41)。"""
+        run = self.prepare_asdf("B2", "B4")
+        self.create_asdf(run)
+        code, output = self.run_terminal(run, "2", FAKE_ASDF_EXIT="1")
+        self.assertEqual(code, 1, output)
+        shutil.rmtree(self.versions[("golang", "1.25.4")])
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        last = [row for row in self.results(run) if row[0] == "item"][-2:]
+        self.assertEqual([(row[1], row[2]) for row in last], [("B2", "skipped"), ("B4", "ok")])
+        self.assertEqual(last[0][5], "前の実行の後に無くなった")
+        self.assertEqual(self.asdf_calls()[-1], ["uninstall", "nodejs", "22.1.0"])
+
+    def test_recheck_of_asdf_uninstall(self):
+        """asdf uninstall の再確認は、シンボリックリンクではないディレクトリであることだけ。入れ直した版 (inode 番号が違う) も
+        消す (計画の R39)。"""
+        run = self.prepare_asdf("B2", "B4")
+        self.create_asdf(run)
+        golang = self.versions[("golang", "1.25.4")]
+        shutil.rmtree(golang)
+        os.makedirs(golang)
+        nodejs = self.versions[("nodejs", "22.1.0")]
+        shutil.rmtree(nodejs)
+        os.symlink(golang, nodejs)
+        completed = self.dry_run(run)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("再確認に合った項目: 1・合わなかった項目: 1", completed.stdout)
+        self.assertIn("B4", completed.stdout.split("再確認に合わなかった項目", 1)[1])
+        self.assertIn("シンボリックリンク", completed.stdout)
 
 
 if __name__ == "__main__":

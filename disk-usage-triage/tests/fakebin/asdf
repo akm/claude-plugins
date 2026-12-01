@@ -1,0 +1,21 @@
+#!/bin/sh
+# テストで、asdf の代わりに実行する偽のコマンド (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U10)。
+# 削除のシェルスクリプトは、asdf の一覧の版を asdf uninstall <ツール> <版> で消す (計画の R26)。テストは、名前が asdf の
+# シンボリックリンクをこのファイルに向け、そのリンクがあるディレクトリを環境変数 PATH の先頭に足す。
+# - FAKE_ASDF_LOG: 呼び出しごとに、タブで区切った引数の 1 行を追記するファイル
+# - FAKE_ASDF_EXIT: 終了コード (デフォルトは 0)。0 でなければ、何も消さない
+# asdf uninstall <ツール> <版> で、終了コードが 0 なら、asdf のデータの場所 (環境変数 ASDF_DATA_DIR、無ければ ~/.asdf) の
+# installs/<ツール>/<版> を消す。
+if [ -n "${FAKE_ASDF_LOG:-}" ]; then
+  first=1
+  for arg in "$@"; do
+    if [ "$first" -eq 1 ]; then printf '%s' "$arg"; first=0; else printf '\t%s' "$arg"; fi
+  done >> "$FAKE_ASDF_LOG"
+  printf '\n' >> "$FAKE_ASDF_LOG"
+fi
+code="${FAKE_ASDF_EXIT:-0}"
+if [ "$code" -eq 0 ] && [ "${1:-}" = uninstall ] && [ "$#" -eq 3 ]; then
+  /bin/rm -rf -- "${ASDF_DATA_DIR:-$HOME/.asdf}/installs/$2/$3"
+  echo "fake-asdf: $2 $3 を消した"
+fi
+exit "$code"

@@ -1,5 +1,5 @@
 """削除のシェルスクリプト (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の R10・R12・R15〜R17・R20・R21・
-R37〜R44・KD1・KD13・KTD6・KTD7・KTD13・KTD15・KTD17)。
+R26・R27・R37〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD13・KTD15・KTD17)。
 
 選んだ項目から削除のシェルスクリプト (ファイル `disk-usage-triage-delete.sh`) を作り、トリアージのディレクトリに書く。利用者が
 中身を確認してから端末で実行し、Claude は実行しない (計画の KD1)。ファイルの様式と削除のシェルスクリプトの振る舞いの SSOT は、
@@ -12,6 +12,8 @@ R37〜R44・KD1・KD13・KTD6・KTD7・KTD13・KTD15・KTD17)。
   ほかの検査 (関数 lists.blockers_without_search) をもう一度行う。下を探す検査は時間がかかるので、もう一度行わない (計画の R12)。
 - 削除のシェルスクリプトは、macOS の /bin/bash (版 3.2) で動き、プラグインのファイルに依存しない (計画の R44)。
 - 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
+- asdf の一覧の版は asdf uninstall で消し、asdf の shim を経由するツールのコマンドには、版を環境変数で指定する (計画の R43。
+  決め方は、モジュール asdf の関数 pins)。
 - 削除のシェルスクリプトには、作るたびに変わる ID を書く。削除のシェルスクリプトは、作った後の変更の検査 (選んだ項目・記録・
   設定が作った時のコピーと同じか、トリアージのディレクトリの削除のシェルスクリプトに同じ ID が書いてあるか) を行う
   (計画の R10。行う時点は、計画の R38・R39)。
@@ -25,15 +27,15 @@ import shlex
 import stat
 import time
 
-from . import commands, config, judge, lists, records, store
+from . import asdf, commands, config, judge, lists, records, store
 
 SCRIPT = "disk-usage-triage-delete.sh"
 BEFORE = "before.json"
 RESULTS = "results.tsv"
 LOG = "log.txt"
 SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコピーを書く、トリアージのディレクトリの下のディレクトリ (計画の R10)
-KINDS = ("tool", "rm")  # 実行する種類の順 (計画の R43)。git worktree remove・asdf uninstall・Docker は U10〜U12 で足す
-KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm"}
+KINDS = ("tool", "rm", "asdf")  # 実行する種類の順 (計画の R43)。git worktree remove・Docker は U11・U12 で足す
+KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "asdf": "asdf uninstall"}
 MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
 RESULT_LINE_KINDS = ("run-start", "item", "run-end", "interrupted")  # files.md の results.tsv の表と同じ順序
 ITEM_RESULTS = ("ok", "failed", "skipped")
@@ -123,7 +125,8 @@ def _prepare(selected, ctx, listed, clock, *, search=True):
     identity, reasons = _identity(item_path)
     if reasons:
         return None, reasons
-    result = listed.judge(ctx, number, listed.entry(number, item_path))
+    listed_item = listed.entry(number, item_path)
+    result = listed.judge(ctx, number, listed_item)
     found = (lists.blockers(item_path, result, ctx, clock) if search
              else lists.blockers_without_search(item_path, result, ctx))
     reasons = [blocker["reason"] for blocker in found]
@@ -143,8 +146,24 @@ def _prepare(selected, ctx, listed, clock, *, search=True):
     if errors:
         return None, [f"{errors[0]}。pgrep -x が名前そのものに一致せず、アプリが起動していても消すため、入れない"]
     return {"number": number, "path": item_path, "bytes": selected["bytes"], "result": result,
-            "kind": "tool" if command["type"] == "tool" else "rm", "command": command, "claude": claude,
-            "identity": identity, "measured_at": listed.get(number[0])["created_at"]}, []
+            "kind": command["type"], "command": command, "claude": claude, "identity": identity,
+            "measured_at": listed.get(number[0])["created_at"], "packages": list(listed_item.get("packages", [])),
+            "pins": []}, []
+
+
+def _pin(entries, ctx):
+    """asdf の shim を経由するツールのコマンドに、版の指定を足す (計画の R43・KTD10)。entries は削除のシェルスクリプトに
+    入れる項目で、asdf uninstall する版は、残る版から除く。実行ファイルは、script create を実行した環境の PATH で探す。"""
+    removed = {(entry["command"]["tool"], entry["command"]["version"]) for entry in entries if entry["kind"] == "asdf"}
+    for entry in entries:
+        if entry["kind"] != "tool":
+            continue
+        pins = asdf.pins(entry["command"]["args"][0], ctx.env.asdf, home=ctx.env.home, removed=removed,
+                         path_env=os.environ.get("PATH"))
+        if pins:
+            command = entry["command"]
+            entry["command"] = {**command, "env": {**command.get("env", {}), **{pin["env"]: pin["version"] for pin in pins}}}
+            entry["pins"] = pins
 
 
 def _check_not_run(run):
@@ -345,7 +364,8 @@ finish() {
 
 # 項目を 1 つ処理する。再確認をし (計画の R39)、変数 MODE で決まることを行う。check は全項目の再確認 (計画の R38) で、
 # 結果を集めるだけ。dry は --dry-run で、結果を表示するだけ。run は実行で、合えばコマンドを実行する。引数は、番号・パス・
-# 作った時点のデバイス番号と inode 番号・アプリのプロセス名の数・プロセス名・実行するコマンド
+# 作った時点のデバイス番号と inode 番号・アプリのプロセス名の数・プロセス名・実行するコマンド。デバイス番号と inode 番号が
+# 空 (asdf uninstall の項目) なら、それは確認しない。asdf uninstall はツールと版の名前で消すため (計画の R39)
 item() {
   local id="$1" path="$2" expected="$3" count="$4" reason='' previous=0 actual name code
   shift 4
@@ -365,7 +385,7 @@ item() {
     fi
   elif [ ! -d "$path" ]; then
     reason='ディレクトリでない'
-  else
+  elif [ -n "$expected" ]; then
     actual=$(identity "$path")
     if [ -z "$actual" ]; then
       reason='デバイス番号と inode 番号を読めなかった'
@@ -547,12 +567,17 @@ def _comments(entry):
     if claude is not None:
         basis = "・".join(printable(text) for text in claude["basis"])
         lines.append(f"#     Claude が調べて書いたコマンド (記録した日: {claude['decided_on']}。根拠: {basis})")
+    if entry["kind"] == "asdf" and entry["packages"]:
+        lines.append(f"#     消えるグローバルなパッケージ: {'・'.join(printable(name) for name in entry['packages'])}")
+    for pin in entry["pins"]:
+        lines.append(f"#     asdf の版の指定: {printable(pin['tool'])} {printable(pin['version'])} ({printable(pin['reason'])})")
     return lines
 
 
 def _call(entry):
     names = entry["result"]["process_names"]
-    head = ["item", entry["number"], entry["path"], entry["identity"], str(len(names)), *names]
+    identity = "" if entry["kind"] == "asdf" else entry["identity"]  # asdf uninstall は確認しない (計画の R39)
+    head = ["item", entry["number"], entry["path"], identity, str(len(names)), *names]
     return " ".join(_quote(word) for word in head) + " \\\n  " + " ".join(_quote(w) for w in commands.argv(entry["command"]))
 
 
@@ -653,7 +678,8 @@ def _item_view(order, entry):
             "size": lists.format_size(entry["bytes"]), "judgment": result["judgment"],
             "judgment_label": lists.judgment_label(result), "reason": result["reason"], "kind": entry["kind"],
             "command_text": lists.command_text(entry["command"]), "impact": result["impact"],
-            "process_names": list(result["process_names"]), "claude_command": entry["claude"] is not None}
+            "process_names": list(result["process_names"]), "claude_command": entry["claude"] is not None,
+            "asdf_pins": [{key: pin[key] for key in ("tool", "version", "env", "reason")} for pin in entry["pins"]]}
 
 
 def _table(views):
@@ -749,11 +775,14 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
                             for item in current if (item["number"], item["path"]) not in known)
             _require_entries(entries, excluded)
             entries.sort(key=lambda entry: (KINDS.index(entry["kind"]), -entry["bytes"], entry["path"]))
+            _pin(entries, ctx)
             moment = now or datetime.datetime.now().astimezone()
             text = render(run, entries, moment, secrets.token_hex(16))
-            # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目は記録しない (計画の R21)
+            # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目と、使われているかどうかで判定が決まった項目
+            # (asdf の一覧の項目) は記録しない (計画の R21)
             targets = [entry for entry in entries
-                       if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")]
+                       if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")
+                       and entry["result"]["source"] != "usage"]
             # 親のディレクトリの記録で判定が決まった項目の新しい記録には、その判定のプロセス名と影響を持たせる (計画の R21)
             inherit = {entry["path"]: {"process_names": list(entry["result"]["process_names"]),
                                        "impact": entry["result"]["impact"]}
