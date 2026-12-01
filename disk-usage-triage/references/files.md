@@ -109,7 +109,7 @@ disk-usage-triage のスクリプトが読み書きするファイルの様式�
 | --- | --- | --- |
 | `directory` | `path` | ディレクトリ。`path` は、シンボリックリンクを解決した絶対パス |
 | `docker-volume` | `name` | Docker の名前付きのボリューム |
-| `docker-compose-project` | `name` | Compose のプロジェクト (ボリュームのラベル `com.docker.compose.project` の値) |
+| `docker-compose-project` | `name` | Compose のプロジェクト (ボリュームとコンテナのラベル `com.docker.compose.project` の値) |
 | `docker-image-repository` | `name` | image のリポジトリ |
 | `asdf-version` | `tool`・`version` | asdf のツールと版の組。`version` は、ディレクトリ `installs/<ツール>/` の下の、版のディレクトリの名前 |
 
@@ -199,10 +199,11 @@ ASCII の外の文字を使えないのは、Unicode の正規化の形 (濁点�
 | `version` | `1` |
 | `letter` | 一覧の英字。`A`〜`Z` の 1 文字で、ファイル名の英字と同じ |
 | `created_at` | 一覧を作った時刻。手元の時刻を、ISO 8601 の形 (時差を含む) で書く |
-| `source` | 何を調べた一覧か。最初の一覧は `{"kind": "scan_dirs"}`、下の階層の一覧は `{"kind": "item", "number": <指定した項目の番号>, "path": <その項目のパス>}`。asdf の一覧は `kind` が `asdf` で、ほかのキーは下の階層の一覧と同じ (節「asdf の一覧」) |
-| `dirs` | 調べたディレクトリごとの結果の配列。最初の一覧は設定の調べるディレクトリの順で、下の階層の一覧は 1 つ。要素のキーは、下の表 |
+| `source` | 何を調べた一覧か。最初の一覧は `{"kind": "scan_dirs"}`、下の階層の一覧は `{"kind": "item", "number": <指定した項目の番号>, "path": <その項目のパス>}`。asdf の一覧は `kind` が `asdf`、Docker の一覧は `kind` が `docker` で、ほかのキーは下の階層の一覧と同じ (節「asdf の一覧」と節「Docker の一覧」) |
+| `dirs` | 調べたディレクトリごとの結果の配列。最初の一覧は設定の調べるディレクトリの順で、下の階層の一覧は 1 つ。Docker の一覧は空の配列。要素のキーは、下の表 |
 | `items` | 項目の配列。使用量の多い順で、使用量が同じ項目はパスの順。要素のキーは、下の表 |
 | `asdf` | asdf の一覧だけが持つ。参照の探索の結果など (節「asdf の一覧」) |
+| `docker` | Docker の一覧だけが持つ。Docker Engine の ID など (節「Docker の一覧」) |
 
 調べたディレクトリの結果のキー:
 
@@ -310,6 +311,65 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 | `references` | 版を参照しているファイルの絶対パスの配列 (パスの順)。キャッシュの項目は空の配列 |
 | `packages` | 版を消すと消えるグローバルなパッケージの名前の配列 (計画の R26)。Node.js と Go のほかのツールと、キャッシュの項目は空の配列 |
 
+### Docker の一覧
+
+Docker Desktop の中身の一覧 (計画の R28〜R32)。判定表の Docker Desktop の行 (`~/Library/Containers/com.docker.docker`) の項目を指定したときに、サブコマンド `scan` が、`docker` のコマンドの JSON の出力を読んで (計画の KTD11)、ほかの一覧と同じくファイル `lists/<英字>.json` に作る。節「`lists/<英字>.json`」のキーのうち `dirs` は空の配列で、キー `docker` を持つ。項目は、パスと読めなかったパス (`path`・`unreadable`) を持たず、種類ごとのキーを持つ。
+
+- 項目の量 (`bytes`) は、`docker system df -v` が示す Docker の中の量 (Docker Desktop の仮想マシンの中の量。有効数字 4 桁ほど) をバイトにしたもの。消して macOS で空く量は、これより少ないことがある (計画の R10・KTD13)。
+- 項目は、Docker の中の量の多い順に並べ、量が不明の image (`bytes` が `null`) は最後にする。同じ量の項目は、名前 (コンテナは名前、image は ID) の順 (計画の R5・R29)。
+- 使っているコンテナの数・ラベル・作られた時刻は、`du` の使用量と同じく、測ったときの値として保存する。判定は保存せず、その時の記録から求める (計画の KTD17)。
+- 匿名ボリュームのまとまり (使われていない匿名ボリュームをまとめた項目) の中身は、一覧を作るときに決め、そのとき記録で「残す」のボリュームは入れない (計画の R28)。
+
+```json
+{
+  "version": 1,
+  "letter": "C",
+  "created_at": "2026-12-01T15:00:00+09:00",
+  "source": {"kind": "docker", "number": "B5", "path": "/Users/u/Library/Containers/com.docker.docker"},
+  "dirs": [],
+  "items": [
+    {"number": 1, "kind": "build-cache", "bytes": 2000000000},
+    {"number": 2, "kind": "anonymous-volumes", "bytes": 1400500000,
+     "members": [{"name": "c3c0ca326e7ee0f58e9eadfb6bb85522fa12aafefc20594095d0b0eb949439f8", "project": null},
+                 {"name": "3876809e64f387c1e41e304a01735f7078b0f531cad3df4474556684afff586c", "project": null}]},
+    {"number": 3, "kind": "image", "bytes": 692100000,
+     "id": "sha256:7ba451133c403e85ee98073f28fd640bc9aa5000f0d6fce0f0b06ff7ac4cd9c5", "tags": ["postgres:16"],
+     "containers": 0},
+    {"number": 4, "kind": "volume", "bytes": 681600000, "name": "app_db-data", "anonymous": false, "project": "app",
+     "links": 0, "created_at": "2026-03-15T09:55:37Z"},
+    {"number": 5, "kind": "container", "bytes": 1200000,
+     "id": "57f9652be6b6e90e4c215ac91fe6c2ddbbeae02621001b1284ef96015c5f649b", "name": "app-db-1", "state": "exited",
+     "project": "app"}
+  ],
+  "docker": {"engine_id": "6f2c1d0e-8a4b-4c3d-9e7f-0a1b2c3d4e5f", "context": "desktop-linux",
+             "platform": "Docker Desktop 4.84.0 (234817)"}
+}
+```
+
+| キー | 値 |
+| --- | --- |
+| `engine_id` | Docker Engine の ID (`docker info --format '{{.ID}}'`)。削除のシェルスクリプトが、実行の直前に同じかを確認する (計画の R39) |
+| `context` | Docker のコンテキストの名前 (`docker version` の `Client.Context`)。ビルドキャッシュを消す `docker buildx prune` の builder の名前に使う (計画の R30) |
+| `platform` | Docker Desktop の名前と版 (`docker version` の `Server.Platform.Name`) |
+
+項目のキー (どの種類も持つもの):
+
+| キー | 値 |
+| --- | --- |
+| `number` | 項目の番号の数字の部分。1 から順に付ける |
+| `kind` | 項目の種類。下の表のどれか |
+| `bytes` | Docker の中の量 (バイト)。image だけは、量が不明のとき `null` |
+
+項目の種類と、種類ごとに足すキー:
+
+| `kind` | ほかのキー | 項目 |
+| --- | --- | --- |
+| `anonymous-volumes` | `members` | 匿名ボリュームのまとまり。`members` は、ボリュームの名前 `name` と Compose のプロジェクト `project` (無ければ `null`) を持つオブジェクトの配列 |
+| `volume` | `name`・`anonymous`・`project`・`links`・`created_at` | 1 つのボリューム (名前付きのボリュームと、使われているか記録で「残す」の匿名ボリューム)。`anonymous` は匿名ボリュームか、`links` は使っているコンテナの数 (停止しているものを含む)、`created_at` は `docker volume inspect` の `CreatedAt` |
+| `image` | `id`・`tags`・`containers` | image。`id` は `sha256:` で始まる ID、`tags` はすべての `<リポジトリ>:<タグ>` (タグが無ければ空の配列)、`containers` は使っているコンテナの数。`bytes` は、その image だけが使っている量 (`UniqueSize`) |
+| `container` | `id`・`name`・`state`・`project` | コンテナ。`id` は 64 文字の ID、`state` は状態 (`exited`・`created`・`dead` なら停止している) |
+| `build-cache` | (無い) | ビルドキャッシュ。`bytes` は、使われていないもの (`InUse` が `false`) の合計 |
+
 ### `selection.json`
 
 選んだ項目。1 つのトリアージで、複数の一覧にまたがって 1 つにまとめる (計画の R10)。
@@ -319,7 +379,8 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
   "version": 1,
   "items": [
     {"number": "B1", "path": "/Users/u/Library/Caches/com.example.app", "bytes": 5242880000},
-    {"number": "A7", "path": "/Users/u/Library/Logs", "bytes": 524288000}
+    {"number": "A7", "path": "/Users/u/Library/Logs", "bytes": 524288000},
+    {"number": "C4", "docker": {"kind": "volume", "key": "app_db-data"}, "bytes": 681600000}
   ]
 }
 ```
@@ -337,8 +398,17 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 | `path` | 項目のディレクトリの絶対パス。選んだ項目は、このパスで区別する |
 | `bytes` | 選んだときの一覧の使用量 (バイト) |
 
+Docker の項目は、`path` の代わりに `docker` を持ち、番号で区別する (計画の KTD17):
+
+| キー | 値 |
+| --- | --- |
+| `number` | 選んだときに指定した番号 |
+| `docker` | `kind` (節「Docker の一覧」の項目の種類) と `key` (ボリュームは名前、image とコンテナは ID、匿名ボリュームのまとまりとビルドキャッシュは空の文字列) を持つオブジェクト。一覧の項目と合うかの確認に使う |
+| `bytes` | 選んだときの一覧の Docker の中の量 (バイト)。量が不明の image は `null` |
+
 - 同じパスの項目は 1 つだけ。2 つの一覧の同じ項目を選んでも、1 つになる。
 - どの項目も、ほかの項目の下にない。親のディレクトリを選んでいる項目は選ばず、子を選んでいる項目の親を選ぶと、子を外す (計画の R10)。
+- Docker の項目は、どれも 1 つの Docker の一覧のもの。ほかの Docker の一覧の項目を選んでいれば選ばない (計画の R10)。
 
 ### 削除のシェルスクリプト (`disk-usage-triage-delete.sh`)
 

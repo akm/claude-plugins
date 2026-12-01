@@ -15,9 +15,10 @@ import os
 import unittest
 
 from fakedocker_case import ENGINE_ID, FakeDockerMixin
+from test_lists import ListsCase, table_rows, user_record
 from triage_case import TriageCase
 
-from disk_usage_triage import commands, docker  # noqa: E402
+from disk_usage_triage import commands, docker, lists  # noqa: E402
 
 
 def hx(text):
@@ -269,6 +270,220 @@ class JudgeTest(SurveyCase):
                 self.assertEqual(docker.display(by[key], section), text)
         self.assertEqual(docker.project_text(by[("volume", "cache-data")]), "(プロジェクトなし)")
         self.assertEqual(docker.project_text(by[("image", IMAGE["app"])]), "")
+
+
+class DockerListCase(FakeDockerMixin, ListsCase):
+    """調べるディレクトリ ~/Library/Containers の最初の一覧 (A1 が com.docker.docker) を作り、A1 を指定して Docker の一覧
+    (英字 B) を作る。Docker の一覧の項目の並びは、Docker の中の量の多い順 (量が不明の image は最後)。"""
+
+    def setUp(self):
+        super().setUp()
+        self.containers = self.make_dir("user-home", "Library", "Containers")
+        self.make_dir("user-home", "Library", "Containers", "com.docker.docker")
+        self.write_config(["~/Library/Containers"])
+        self.du_responses([self.du(self.containers, [("com.docker.docker", 100)])])
+
+    def first(self):
+        run = self.start()
+        self.scan_ok(run)
+        return run
+
+    def docker_list(self, run=None):
+        """Docker の一覧を作る。返り値は (ID, scan の出力)。"""
+        run = run or self.first()
+        return run, self.scan_ok(run, "--item", "A1")
+
+    def numbers(self, payload):
+        """出力の項目の、項目を示す文字列から番号への辞書。"""
+        return {item["display"]: item["number"] for item in payload["items"]}
+
+    def select_ok(self, run, *args):
+        code, payload, stderr = self.cli("select", "add", "--run", run, *args)
+        self.assertEqual(code, 0, stderr)
+        return payload
+
+
+GROUP = "匿名ボリュームのまとまり 3 個"
+APP_IMAGE = "image example/app:1.0 ほか 1 個"
+DB_VOLUME = "ボリューム app_db-data"
+BUILD = "ビルドキャッシュ builder desktop-linux"
+USED_ANON = f"匿名ボリューム {ANON['3'][:12]}"
+
+
+class DockerListTest(DockerListCase):
+
+    def test_list(self):
+        """Docker の一覧が、Docker の中の量の多い順に、表と注記と一緒に出る (計画の R10・R28〜R30)。"""
+        run, payload = self.docker_list()
+        self.assertEqual(payload["dedicated_list"], "docker")
+        self.assertEqual(payload["letter"], "B")
+        self.assertIsNone(payload["docker_unavailable"])
+        self.assertTrue(payload["table"].startswith(lists.DOCKER_TABLE_HEADER))
+        displays = [item["display"] for item in payload["items"]]
+        self.assertEqual(displays[:4], [APP_IMAGE, "ボリューム web_uploads", BUILD, GROUP])
+        self.assertEqual(displays[-1], "image example/tool:2.0", "量が不明の image は最後")
+        rows = {row[0]: row for row in table_rows(payload["table"])}
+        number = self.numbers(payload)
+        self.assertEqual(rows[number[DB_VOLUME]][3:6], ["app", "681.6 MB", "確認が要る"])
+        self.assertEqual(rows[number["image example/tool:2.0"]][4], "不明")
+        self.assertEqual(rows[number[GROUP]][1:3], ["匿名ボリュームのまとまり", "3 個"])
+        group = next(item for item in payload["items"] if item["display"] == GROUP)
+        self.assertEqual(group["docker"]["count"], 3)
+        self.assertNotIn("members", group["docker"], "まとまりの中の名前は出力しない")
+        self.assertEqual(group["command_text"], "docker volume rm <名前 3 個>")
+        notes = "\n".join(payload["notes"])
+        self.assertIn(lists.DOCKER_NOTE, notes)
+        self.assertIn(f"image の {number['image example/tool:2.0']} は、量が不明", notes)
+        self.assertIn("Compose のプロジェクトごとの、使われていない名前付きのボリュームと停止しているコンテナ: `web` "
+                      "(1 項目・2.1 GB)・`app` (2 項目・682.8 MB)・(プロジェクトなし) (2 項目・0.0 MB)。", notes)
+        self.assertIn("--all を付けずに消す", notes)
+        self.assertIn("「消してよい」の項目 (5 項目・合計 6.2 GB。うち 1 項目は量が不明で、合計に入れていない)", notes)
+        with open(self.list_file(run, "B"), encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data["source"]["kind"], "docker")
+        self.assertEqual(data["dirs"], [])
+        self.assertEqual(data["docker"]["engine_id"], ENGINE_ID)
+        shown = self.cli("list", "show", "--run", run, "B")[1]
+        self.assertEqual(shown["table"], payload["table"])
+
+    def test_not_running(self):
+        """Docker Desktop が起動していないときは、一覧を作らずに理由を返し、終了コードは 0 (計画の R32)。"""
+        self.docker.update(lambda state: state.update(version=None))
+        run, payload = self.docker_list()
+        self.assertIsNone(payload["letter"])
+        self.assertIn("Docker Desktop が起動していない", payload["docker_unavailable"])
+        self.assertFalse(os.path.exists(self.list_file(run, "B")))
+
+    def test_not_docker_desktop(self):
+        self.docker.update(lambda state: state["version"]["Server"]["Platform"].update(Name="Docker Engine - Community"))
+        _, payload = self.docker_list()
+        self.assertIsNone(payload["letter"])
+        self.assertIn("Docker Desktop ではない Docker Engine", payload["docker_unavailable"])
+
+    def test_timeout(self):
+        """docker system df -v が時間の上限を超えたときは、一覧を作らずに終了コード 3 で理由を返す (計画の R32)。"""
+        self.write_config(["~/Library/Containers"], timeout=2)
+        self.docker.update(lambda state: state.update(hang=["system df"]))
+        run = self.first()
+        payload = self.assert_unsatisfied(self.cli("scan", "--run", run, "--item", "A1"), "時間の上限 (2 秒)")
+        self.assertIsNone(payload["letter"])
+        self.assertFalse(os.path.exists(self.list_file(run, "B")))
+
+    def test_no_lower_level(self):
+        run, payload = self.docker_list()
+        self.assert_unsatisfied(self.cli("scan", "--run", run, "--item", "B1"), "Docker の一覧の項目で、下の階層は無い")
+
+    def test_group_kept_after_list(self):
+        """一覧を作った後に、まとまりのボリュームを「残す」と記録すると、まとまり全体が「残す」になる (計画の R28)。"""
+        run, payload = self.docker_list()
+        self.write_records(keep_record("docker-volume", ANON["2"]))
+        shown = self.cli("list", "show", "--run", run, "B")[1]
+        group = next(item for item in shown["items"] if item["display"] == GROUP)
+        self.assertEqual(group["judgment"], "keep")
+        self.assertIn("Docker の一覧を作り直す", group["reason"])
+        _, again = self.docker_list(run)
+        self.assertIn("匿名ボリュームのまとまり 2 個", [item["display"] for item in again["items"]])
+
+
+class DockerSelectTest(DockerListCase):
+
+    def test_select_and_summary(self):
+        """Docker の項目を選ぶと、Docker の項目の数と Docker の中の量が分けて示される (計画の R10)。"""
+        run, listed = self.docker_list()
+        number = self.numbers(listed)
+        payload = self.select_ok(run, number[GROUP], number[DB_VOLUME], number["image example/tool:2.0"],
+                                 number[USED_ANON])
+        self.assertEqual([item["display"] for item in payload["added"]], [GROUP, DB_VOLUME, "image example/tool:2.0"])
+        self.assertEqual(payload["rejected"][0]["number"], number[USED_ANON])
+        self.assertIn("判定が「残す」", payload["rejected"][0]["reasons"][0])
+        self.assertEqual(payload["selection"], {"count": 0, "bytes": 0, "size": "0.0 MB"})
+        docker_selection = payload["docker_selection"]
+        self.assertEqual((docker_selection["count"], docker_selection["bytes"], docker_selection["unknown_count"]),
+                         (3, 1_400_500_000 + 681_600_000, 1))
+        self.assertEqual(docker_selection["note"], lists.DOCKER_NOTE)
+        shown = self.cli("select", "show", "--run", run)[1]
+        self.assertEqual(len(shown["items"]), 3)
+        self.assertIn("不明", shown["table"])
+        removed = self.cli("select", "remove", "--run", run, number[DB_VOLUME])[1]
+        self.assertEqual(removed["removed"][0]["display"], DB_VOLUME)
+        self.assertEqual(removed["docker_selection"]["count"], 2)
+
+    def test_all_deletable(self):
+        run, listed = self.docker_list()
+        payload = self.select_ok(run, "--all-deletable", "B")
+        self.assertEqual(sorted(item["display"] for item in payload["added"]),
+                         sorted([APP_IMAGE, BUILD, GROUP, "image postgres:16", "image example/tool:2.0"]))
+
+    def test_two_docker_lists(self):
+        """2 つの Docker の一覧の項目は、両方を選べない (計画の R10)。"""
+        run, listed = self.docker_list()
+        self.select_ok(run, self.numbers(listed)[GROUP])
+        _, again = self.docker_list(run)
+        self.assertEqual(again["letter"], "C")
+        payload = self.select_ok(run, self.numbers(again)[DB_VOLUME])
+        self.assertEqual(payload["added"], [])
+        self.assertIn("ほかの Docker の一覧 B の項目", payload["rejected"][0]["reasons"][0])
+        same = self.select_ok(run, self.numbers(listed)[DB_VOLUME])
+        self.assertEqual([item["display"] for item in same["added"]], [DB_VOLUME], "同じ一覧の項目は選べる")
+
+    def test_with_directories(self):
+        """ディレクトリの項目と一緒に選ぶと、数と合計にはディレクトリの項目だけが入る (計画の R10)。"""
+        os.makedirs(os.path.join(self.containers, "com.example.app"))
+        self.du_responses([self.du(self.containers, [("com.docker.docker", 100), ("com.example.app", 50)])])
+        self.write_records(user_record(os.path.join(self.containers, "com.example.app"), "deletable"))
+        run, listed = self.docker_list()
+        payload = self.select_ok(run, "A2", self.numbers(listed)[GROUP])
+        self.assertEqual(payload["selection"]["count"], 1)
+        self.assertEqual(payload["selection"]["bytes"], 50 * 1024)
+        self.assertEqual(payload["docker_selection"]["count"], 1)
+
+
+class DockerRecordTest(DockerListCase):
+
+    def add_keep(self, run, number):
+        return self.cli("records", "add", "--run", run, "--item", number, "--input-file",
+                        self.write_input({"judgment": "keep"}))
+
+    def test_records_add_item(self):
+        """ボリュームの項目はボリュームの名前、リポジトリが 1 つの image はそのリポジトリとして記録する (計画の KTD3)。"""
+        run, listed = self.docker_list()
+        number = self.numbers(listed)
+        code, payload, stderr = self.add_keep(run, number[DB_VOLUME])
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(payload["record"]["target"], {"kind": "docker-volume", "name": "app_db-data"})
+        code, payload, stderr = self.add_keep(run, number[APP_IMAGE])
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(payload["record"]["target"], {"kind": "docker-image-repository", "name": "example/app"})
+        shown = self.cli("list", "show", "--run", run, "B")[1]
+        judged = {item["display"]: item["judgment"] for item in shown["items"]}
+        self.assertEqual((judged[DB_VOLUME], judged[APP_IMAGE]), ("keep", "keep"))
+
+    def test_records_add_item_rejected(self):
+        run, listed = self.docker_list()
+        number = self.numbers(listed)
+        for display, fragment in ((GROUP, "匿名ボリュームのまとまりで"), (BUILD, "ビルドキャッシュで"),
+                                  (f"コンテナ app-db-1 ({CONTAINER['db'][:12]})", "コンテナで"),
+                                  (f"image {IMAGE['old'][7:19]}", "タグの無い image")):
+            with self.subTest(display=display):
+                self.assert_unsatisfied(self.add_keep(run, number[display]), fragment)
+
+    def test_two_repositories(self):
+        def change(state):
+            line = dict(state["images"][1])
+            line.update(Repository="registry.example.com/app", Tag="1.0")
+            state["images"].append(line)
+        self.docker.update(change)
+        run, listed = self.docker_list()
+        number = next(item["number"] for item in listed["items"] if item["docker"].get("id") == IMAGE["app"])
+        self.assert_unsatisfied(self.add_keep(run, number), "リポジトリが 2 つある image", "入力のファイルの target")
+
+    def test_judge_set_rejected(self):
+        """judge set は、Docker の項目に Claude の判定を記録しない。"""
+        run, listed = self.docker_list()
+        path = self.write_input({"judgment": "review", "reason": "x", "impact": "y", "basis": ["z"],
+                                 "command": {"type": "rm"}})
+        self.assert_unsatisfied(self.cli("judge", "set", "--run", run, self.numbers(listed)[DB_VOLUME],
+                                         "--input-file", path), "Docker の一覧の項目")
 
 
 if __name__ == "__main__":

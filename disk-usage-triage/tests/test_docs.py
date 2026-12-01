@@ -11,6 +11,8 @@
   (計画の U6)
 - 文書 `disk-usage-triage/references/files.md` の削除のシェルスクリプト・`before.json`・`results.tsv` の表と例が、モジュール
   script の定数と検査に一致する (計画の U7)
+- 文書 `disk-usage-triage/references/files.md` の Docker の一覧のキーの表・種類の表・例が、モジュール lists と docker の定数と
+  検査に一致する (計画の U11)
 - 時間の上限を使うサブコマンドの --help に、Bash ツールのバックグラウンドで実行することが書いてある (計画の KTD15)
 - 入口 (ファイル `disk-usage-triage/scripts/disk_usage_triage.py`) の docstring のサブコマンドの一覧と、サブコマンドごとの
   --help が、引数・出力・終了コードを示す (計画の KTD14)
@@ -34,7 +36,7 @@ from unittest import mock
 
 from triage_case import ENTRY, HERE
 
-from disk_usage_triage import config, judge, lists, records, script  # noqa: E402
+from disk_usage_triage import config, docker, judge, lists, records, script  # noqa: E402
 
 REFERENCES = os.path.join(HERE, "..", "references")
 
@@ -190,10 +192,24 @@ class ListsDocTest(unittest.TestCase):
         self.assertEqual(lists.list_errors(examples[0], examples[0]["letter"]), [], "例が様式どおりであること")
         self.assertIn("`asdf`", dict(table_rows(section(self.doc, "### `lists/<英字>.json`"), "| キー | 値 |"))["`source`"])
 
+    def test_docker_list_keys_and_example(self):
+        """節「Docker の一覧」のキーの表・種類の表・例が、モジュール lists と docker の定数と検査に一致する (計画の U11)。"""
+        text = section(self.doc, "### Docker の一覧")
+        self.assertEqual(key_names(text)[:len(docker.SECTION_KEYS)], list(docker.SECTION_KEYS), "最初の表 (順序も)")
+        self.assertEqual(key_names(text, "項目のキー (どの種類も持つもの):"), ["number", "kind", "bytes"])
+        kinds = {cells[0].strip("`"): re.findall(r"`([a-z_]+)`", cells[1])
+                 for cells in table_rows(text, "| `kind` | ほかのキー | 項目 |")}
+        self.assertEqual(kinds, {kind: list(keys) for kind, keys in docker.ITEM_EXTRA_KEYS.items()})
+        examples = json_blocks(text)
+        self.assertEqual(len(examples), 1)
+        self.assertEqual(lists.list_errors(examples[0], examples[0]["letter"]), [], "例が様式どおりであること")
+        self.assertIn("`docker`", dict(table_rows(section(self.doc, "### `lists/<英字>.json`"), "| キー | 値 |"))["`source`"])
+
     def test_selection_keys_and_example(self):
         text = section(self.doc, "### `selection.json`")
         self.assertEqual(key_names(text)[:len(lists.SELECTION_KEYS)], list(lists.SELECTION_KEYS))
-        self.assertEqual(key_names(text, "選んだ項目のキー:"), list(lists.SELECTED_KEYS))
+        self.assertEqual(key_names(text, "選んだ項目のキー:")[:len(lists.SELECTED_KEYS)], list(lists.SELECTED_KEYS))
+        self.assertEqual(key_names(text, "Docker の項目は、"), list(lists.SELECTED_DOCKER_KEYS))
         examples = json_blocks(text)
         self.assertEqual(len(examples), 1)
         self.assertEqual(lists.selection_errors(examples[0]), [], "例が様式どおりであること")
