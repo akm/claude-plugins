@@ -325,9 +325,9 @@ class EntryHelpTest(unittest.TestCase):
                 self.assertEqual(codes, ["0", "3", "4"], "終了コードは 0・3・4 の 3 つを示すこと")
 
     def test_background_subcommands(self):
-        """時間の上限を使うサブコマンド (du を実行する scan と、下の階層を探す select add・script create) の --help に、Bash
-        ツールのバックグラウンドで実行することを書く。ほかのサブコマンドには書かない (計画の KTD15)。"""
-        background = {("scan",), ("select", "add"), ("script", "create")}
+        """時間の上限を使うサブコマンド (du を実行する scan・compare と、下の階層を探す select add・script create) の --help に、
+        Bash ツールのバックグラウンドで実行することを書く。ほかのサブコマンドには書かない (計画の KTD15)。"""
+        background = {("scan",), ("select", "add"), ("script", "create"), ("compare",)}
         for entry in entry_subcommands():
             with self.subTest(command=" ".join(entry)):
                 text = run_entry(*entry, "--help").stdout

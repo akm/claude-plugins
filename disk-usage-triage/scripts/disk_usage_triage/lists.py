@@ -40,7 +40,7 @@ _RUN_ID = re.compile(r"[0-9]{8}-[0-9]{6}\Z")
 _NUMBER = re.compile(r"([A-Z])([1-9][0-9]*)\Z")
 _LETTER = re.compile(r"[A-Z]\Z")
 _RESTART = "このトリアージは使わずに、run start で新しいトリアージを始めて調べ直す"
-_DU_NOTE = "使用量は du で測った値で、APFS のクローンとハードリンクのために、消して空く量と一致しないことがある。"
+DU_NOTE = "使用量は du で測った値で、APFS のクローンとハードリンクのために、消して空く量と一致しないことがある。"
 
 
 class Rejected(Exception):
@@ -117,7 +117,8 @@ def check_run(run):
         raise Rejected([f"トリアージ {run} が無い (run start が出力したトリアージの ID を指定する)"])
 
 
-def _load_config():
+def load_config():
+    """設定を読む。返り値は (設定, 誤りの配列)。設定が無いか壊れていれば、設定は None で、誤りの配列にその理由を入れる。"""
     try:
         current = config.load()
     except store.Corrupt as e:
@@ -143,7 +144,7 @@ class Context:
 
 def load_context():
     """設定と記録を読む。無いか壊れていれば Rejected (設定と記録の誤りを一緒に示す)。"""
-    current, errors = _load_config()
+    current, errors = load_config()
     try:
         loaded = records.load()
     except store.Corrupt as e:
@@ -155,7 +156,7 @@ def load_context():
 
 def run_start(*, now=None):
     """サブコマンド run start。トリアージのディレクトリを作り、トリアージの ID を返す (KTD17)。"""
-    _, errors = _load_config()
+    _, errors = load_config()
     if errors:
         return {"status": "unsatisfied", "run": None, "created_at": None, "errors": errors}
     moment = now or datetime.datetime.now().astimezone()
@@ -475,7 +476,7 @@ def _view(data, ctx, *, all_items=False, unreadable=False):
     judged = [(item, ctx.judge(item["path"])) for item in data["items"]]
     shown, others = (judged, []) if all_items else (judged[:SHOWN], judged[SHOWN:])
     hidden_deletable = _deletable(others)
-    notes = (_dir_notes(data) + _unreadable_notes(letter, data, shown, others) + [_DU_NOTE]
+    notes = (_dir_notes(data) + _unreadable_notes(letter, data, shown, others) + [DU_NOTE]
              + _deletable_note(letter, judged, all_items))
     return {"letter": letter, "created_at": data["created_at"], "source": _source_view(data["source"]),
             "table": _table(letter, shown, others), "notes": notes,

@@ -288,6 +288,9 @@ PROBLEM_COUNT=0
 PROBLEM_LINES=''
 
 on_interrupt() {
+  # 中断の行を書く間は、もう一度の中断を無視する。無視は子のプロセス (date・df) にも引き継がれるので、もう一度の中断で、時刻と
+  # ディスクの空きのコマンド置換が空になることは無い (計画の KTD13)
+  trap '' INT TERM
   printf 'interrupted\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"
   echo
   printf 'disk-usage-triage: 中断しました。ここまでの結果は %s にあります。\n' "$RESULTS" >&2
@@ -306,21 +309,27 @@ done_before() {
   return 1
 }
 
+# 結果のファイルの項目の行の時刻は、printf の引数のコマンド置換ではなく、行を書く前の代入で読む。読んでいる間に中断が届くと
+# コマンド置換は空になるが、trap の on_interrupt が代入の後に実行されて終了するので、時刻が空の行を書かない (計画の KTD13)
+
 # 実行しなかった項目。引数は、番号・理由
 skip() {
+  local now
   SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
   SKIPPED_LINES="$SKIPPED_LINES  $1  $(item_label "$1"): $2"$'\n'
   if [ "$MODE" = dry ]; then
     printf '実行しない  %s  %s (%s)\n' "$1" "$(item_label "$1")" "$2"
   else
+    now=$(date +%s)
     printf 'skipped  %s  %s (%s)\n' "$1" "$(item_label "$1")" "$2"
-    printf 'item\t%s\tskipped\t\t%s\t%s\n' "$1" "$(date +%s)" "$2" >> "$RESULTS"
+    printf 'item\t%s\tskipped\t\t%s\t%s\n' "$1" "$now" "$2" >> "$RESULTS"
   fi
 }
 
 # 実行した項目。引数は、番号・終了コード
 finish() {
-  local result
+  local result now
+  now=$(date +%s)  # 数を数えて端末に表示する前に読む。中断したときは、どれにもこの項目を入れない
   if [ "$2" -eq 0 ]; then
     result=ok
     OK_COUNT=$((OK_COUNT + 1))
@@ -331,7 +340,7 @@ finish() {
     FAILED_LINES="$FAILED_LINES  $1  $(item_label "$1") (終了コード $2)"$'\n'
     printf 'failed   %s  %s (終了コード %s)\n' "$1" "$(item_label "$1")" "$2"
   fi
-  printf 'item\t%s\t%s\t%s\t%s\t\n' "$1" "$result" "$2" "$(date +%s)" >> "$RESULTS"
+  printf 'item\t%s\t%s\t%s\t%s\t\n' "$1" "$result" "$2" "$now" >> "$RESULTS"
 }
 
 # 項目を 1 つ処理する。再確認をし (計画の R39)、変数 MODE で決まることを行う。check は全項目の再確認 (計画の R38) で、
@@ -489,8 +498,11 @@ MODE=run
 items
 
 # --- 集計 (計画の R40) ---
-trap - INT TERM
+# 終了の行を書き終えるまでは、INT と TERM を無視する。書く間に中断すると、終了の行も中断の行も書かれず、比較がディスクの空きを
+# 比べられなくなるため (計画の R41・R46)
+trap '' INT TERM
 printf 'run-end\t%s\t%s\n' "$(date +%s)" "$(disk_free)" >> "$RESULTS"
+trap - INT TERM
 printf '\n成功: %s・失敗: %s・実行しなかった: %s\n' "$OK_COUNT" "$FAILED_COUNT" "$SKIPPED_COUNT"
 if [ -n "$FAILED_LINES" ]; then
   printf '失敗した項目 (コマンドの出力は %s にあります):\n%s' "$LOG" "$FAILED_LINES"
