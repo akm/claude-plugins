@@ -128,11 +128,21 @@ class SearchTest(AsdfCase):
         write(os.path.join(other, "pyvenv.cfg"), "home = /usr/bin\n")
         self.assertEqual(self.search()["references"], {("python", "3.13.3"): [cfg]})
 
-    def test_symlinked_directories_are_not_followed(self):
+    def test_symlinked_directories_are_followed(self):
+        """プロジェクトのディレクトリの下から別の場所のプロジェクトへリンクしていれば、リンク先の .tool-versions も数える。"""
         target = self.make_dir("elsewhere")
         write(os.path.join(target, ".tool-versions"), "nodejs 9.9.9\n")
         os.symlink(target, os.path.join(self.workspace, "link"))
-        self.assertEqual(self.search()["references"], {})
+        self.assertEqual(self.search()["references"],
+                         {("nodejs", "9.9.9"): [os.path.join(self.workspace, "link", ".tool-versions")]})
+
+    def test_symlink_loop_ends(self):
+        """プロジェクトのディレクトリそのものへのリンクがあっても、同じディレクトリは 1 回だけ探して、探索を終了する。"""
+        path = write(os.path.join(self.workspace, "app", ".tool-versions"), "nodejs 22.1.0\n")
+        os.symlink(self.workspace, os.path.join(self.workspace, "app", "loop"))
+        found = self.search()
+        self.assertEqual(found["references"], {("nodejs", "22.1.0"): [path]})
+        self.assertTrue(asdf.complete(found["record"]))
 
     def test_missing_project_dir_is_a_failure(self):
         """無いプロジェクトのディレクトリは、探せなかったとして、参照の探索を完了しなかったことにする。"""

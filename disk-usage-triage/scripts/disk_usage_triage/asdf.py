@@ -167,6 +167,7 @@ class _Search:
         self.failures = []
         self.timed_out = False
         self.legacy_names = {}  # ファイル名 → そのファイル名を挙げたプラグインの配列
+        self.visited = set()  # 探したディレクトリの実パス。シンボリックリンクをたどるので、同じディレクトリを 2 回探さない
         self.parsers = {}  # プラグイン → parse-legacy-file のパス (無ければ None)
         python_dir = os.path.join(installs.real, "python")
         self.python_dir = python_dir
@@ -360,9 +361,16 @@ def search(installs, *, home, project_dirs, timeout, clock=time.monotonic, envir
             if state.remaining() == 0:
                 break
             state.directory_files(parent, state.files_in(parent))
-        for directory, names, files in os.walk(top, onerror=walk_error):
+        # シンボリックリンクのディレクトリもたどる。別の場所のプロジェクトへのリンクの .tool-versions も参照として数えるため。
+        # 同じディレクトリは 1 回だけ探すので、リンクが循環しても探索を終了する (計画の KTD10)
+        for directory, names, files in os.walk(top, onerror=walk_error, followlinks=True):
             if state.remaining() == 0:
                 break
+            real = os.path.realpath(directory)
+            if real in state.visited:
+                names[:] = []
+                continue
+            state.visited.add(real)
             names[:] = sorted(name for name in names if name not in PRUNED)
             if PYVENV in files:
                 state.pyvenv(os.path.join(directory, PYVENV))
