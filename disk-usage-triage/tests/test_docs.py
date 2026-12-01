@@ -179,6 +179,17 @@ class ListsDocTest(unittest.TestCase):
         self.assertEqual(len(examples), 1)
         self.assertEqual(lists.list_errors(examples[0], examples[0]["letter"]), [], "例が様式どおりであること")
 
+    def test_asdf_list_keys_and_example(self):
+        """節「asdf の一覧」のキーの表と例が、モジュール lists の定数と検査に一致する (計画の U10)。"""
+        text = section(self.doc, "### asdf の一覧")
+        self.assertEqual(key_names(text)[:len(lists.ASDF_KEYS)], list(lists.ASDF_KEYS))
+        self.assertEqual(key_names(text, "参照の探索の結果のキー:")[:len(lists.SEARCH_KEYS)], list(lists.SEARCH_KEYS))
+        self.assertEqual(key_names(text, "項目に足すキー:"), list(lists.ASDF_ITEM_KEYS[len(lists.ITEM_KEYS):]))
+        examples = json_blocks(text)
+        self.assertEqual(len(examples), 1)
+        self.assertEqual(lists.list_errors(examples[0], examples[0]["letter"]), [], "例が様式どおりであること")
+        self.assertIn("`asdf`", dict(table_rows(section(self.doc, "### `lists/<英字>.json`"), "| キー | 値 |"))["`source`"])
+
     def test_selection_keys_and_example(self):
         text = section(self.doc, "### `selection.json`")
         self.assertEqual(key_names(text)[:len(lists.SELECTION_KEYS)], list(lists.SELECTION_KEYS))
@@ -243,7 +254,7 @@ class JudgmentTableDocTest(unittest.TestCase):
             self.assertIn(f"`{value}`", terms, "語の説明に判定の値を書くこと")
         keys = {cells[0]: cells[1] for cells in table_rows(section(self.doc, "## 行"), "| キー | 値 |")}
         self.assertEqual(re.findall(r"`(deletable|review|keep)`", keys["`judgment`"]), list(judge.JUDGMENTS))
-        choices = re.search(r"((?:`[a-z]+`・?)+) のどれか", keys["`dedicated_list`"]).group(1)
+        choices = re.search(r"書けるのは ((?:`[a-z]+`・?)+) だけ", keys["`dedicated_list`"]).group(1)
         self.assertEqual(re.findall(r"`([a-z]+)`", choices), list(judge.TABLE_DEDICATED_LISTS))
 
     def test_command_types_and_placeholders(self):

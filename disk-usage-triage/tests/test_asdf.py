@@ -8,15 +8,21 @@ docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の U10)。
   python3 -m unittest discover -s disk-usage-triage/tests
 """
 
+import datetime
+import json
 import os
 import shutil
 import stat
 import unittest
+from unittest import mock
 
 from test_judge import FakeClock
+from test_lists import ListsCase, table_rows, user_record
 from triage_case import HERE, TriageCase
 
-from disk_usage_triage import asdf  # noqa: E402
+from disk_usage_triage import asdf, judge, lists  # noqa: E402
+
+TODAY = datetime.date.today().isoformat()
 
 PLUGIN_FIXTURES = os.path.join(HERE, "fixtures", "asdf", "plugins")
 
@@ -380,6 +386,290 @@ class PinTest(AsdfCase):
 
     def test_env_name(self):
         self.assertEqual(asdf.env_name("cloud-sql-proxy"), "ASDF_CLOUD_SQL_PROXY_VERSION")
+
+
+class AsdfListCase(ListsCase):
+    """調べるディレクトリ ~/.asdf と、プロジェクトのディレクトリ ~/workspace の設定で始める。~/.asdf/installs の版は次のとおり。
+
+    golang 1.24.5 (~/workspace/app/.tool-versions が参照する。モジュールのキャッシュと go の実行ファイルがある)・golang 1.25.4
+    (参照されていない。bin に gopls がある)・nodejs 22.1.0 (参照されていない。グローバルなパッケージ typescript がある)・
+    cloud-sql-proxy (版が無い)
+    """
+
+    VERSIONS = (("golang", "1.24.5", 3000), ("golang", "1.25.4", 2000), ("nodejs", "22.1.0", 1000))
+    MODCACHE_KIB = 1500
+
+    def setUp(self):
+        super().setUp()
+        saved = os.environ.pop(asdf.DATA_DIR_ENV, None)
+        if saved is not None:
+            self.addCleanup(os.environ.__setitem__, asdf.DATA_DIR_ENV, saved)
+        self.data_dir = self.make_dir("user-home", ".asdf")
+        self.installs = self.make_dir("user-home", ".asdf", "installs")
+        self.workspace = self.make_dir("user-home", "workspace")
+        self.versions = {}
+        for tool, version, _ in self.VERSIONS:
+            self.versions[(tool, version)] = self.make_dir("user-home", ".asdf", "installs", tool, version)
+        self.make_dir("user-home", ".asdf", "installs", "cloud-sql-proxy")
+        go_1245 = self.versions[("golang", "1.24.5")]
+        self.mod = self.make_dir(os.path.relpath(go_1245, self.root), "packages", "pkg", "mod")
+        go = write(os.path.join(go_1245, "go", "bin", "go"))
+        os.chmod(go, 0o755)
+        write(os.path.join(self.versions[("golang", "1.25.4")], "bin", "gopls"))
+        os.makedirs(os.path.join(self.versions[("nodejs", "22.1.0")], "lib", "node_modules", "typescript"))
+        self.reference = write(os.path.join(self.workspace, "app", ".tool-versions"), "golang 1.24.5\n")
+        self.write_asdf_config(["~/.asdf"])
+
+    def write_asdf_config(self, scan_dirs, project_dirs=("~/workspace",)):
+        self.write_home("config.json", {"version": 1, "scan_dirs": scan_dirs, "project_dirs": list(project_dirs),
+                                        "timeout_seconds": 30})
+
+    def du_installs(self, versions=None, stderr="", exit_code=0, root=None, depth=2):
+        """installs (depth が 1 なら、ツールのディレクトリ root) を調べた du の応答の指定。"""
+        root = root or self.installs
+        versions = self.VERSIONS if versions is None else versions
+        lines, totals = [], {}
+        for tool, version, kib in versions:
+            lines.append(f"{kib}\t{root}/{tool}/{version}" if depth == 2 else f"{kib}\t{root}/{version}")
+            totals[tool] = totals.get(tool, 0) + kib
+        if depth == 2:
+            lines += [f"{kib}\t{root}/{tool}" for tool, kib in totals.items()] + [f"0\t{root}/cloud-sql-proxy"]
+        lines.append(f"{sum(totals.values())}\t{root}")
+        return {"args": ["-k", "-d", str(depth), root], "stdout": "\n".join(lines) + "\n", "stderr": stderr,
+                "exit": exit_code}
+
+    def du_mod(self, exit_code=0):
+        return {"args": ["-k", "-d", "1", self.mod], "stdout": f"{self.MODCACHE_KIB}\t{self.mod}/cache\n"
+                                                                f"{self.MODCACHE_KIB}\t{self.mod}\n", "exit": exit_code}
+
+    def asdf_list(self, *extra_responses, first=None):
+        """最初の一覧 (A1 が ~/.asdf/installs) を作り、A1 を指定して asdf の一覧を作る。返り値は (ID, scan の出力)。"""
+        self.du_responses([first or self.du(self.data_dir, [("installs", 6000)]), self.du_installs(), self.du_mod(),
+                           *extra_responses])
+        run = self.start()
+        self.scan_ok(run)
+        return run, self.scan_ok(run, "--item", "A1")
+
+    def rows_by_path(self, payload):
+        return {row[1]: row for row in table_rows(payload["table"])}
+
+
+class AsdfListTest(AsdfListCase):
+    """asdf の一覧 (計画の R25〜R27・KTD10・KTD17)。"""
+
+    def test_list_from_installs(self):
+        run, payload = self.asdf_list()
+        self.assertEqual(payload["dedicated_list"], "asdf")
+        self.assertEqual(payload["letter"], "B")
+        self.assertEqual(payload["source"], {"kind": "asdf", "number": "A1", "path": self.installs,
+                                             "display": "~/.asdf/installs"})
+        self.assertEqual(payload["table"].splitlines()[0], lists.ASDF_TABLE_HEADER)
+        rows = table_rows(payload["table"])
+        self.assertEqual([row[1] for row in rows],
+                         ["`~/.asdf/installs/golang/1.24.5`", "`~/.asdf/installs/golang/1.25.4`",
+                          "`~/.asdf/installs/golang/1.24.5/packages/pkg/mod`", "`~/.asdf/installs/nodejs/22.1.0`"],
+                         "版とキャッシュの項目を使用量の順に並べ、版の無いツールのディレクトリは項目にしない")
+        by_path = self.rows_by_path(payload)
+        referenced = by_path["`~/.asdf/installs/golang/1.24.5`"]
+        self.assertEqual(referenced[3:], ["確認が要る", "参照している: `~/workspace/app/.tool-versions`", ""])
+        self.assertEqual(by_path["`~/.asdf/installs/golang/1.25.4`"][3:],
+                         ["消してよい", "どこからも参照されていない (探した範囲は一覧の注記)", "gopls"])
+        self.assertEqual(by_path["`~/.asdf/installs/nodejs/22.1.0`"][5], "typescript")
+        self.assertEqual(by_path["`~/.asdf/installs/golang/1.24.5/packages/pkg/mod`"][3:5],
+                         ["消してよい", "golang 1.24.5 のモジュールのキャッシュ"])
+        self.assertEqual([call["args"][:3] for call in self.du_calls()[1:]], [["-k", "-d", "2"], ["-k", "-d", "1"]])
+        notes = "\n".join(payload["notes"])
+        self.assertIn("参照を探した範囲: `~/.tool-versions` と、プロジェクトのディレクトリ (`~/workspace`)", notes)
+        self.assertIn("`.nvmrc` などのほかのツールの版のファイルは読んでいない", notes)
+        self.assertIn("Go の版の使用量は、その版のモジュールのキャッシュ (B3) を含む", notes)
+        self.assertIn(lists.ASDF_ENV_NOTE, notes)
+        self.assertIn(lists.DU_NOTE, notes)
+        items = {item["path"]: item for item in payload["items"]}
+        version = items[self.versions[("golang", "1.24.5")]]
+        self.assertEqual(version["asdf"], {"kind": "version", "tool": "golang", "version": "1.24.5",
+                                           "references": ["~/workspace/app/.tool-versions"], "packages": []})
+        self.assertEqual(version["command_text"], "asdf uninstall golang 1.24.5")
+        cache = items[self.mod]
+        self.assertEqual(cache["asdf"]["kind"], "modcache")
+        go = os.path.join(self.versions[("golang", "1.24.5")], "go", "bin", "go")
+        self.assertEqual(cache["command"], {"type": "tool", "args": [go, "clean", "-modcache"],
+                                            "env": {"GOMODCACHE": self.mod}})
+        with open(self.list_file(run, "B"), encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(lists.list_errors(data, "B"), [])
+        self.assertEqual(data["asdf"]["search"]["project_dirs"], ["~/workspace"])
+
+    def test_list_from_tool_directory(self):
+        """調べるディレクトリが installs そのものでも、ツールのディレクトリを指定すると、そのツールの asdf の一覧になる。"""
+        self.write_asdf_config(["~/.asdf/installs"])
+        golang = os.path.join(self.installs, "golang")
+        self.du_responses([self.du(self.installs, [("golang", 5000), ("nodejs", 1000), ("cloud-sql-proxy", 0)]),
+                           self.du_installs(self.VERSIONS[:2], root=golang, depth=1), self.du_mod()])
+        run = self.start()
+        first = self.scan_ok(run)
+        self.assertEqual(first["items"][0]["judgment"], "keep")
+        self.assertIn("golang の版の asdf の一覧になる", first["items"][0]["reason"])
+        payload = self.scan_ok(run, "--item", "A1")
+        self.assertEqual(payload["dedicated_list"], "asdf")
+        self.assertEqual(len(payload["items"]), 3)
+        self.assertEqual(self.du_calls()[1]["args"], ["-k", "-d", "1", golang])
+
+    def test_references_are_stored_in_the_list(self):
+        """一覧を作った後に .tool-versions を変えても、list show の判定は変わらない。「残す」の記録は判定を変える。"""
+        run, _ = self.asdf_list()
+        write(os.path.join(self.workspace, "other", ".tool-versions"), "golang 1.25.4\n")
+        code, shown, stderr = self.cli("list", "show", "--run", run, "B")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(self.rows_by_path(shown)["`~/.asdf/installs/golang/1.25.4`"][3], "消してよい")
+        code, payload, stderr = self.cli("records", "add", "--input-file", self.write_input({"judgment": "keep"}),
+                                         "--run", run, "--item", "B2")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(payload["record"]["target"], {"kind": "asdf-version", "tool": "golang", "version": "1.25.4"})
+        self.assertEqual(payload["display"], "golang 1.25.4")
+        code, shown, stderr = self.cli("list", "show", "--run", run, "B")
+        row = self.rows_by_path(shown)["`~/.asdf/installs/golang/1.25.4`"]
+        self.assertEqual(row[3], f"残す (利用者が {TODAY} に記録)")
+        self.assertEqual(row[4], f"利用者が {TODAY} に golang 1.25.4 を「残す」と記録した")
+
+    def test_records_add_modcache_is_a_directory(self):
+        run, _ = self.asdf_list()
+        code, payload, stderr = self.cli("records", "add", "--input-file", self.write_input({"judgment": "keep"}),
+                                         "--run", run, "--item", "B3")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(payload["record"]["target"], {"kind": "directory", "path": self.mod})
+
+    def test_selection(self):
+        """版とそのキャッシュの両方は選べない (親と子)。installs を含む親は選べない。asdf の一覧の項目に Claude の判定は記録しない。"""
+        run, _ = self.asdf_list()
+        code, payload, stderr = self.cli("select", "add", "--run", run, "B1", "B3")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual([item["number"] for item in payload["added"]], ["B1"])
+        self.assertIn("親のディレクトリの B1", payload["rejected"][0]["reasons"][0])
+        code, payload, stderr = self.cli("select", "add", "--run", run, "A1")
+        self.assertIn("判定が「残す」", payload["rejected"][0]["reasons"][0])
+        code, payload, stderr = self.cli("select", "show", "--run", run)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(payload["items"][0]["judgment"], "review")
+        self.assertEqual(payload["items"][0]["asdf"]["tool"], "golang")
+        code, payload, stderr = self.cli("judge", "set", "--run", run, "B2", "--input-file",
+                                         self.write_input({"judgment": "keep", "reason": "x", "impact": "y",
+                                                           "basis": ["z"], "command": None}))
+        self.assertEqual(code, 3, stderr)
+        self.assertIn("asdf の一覧の項目", payload["errors"][0])
+
+    def test_incomplete_search(self):
+        """参照の探索を完了しなかったとき (無いプロジェクトのディレクトリ)、どの版も「確認が要る」にし、キャッシュの項目を作る。"""
+        self.write_asdf_config(["~/.asdf"], project_dirs=["~/workspace", "~/missing"])
+        _, payload = self.asdf_list()
+        judgments = {row[1]: row[3] for row in table_rows(payload["table"])}
+        self.assertEqual(judgments["`~/.asdf/installs/golang/1.25.4`"], "確認が要る")
+        self.assertIn("`~/.asdf/installs/golang/1.24.5/packages/pkg/mod`", judgments)
+        notes = "\n".join(payload["notes"])
+        self.assertIn("プロジェクトのディレクトリ ~/missing が無い", notes)
+        self.assertIn("どの版も「消してよい」にせず「確認が要る」にした", notes)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root はどのディレクトリも読めるため")
+    def test_unreadable_search_paths(self):
+        locked = self.make_dir("user-home", "workspace", "locked")
+        os.chmod(locked, 0)
+        try:
+            run, payload = self.asdf_list()
+        finally:
+            os.chmod(locked, stat.S_IRWXU)  # 一時ディレクトリを消せるように、tearDown の前に戻す
+        self.assertIn("読めなかったディレクトリかファイルが 1 個ある", "\n".join(payload["notes"]))
+        code, shown, stderr = self.cli("list", "show", "--run", run, "B", "--unreadable")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(shown["unreadable"]["search"], ["~/workspace/locked"])
+
+    def test_modcache_du_failure(self):
+        """キャッシュの du が失敗したら、その項目を作らずに注記に理由を示す。"""
+        self.du_responses([self.du(self.data_dir, [("installs", 6000)]), self.du_installs(),
+                           {"args": ["-k", "-d", "1", self.mod], "stdout": "", "stderr": "du: broken\n", "exit": 2}])
+        run = self.start()
+        self.scan_ok(run)
+        payload = self.scan_ok(run, "--item", "A1")
+        self.assertEqual(len(payload["items"]), 3)
+        self.assertIn("`~/.asdf/installs/golang/1.24.5/packages/pkg/mod` (Go のモジュールのキャッシュ) は、項目にしていない",
+                      "\n".join(payload["notes"]))
+
+    def test_installs_du_failure(self):
+        """installs の du が結果を出せなければ、asdf の一覧を作らない (計画の R4)。"""
+        self.du_responses([self.du(self.data_dir, [("installs", 6000)]), self.du_installs(stderr="du: broken\n", exit_code=2)])
+        run = self.start()
+        self.scan_ok(run)
+        code, payload, stderr = self.cli("scan", "--run", run, "--item", "A1")
+        self.assertEqual(code, 3, stderr)
+        self.assertIn("asdf の版を調べられなかったので、一覧を作らない", payload["errors"][0])
+        self.assertFalse(os.path.exists(self.list_file(run, "B")))
+
+    def test_data_dir_environment_variable(self):
+        """環境変数 ASDF_DATA_DIR の場所の installs を指定すると、asdf の一覧になる。"""
+        other = self.make_dir("asdf-data")
+        shutil.move(self.installs, os.path.join(other, "installs"))
+        self.installs = os.path.join(other, "installs")
+        self.versions = {key: os.path.join(self.installs, *key) for key in self.versions}
+        self.mod = os.path.join(self.versions[("golang", "1.24.5")], "packages", "pkg", "mod")
+        os.environ[asdf.DATA_DIR_ENV] = other
+        self.addCleanup(os.environ.pop, asdf.DATA_DIR_ENV, None)
+        self.write_asdf_config([other])
+        _, payload = self.asdf_list(first=self.du(other, [("installs", 6000)]))
+        self.assertEqual(payload["dedicated_list"], "asdf")
+        self.assertEqual(len(payload["items"]), 4)
+
+    def test_references_are_shortened(self):
+        for index in range(4):
+            write(os.path.join(self.workspace, f"p{index}", ".tool-versions"), "golang 1.24.5\n")
+        _, payload = self.asdf_list()
+        reason = self.rows_by_path(payload)["`~/.asdf/installs/golang/1.24.5`"][4]
+        self.assertTrue(reason.endswith(" ほか 2 件"), reason)
+        item = next(item for item in payload["items"] if item["path"] == self.versions[("golang", "1.24.5")])
+        self.assertEqual(len(item["asdf"]["references"]), 5, "すべてのパスを出力の JSON に含める")
+
+    def test_ignored_environment_variable_note(self):
+        os.environ["ASDF_CONFIG_FILE"] = "/tmp/asdfrc"
+        self.addCleanup(os.environ.pop, "ASDF_CONFIG_FILE", None)
+        _, payload = self.asdf_list()
+        self.assertIn("環境変数 ASDF_CONFIG_FILE が設定されているが、読んでいない", "\n".join(payload["notes"]))
+
+    def test_items_inside_a_version_are_kept(self):
+        """asdf の一覧の版を指定すると、その下の階層の一覧になり、どの項目も「残す」になる。"""
+        golang = self.versions[("golang", "1.25.4")]
+        run, _ = self.asdf_list(self.du(golang, [("bin", 10), ("go", 1990)]))
+        payload = self.scan_ok(run, "--item", "B2")
+        self.assertIsNone(payload["dedicated_list"])
+        self.assertEqual({item["judgment"] for item in payload["items"]}, {"keep"})
+        self.assertIn("asdf がインストールした版の中の項目", payload["items"][0]["reason"])
+
+    def test_hyphen_version_is_kept(self):
+        version_dir = self.make_dir("user-home", ".asdf", "installs", "nodejs", "-1")
+        self.du_responses([self.du(self.data_dir, [("installs", 6000)]),
+                           self.du_installs(self.VERSIONS + (("nodejs", "-1", 10),)), self.du_mod()])
+        run = self.start()
+        self.scan_ok(run)
+        payload = self.scan_ok(run, "--item", "A1")
+        item = next(item for item in payload["items"] if item["path"] == version_dir)
+        self.assertEqual(item["judgment"], "keep")
+        self.assertIn("- で始まり", item["reason"])
+
+
+class AsdfProtectionTest(AsdfListCase):
+    """プラグインを実行している Python の asdf の版は「残す」で、選べない (計画の R14)。サブプロセスでは Python の実行ファイルを
+    変えられないので、モジュール lists の関数を直接呼ぶ。"""
+
+    VERSIONS = AsdfListCase.VERSIONS + (("python", "3.13.3", 500),)
+
+    def test_running_python_version(self):
+        python = write(os.path.join(self.versions[("python", "3.13.3")], "bin", "python3"))
+        self.du_responses([self.du(self.data_dir, [("installs", 6000)]), self.du_installs(), self.du_mod()])
+        with mock.patch.object(judge.sys, "executable", python):
+            run = lists.run_start()["run"]
+            self.assertEqual(lists.scan(run)["status"], "ok")
+            payload = lists.scan(run, "A1")
+            item = next(item for item in payload["items"] if item["asdf"] and item["asdf"]["tool"] == "python")
+            self.assertEqual(item["judgment"], "keep")
+            self.assertIn("保護の一覧にある", item["reason"])
+            selected = lists.select_add(run, [item["number"]])
+            self.assertIn("保護の一覧にある", selected["rejected"][0]["reasons"][0])
 
 
 if __name__ == "__main__":

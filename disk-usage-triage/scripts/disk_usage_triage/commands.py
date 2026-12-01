@@ -177,15 +177,17 @@ ENV = "/usr/bin/env"  # 環境変数のあるツールのコマンドを実行�
 
 
 def argv(command):
-    """消すコマンド (項目に使う形。rm は {type, path}、tool は {type, args, env}) を、削除のシェルスクリプトで実行する引数の
-    配列にする (計画の KTD7)。
+    """消すコマンド (項目に使う形。rm は {type, path}、tool は {type, args, env}、asdf は {type, tool, version}) を、削除の
+    シェルスクリプトで実行する引数の配列にする (計画の KTD7)。
 
-    rm は `/bin/rm -rf -- <パス>`、環境変数のあるツールのコマンドは `/usr/bin/env <名前>=<値> <コマンド>`。rm と env を絶対パスで
-    呼ぶのは、PATH で別のものに置き換わると、消す対象が変わるため。ツールのコマンドは、利用者の asdf の shim などを使うために
-    PATH で探す。
+    rm は `/bin/rm -rf -- <パス>`、環境変数のあるツールのコマンドは `/usr/bin/env <名前>=<値> <コマンド>`、asdf の版は
+    `asdf uninstall <ツール> <版>` (計画の R26)。rm と env を絶対パスで呼ぶのは、PATH で別のものに置き換わると、消す対象が
+    変わるため。ツールのコマンドと asdf は、利用者の asdf の shim と asdf を使うために PATH で探す (計画の KTD10)。
     """
     if command["type"] == "rm":
         return [*RM, command["path"]]
+    if command["type"] == "asdf":
+        return ["asdf", "uninstall", command["tool"], command["version"]]
     env = [f"{name}={value}" for name, value in command.get("env", {}).items()]
     return ([ENV, *env] if env else []) + list(command["args"])
 

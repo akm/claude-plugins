@@ -199,9 +199,10 @@ ASCII の外の文字を使えないのは、Unicode の正規化の形 (濁点�
 | `version` | `1` |
 | `letter` | 一覧の英字。`A`〜`Z` の 1 文字で、ファイル名の英字と同じ |
 | `created_at` | 一覧を作った時刻。手元の時刻を、ISO 8601 の形 (時差を含む) で書く |
-| `source` | 何を調べた一覧か。最初の一覧は `{"kind": "scan_dirs"}`、下の階層の一覧は `{"kind": "item", "number": <指定した項目の番号>, "path": <その項目のパス>}` |
+| `source` | 何を調べた一覧か。最初の一覧は `{"kind": "scan_dirs"}`、下の階層の一覧は `{"kind": "item", "number": <指定した項目の番号>, "path": <その項目のパス>}`。asdf の一覧は `kind` が `asdf` で、ほかのキーは下の階層の一覧と同じ (節「asdf の一覧」) |
 | `dirs` | 調べたディレクトリごとの結果の配列。最初の一覧は設定の調べるディレクトリの順で、下の階層の一覧は 1 つ。要素のキーは、下の表 |
 | `items` | 項目の配列。使用量の多い順で、使用量が同じ項目はパスの順。要素のキーは、下の表 |
+| `asdf` | asdf の一覧だけが持つ。参照の探索の結果など (節「asdf の一覧」) |
 
 調べたディレクトリの結果のキー:
 
@@ -225,6 +226,89 @@ ASCII の外の文字を使えないのは、Unicode の正規化の形 (濁点�
 
 - 結果を出せた調べるディレクトリが 1 つも無いときと、下の階層を調べて結果を出せなかったときは、一覧のファイルを作らない (計画の R4)。
 - `status` が `ok` のディレクトリの使用量と、その下の項目の使用量の合計の差は、項目に入らない使用量 (直下のファイルなど)。`du -d 1` はディレクトリだけを項目にするため (計画の R5)。
+
+### asdf の一覧
+
+asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 `ASDF_DATA_DIR`、無ければ `~/.asdf`) の `installs` か、その下のツールのディレクトリを指定したときに、サブコマンド `scan` が、ほかの一覧と同じくファイル `lists/<英字>.json` に作る。節「`lists/<英字>.json`」のキーに加えてキー `asdf` を持ち、項目にキーを足す。
+
+- `source` の `kind` は `asdf`。`dirs` は、指定したディレクトリを `du` で調べた結果の 1 つ (`installs` は `du -k -d 2` で 2 つ下の階層の版を、ツールのディレクトリは `du -k -d 1` で 1 つ下の階層の版を項目にする)。版の無いツールのディレクトリと、`installs/<ツール>/` の下のファイルは項目にしない。
+- 参照の探索の結果は、`du` の使用量と同じく、測ったときの値として保存する。判定は保存せず、保存した結果と、その時の保護の一覧・記録から求める。参照を探し直すときは、`installs` をもう一度指定して新しい一覧を作る (計画の R25・KTD17)。
+- Go のモジュールのキャッシュの項目 (計画の R27) は、一覧を作るときに判定が「消してよい」でない Go の版に作る。使用量は、キャッシュのディレクトリを `du -k -d 1` で測った値。版の使用量は、キャッシュの使用量を含む。
+
+```json
+{
+  "version": 1,
+  "letter": "B",
+  "created_at": "2026-12-01T10:15:00+09:00",
+  "source": {"kind": "asdf", "number": "A1", "path": "/Users/u/.asdf/installs"},
+  "dirs": [
+    {
+      "requested": "/Users/u/.asdf/installs",
+      "path": "/Users/u/.asdf/installs",
+      "status": "ok",
+      "bytes": 6291456000,
+      "error": null,
+      "unreadable": []
+    }
+  ],
+  "items": [
+    {"number": 1, "path": "/Users/u/.asdf/installs/golang/1.24.5", "bytes": 3145728000, "unreadable": [],
+     "kind": "version", "tool": "golang", "version": "1.24.5",
+     "references": ["/Users/u/workspace/app/.tool-versions"], "packages": []},
+    {"number": 2, "path": "/Users/u/.asdf/installs/golang/1.25.4", "bytes": 2097152000, "unreadable": [],
+     "kind": "version", "tool": "golang", "version": "1.25.4", "references": [], "packages": ["gopls"]},
+    {"number": 3, "path": "/Users/u/.asdf/installs/golang/1.24.5/packages/pkg/mod", "bytes": 1572864000,
+     "unreadable": [], "kind": "modcache", "tool": "golang", "version": "1.24.5", "references": [], "packages": []}
+  ],
+  "asdf": {
+    "data_dir": "/Users/u/.asdf",
+    "search": {
+      "project_dirs": ["~/workspace"],
+      "legacy": false,
+      "legacy_filenames": {},
+      "ignored_env": [],
+      "timeout_seconds": 300,
+      "timed_out": false,
+      "unreadable": [],
+      "failures": []
+    },
+    "modcache_errors": [],
+    "package_errors": []
+  }
+}
+```
+
+| キー | 値 |
+| --- | --- |
+| `data_dir` | asdf のデータの場所。環境変数 `ASDF_DATA_DIR` の値か、`~/.asdf` を展開したパス |
+| `search` | 参照の探索の結果。キーは、下の表 |
+| `modcache_errors` | 作れなかった Go のモジュールのキャッシュの項目の配列。要素は、キャッシュのディレクトリの絶対パス `path` と理由 `error` を持つ (`du` が結果を出せなかった・版の `go` の実行ファイルが無い) |
+| `package_errors` | グローバルなパッケージを読めなかった版の配列。要素は、版のディレクトリの絶対パス `path` と理由 `error` を持つ |
+
+参照の探索の結果のキー:
+
+| キー | 値 |
+| --- | --- |
+| `project_dirs` | 探したプロジェクトのディレクトリ。設定の値を書いたとおりに |
+| `legacy` | `~/.asdfrc` に `legacy_version_file = yes` があり、ほかのツールの版のファイル (`.nvmrc` など) を読んだか |
+| `legacy_filenames` | プラグインの名前ごとの、ほかのツールの版のファイルの名前の配列 (プラグインの `bin/list-legacy-filenames` の出力)。`legacy` が `false` なら空のオブジェクト |
+| `ignored_env` | 設定されていたが読まなかった asdf の環境変数の名前の配列 (`ASDF_CONFIG_FILE`・`ASDF_TOOL_VERSIONS_FILENAME`・`ASDF_DEFAULT_TOOL_VERSIONS_FILENAME`。計画の R23) |
+| `timeout_seconds` | 探索の全体の時間の上限 (秒) |
+| `timed_out` | 時間の上限までに探索が完了しなかったか |
+| `unreadable` | 読めなかったディレクトリとファイルの絶対パスの配列 |
+| `failures` | 探せなかったものの理由の配列 (無いプロジェクトのディレクトリ・失敗したプラグインのスクリプト) |
+
+`timed_out` が `true` のときと、`unreadable` か `failures` が空でないときは、参照されていないとは言えないので、どの版も「消してよい」にせず「確認が要る」にする (計画の R25)。
+
+項目に足すキー:
+
+| キー | 値 |
+| --- | --- |
+| `kind` | `version` (版) か `modcache` (Go のモジュールのキャッシュ。計画の R27) |
+| `tool` | ツールの名前 (`installs` の下のディレクトリの名前) |
+| `version` | 版のディレクトリの名前。キャッシュの項目は、そのキャッシュを持つ版 |
+| `references` | 版を参照しているファイルの絶対パスの配列 (パスの順)。キャッシュの項目は空の配列 |
+| `packages` | 版を消すと消えるグローバルなパッケージの名前の配列 (計画の R26)。Node.js と Go のほかのツールと、キャッシュの項目は空の配列 |
 
 ### `selection.json`
 
@@ -420,7 +504,7 @@ Claude は、サブコマンドに渡す JSON を、Write ツールで `inputs/`
 - ディレクトリの `path` は、節「`config.json`」のパスの書き方 (絶対パスか、`~` か `~/` で始まるパス) で書き、ディレクトリがあること (シンボリックリンクはたどる) を確認する。スクリプトが、シンボリックリンクを解決した絶対パスにして記録する。
 - ディレクトリの記録には、設定 (`config.json`) が要る。調べるディレクトリが、保護の一覧に入るため。
 
-一覧の項目を「残す」と記録するときは、`records add` に引数 `--run <トリアージの ID>` と `--item <番号>` を付け、入力には `target` を書かない (書くと誤りにする)。対象は、スクリプトが一覧のファイルから求めた、その番号の項目のディレクトリになる。Claude が一覧の項目のパスを入力にコピーすると、コピーを誤ったときに別の対象を記録するため (計画の KTD3)。
+一覧の項目を「残す」と記録するときは、`records add` に引数 `--run <トリアージの ID>` と `--item <番号>` を付け、入力には `target` を書かない (書くと誤りにする)。対象は、スクリプトが一覧のファイルから求めた、その番号の項目のディレクトリになる。Claude が一覧の項目のパスを入力にコピーすると、コピーを誤ったときに別の対象を記録するため (計画の KTD3)。asdf の一覧の版の項目は、ツールと版の組 (`asdf-version`) を対象にし、Go のモジュールのキャッシュの項目は、ディレクトリを対象にする。
 
 ```json
 {

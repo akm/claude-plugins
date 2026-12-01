@@ -4,7 +4,8 @@ KTD5・KTD6・KTD16)。
 項目のパスから、判定 (消してよい `deletable`・確認が要る `review`・残す `keep`) を決める。判定の順は計画の R13 で、保護の一覧・
 記録の「残す」・使われているかどうかによる判定・記録のほかの判定・判定表の順に決める。記録の読み書きはモジュール records に
 あり、このモジュールはディレクトリの記録を判定に使う。使われているかどうかによる判定 (asdf・Docker・git の worktree) は、
-U10〜U12 で関数 judge の引数 usage に渡す。
+U10〜U12 で関数 judge の引数 usage に渡す。asdf のデータの場所の installs とその下の項目は、asdf の一覧の項目 (引数 usage で
+判定する) のほかは、この順で「残す」にする (計画の R26・KTD5)。
 
 - 保護の一覧 (R14) は、消す対象に選べない場所の一覧。プラグインを実行している Python の版・作業ディレクトリ・調べるディレクトリ
   のように実行の環境で決まる場所を含むので、判定表とは別にこのモジュールのコードに持つ (KTD5)。記録では除けない。
@@ -27,7 +28,7 @@ import re
 import sys
 import time
 
-from . import commands
+from . import asdf, commands
 
 JUDGMENTS = ("deletable", "review", "keep")  # 消してよい・確認が要る・残す
 JUDGMENT_LABELS = {"deletable": "消してよい", "review": "確認が要る", "keep": "残す"}
@@ -110,14 +111,16 @@ class Environment:
     """判定に使う実行の環境。関数 environment が作る。
 
     fixed は決まった場所と Python の版、runtime は調べるディレクトリ・ホームディレクトリ・作業ディレクトリとその親。
+    asdf は、asdf のデータの場所の installs (モジュール asdf のクラス Installs。計画の KTD10)。
     """
 
-    def __init__(self, home, cwd, fixed, runtime):
+    def __init__(self, home, cwd, fixed, runtime, installs=None):
         self.home = home
         self.cwd = cwd
         self.fixed = tuple(fixed)
         self.runtime = tuple(runtime)
         self.locations = self.fixed + self.runtime
+        self.asdf = installs if installs is not None else asdf.Installs(home)
 
 
 def _python_version_dir(executable, home):
@@ -139,9 +142,11 @@ def _python_version_dir(executable, home):
 
 
 def environment(config):
-    """実行の環境から、保護の一覧の場所を求める。config は設定 (モジュール config の load の返り値) で、scan_dirs を使う。
+    """実行の環境から、保護の一覧の場所と asdf のデータの場所を求める。config は設定 (モジュール config の load の返り値) で、
+    scan_dirs を使う。
 
-    ホームディレクトリは環境変数 HOME、作業ディレクトリは os.getcwd、Python の実行ファイルは sys.executable から求める。
+    ホームディレクトリは環境変数 HOME、作業ディレクトリは os.getcwd、Python の実行ファイルは sys.executable、asdf のデータの
+    場所は環境変数 ASDF_DATA_DIR から求める。
     """
     home = os.path.abspath(os.path.expanduser("~"))
     cwd = os.getcwd()
@@ -272,10 +277,12 @@ def keep_blockers(path, env, rows, records=None):
     判定表の判定が「残す」の行のパターンに一致し、実際にあるディレクトリ。ツールのコマンドで消すディレクトリの下の項目は、
     判定が「残す」になるが、ここには含めない。そのディレクトリを消すことが目的のため。判定表のパターンは、関数 match_table と
     同じく、大文字と小文字を区別して比べる。
+    asdf のデータの場所の installs も、「残す」の項目として含める (計画の R12・R26)。判定表のパターンに書けない場所 (環境変数
+    ASDF_DATA_DIR で変えた場所) にもあるため。
     """
     _check_absolute(path)
     real = os.path.realpath(path)
-    blockers = []
+    blockers = _asdf_blockers(real, env)
     if records is not None:
         for record in records.keep_below(real, _identity(real)):
             blockers.append({"kind": "contains-keep", "path": record["target"]["path"],
@@ -291,10 +298,22 @@ def keep_blockers(path, env, rows, records=None):
             continue
         rest = [p if p == "*" else glob.escape(p) for p in pattern[len(parts):]]
         for found in sorted(glob.glob(os.path.join(glob.escape(real), *rest), include_hidden=True)):
-            if os.path.isdir(found) and not os.path.islink(found):
+            if os.path.isdir(found) and not os.path.islink(found) and not any(b["path"] == found for b in blockers):
                 blockers.append({"kind": "contains-keep", "path": found,
                                  "reason": f"下に、判定表の判定が「残す」のディレクトリ ({found}。行 {row['pattern']}) がある"})
     return blockers
+
+
+def _asdf_blockers(real, env):
+    """実パス real の下に asdf のデータの場所の installs があれば、選べない理由 (kind contains-keep) の配列 (計画の R12・R26)。"""
+    installs = env.asdf
+    if not os.path.isdir(installs.real):
+        return []
+    identity = _identity(real)
+    if any(r == real or (identity is not None and i == identity) for r, i in _chain(installs.real)[1:]):
+        return [{"kind": "contains-keep", "path": installs.real,
+                 "reason": f"下に、asdf がインストールした版のディレクトリ ({installs.real}) がある (版は、asdf の一覧で判定する)"}]
+    return []
 
 
 def selection_blockers(path, env, *, timeout, clock=time.monotonic):
@@ -333,7 +352,7 @@ def process_name_error(name):
 # 行のキー。文書 references/judgment-table.md の表と同じ順序
 ROW_KEYS = ("pattern", "judgment", "reason", "impact", "command", "process_names", "dedicated_list", "sources")
 REQUIRED_KEYS = ("pattern", "judgment", "reason", "impact", "command", "sources")
-TABLE_DEDICATED_LISTS = ("asdf", "docker")  # 判定表に書ける専用の一覧の種類。worktree はコードで決める
+TABLE_DEDICATED_LISTS = ("docker",)  # 判定表に書ける専用の一覧の種類。asdf と worktree はコードで決める (計画の KTD5)
 COMMAND_TYPES = ("rm", "tool")
 PLACEHOLDERS = ("{path}", "{name}")  # ツールのコマンドの引数と環境変数の値に書け、削除のシェルスクリプトを作るときに置き換える
 
@@ -682,17 +701,38 @@ def _from_record(result, path, real, nearest, matched):
     return result
 
 
+_ASDF_KEPT = (
+    "asdf がインストールした版のディレクトリ (asdf のデータの場所の installs)。下の階層を一覧にすると、版ごとに参照の有無で"
+    "判定した asdf の一覧になる",
+    "asdf がインストールした {name} の版のディレクトリ。下の階層を一覧にすると、{name} の版の asdf の一覧になる",
+    "asdf がインストールした版。installs か、そのツールのディレクトリの下の階層の一覧 (asdf の一覧) で判定し、asdf uninstall で消す",
+    "asdf がインストールした版の中の項目。版ごと、asdf の一覧で判定して asdf uninstall で消す",
+)
+
+
+def _asdf_kept(real, env):
+    """実パス real が asdf のデータの場所の installs か、その下なら、「残す」の判定。そうでなければ None (計画の R26・KTD5)。"""
+    depth = env.asdf.depth(real)
+    if depth is None:
+        return None
+    reason = _ASDF_KEPT[min(depth, len(_ASDF_KEPT) - 1)].format(name=os.path.basename(real))
+    return {"judgment": "keep", "reason": reason, "impact": None, "command": None, "process_names": []}
+
+
 def judge(path, env, rows, records=None, usage=None):
     """path の判定。保護の一覧・記録の「残す」・使われているかどうかによる判定・記録のほかの判定・判定表の順に決める (R13)。
 
     records は、ディレクトリの記録の索引 (DirectoryRecords)。None なら記録を使わない。usage は、項目のパスを受け取り、
     使われているかどうかで決まる判定 ({judgment, reason, impact, command, process_names}) か、決まらなければ None を返す関数
-    (asdf の参照・コンテナの使用・git の worktree。U10〜U12 で渡す)。None なら使わない。
+    (asdf の参照・コンテナの使用・git の worktree。U10〜U12 で渡す)。None なら使わない。usage の判定に source と record を
+    含めると、その値で返り値の source と record を置き換える (asdf の一覧の版の、ツールと版の組の「残す」の記録。計画の KTD3)。
+    usage の判定が無く、項目が asdf のデータの場所の installs か、その下なら、同じ順で「残す」にする (計画の R26・KTD5)。
 
     返り値: {judgment (JUDGMENTS のどれか。判定なしは None), source ("protected"・"record"・"usage"・"table"・None), pattern
     (一致した判定表の行のパターン), matched_path (そのパターンに一致したディレクトリ), reason, impact, command (消すコマンド。rm は
-    {type, path}、tool は {type, args, env}), process_names, dedicated_list (DEDICATED_LISTS のどれか。項目そのものが専用の一覧を
-    持つ行に一致したときと、項目が .claude/worktrees のとき), protection (保護の一覧の項目なら {kind, path, label}), record
+    {type, path}、tool は {type, args, env}、asdf は {type, tool, version}), process_names, dedicated_list (DEDICATED_LISTS の
+    どれか。項目そのものが専用の一覧を持つ行に一致したときと、項目が .claude/worktrees のとき (worktree) と、asdf のデータの
+    場所の installs かその下のツールのディレクトリのとき (asdf)), protection (保護の一覧の項目なら {kind, path, label}), record
     (判定を決めた記録。{path (記録のディレクトリ), decided_by, decided_on, judgment}。記録で決めなかったときは None)}。
 
     記録は、項目そのものか、最も近い親のディレクトリのものを使う (R19)。親の「残す」以外の記録は、判定表に、記録のディレクトリ
@@ -713,6 +753,8 @@ def judge(path, env, rows, records=None, usage=None):
         result["dedicated_list"] = matched["row"].get("dedicated_list")
     if _is_app_worktrees(real):
         result["dedicated_list"] = "worktree"
+    if env.asdf.kind(real) is not None:
+        result["dedicated_list"] = "asdf"
     if matched is not None:
         result.update(pattern=matched["row"]["pattern"], matched_path=matched["path"])
     if protected is not None:
@@ -722,11 +764,13 @@ def judge(path, env, rows, records=None, usage=None):
     nearest = records.nearest(real) if records is not None else None
     if nearest is not None and nearest[1]["judgment"] == "keep":
         return _from_record(result, path, real, nearest, matched)
-    if usage is not None:
-        used = usage(path)
-        if used is not None:
-            result.update(used, source="usage")
-            return result
+    used = usage(path) if usage is not None else None
+    if used is None:
+        used = _asdf_kept(real, env)
+    if used is not None:
+        result["source"] = "usage"
+        result.update(used)
+        return result
     if nearest is not None:
         depth = nearest[0]
         table_depth = None if matched is None else len(real.split(os.sep)) - len(matched["path"].split(os.sep))

@@ -123,7 +123,7 @@ def _prepare(selected, ctx, listed, clock, *, search=True):
     identity, reasons = _identity(item_path)
     if reasons:
         return None, reasons
-    result = ctx.judge(item_path)
+    result = listed.judge(ctx, number, listed.entry(number, item_path))
     found = (lists.blockers(item_path, result, ctx, clock) if search
              else lists.blockers_without_search(item_path, result, ctx))
     reasons = [blocker["reason"] for blocker in found]

@@ -523,18 +523,18 @@ class JudgeOrderTest(JudgeCase):
         self.assertIsNone(result["command"])
 
     def test_dedicated_list(self):
-        """専用の一覧を持つ行に一致する項目は、専用の一覧の種類を返す。保護の一覧の項目でも返す。下の項目には返さない。"""
-        installs = self.make_dir("user-home", ".asdf", "installs")
-        rows = [row("~/.asdf/installs", judgment="keep", dedicated_list="asdf"),
-                row("~/Library/Containers/com.docker.docker", judgment="keep", dedicated_list="docker")]
+        """専用の一覧を持つ行に一致する項目は、専用の一覧の種類を返す。保護の一覧の項目でも返す。下の項目には返さない。
+
+        asdf の一覧は、判定表ではなくコードで決める (計画の KTD5。テストはファイル tests/test_asdf.py)。
+        """
+        rows = [row("~/Library/Containers/com.docker.docker", judgment="keep", dedicated_list="docker")]
         env = self.environment()
-        self.assertEqual(judge.judge(installs, env, rows)["dedicated_list"], "asdf")
         docker = judge.judge(self.docker, env, rows)
         self.assertEqual(docker["source"], "protected")
         self.assertEqual(docker["dedicated_list"], "docker")
         self.assertIsNone(judge.judge(self.caches, env, rows)["dedicated_list"])
-        nodejs = self.make_dir("user-home", ".asdf", "installs", "nodejs")
-        self.assertIsNone(judge.judge(nodejs, env, rows)["dedicated_list"])
+        below = self.make_dir("user-home", "Library", "Containers", "com.docker.docker", "Data")
+        self.assertIsNone(judge.judge(below, env, rows)["dedicated_list"])
 
     def test_app_worktrees_directory_is_a_dedicated_list(self):
         """どの深さの .claude/worktrees も、専用の一覧の種類 worktree (アプリの worktree の案内) になる。"""
@@ -558,7 +558,7 @@ class RowFormatTest(unittest.TestCase):
     def test_valid_rows(self):
         for data in (row("~/Library/Caches/Google", judgment="deletable", process_names=["Google Chrome"]),
                      row("~/.android", judgment="keep"),
-                     row("~/.asdf/installs", judgment="keep", dedicated_list="asdf"),
+                     row("~/Library/Containers/com.docker.docker", judgment="keep", dedicated_list="docker"),
                      row("~/Library/Developer/CoreSimulator/Devices/*", command=tool("xcrun", "simctl", "delete", "{name}")),
                      row("~/go/pkg/mod", command=tool("go", "clean", "-modcache", env={"GOMODCACHE": "{path}"}))):
             with self.subTest(pattern=data["pattern"]):
@@ -613,12 +613,14 @@ class RowFormatTest(unittest.TestCase):
         self.assert_error(row("~/a", process_names="Google Chrome"), "process_names")
         self.assert_error(row("~/a", process_names=["/Applications/x"]), "process_names")
         self.assert_error(row("~/a", judgment="keep", dedicated_list="worktree"), "dedicated_list")
+        self.assert_error(row("~/.asdf/installs", judgment="keep", dedicated_list="asdf"), "dedicated_list")
 
     def test_dedicated_list_rows_must_be_keep(self):
         """専用の一覧を持つ行の判定は keep に限る (計画の KTD5)。まとめて消す対象に選べないようにするため。"""
         for judgment in ("deletable", "review"):
             with self.subTest(judgment=judgment):
-                self.assert_error(row("~/.asdf/installs", judgment=judgment, dedicated_list="asdf"), "keep でない")
+                self.assert_error(row("~/Library/Containers/com.docker.docker", judgment=judgment, dedicated_list="docker"),
+                                  "keep でない")
 
     def test_sources(self):
         self.assert_error(row("~/a", sources=[]), "sources")
@@ -671,10 +673,13 @@ class BundledTableTest(unittest.TestCase):
                 self.assertEqual(commands.command_errors(command), [], "判定表のツールのコマンドは、組の形のどれかであること")
 
     def test_dedicated_list_rows(self):
-        """専用の一覧の行 (asdf の installs・Docker Desktop のディレクトリ) がある (計画の U3)。"""
+        """専用の一覧の行 (Docker Desktop のディレクトリ) がある (計画の U3)。asdf の installs の行は、専用の一覧を持たない
+        「残す」の行 (asdf の一覧はコードで決める。計画の KTD5)。"""
         kinds = {data.get("dedicated_list") for data in self.rows}
-        self.assertIn("asdf", kinds)
         self.assertIn("docker", kinds)
+        [installs] = [data for data in self.rows if data["pattern"] == "~/.asdf/installs"]
+        self.assertEqual(installs["judgment"], "keep")
+        self.assertNotIn("dedicated_list", installs)
 
 
 if __name__ == "__main__":
