@@ -595,6 +595,9 @@ class DockerScriptTest(DockerScriptCase):
         notes = "\n".join(compared["notes"])
         self.assertIn("Docker.raw の du: 作成の時 3.1 GB、比較の時 2.0 GB (1.0 GB 減った)", notes)
         self.assertIn("成功した Docker の項目", notes)
+        self.assertIsInstance(compared["summary"]["disk_free"]["now"], int, "成功した Docker の項目があれば、比較の時の空きを測る")
+        self.assertRegex(notes, r"比較の時のディスクの空き: [0-9.]+ [GM]B \(実行の前から [0-9.]+ [GM]B (増えた|減った)\)")
+        self.assertIn("Docker.raw はその後も小さくなる", notes)
 
     def test_batches(self):
         """匿名ボリュームのまとまりは 100 個ずつの行になり、1 行が失敗しても残りの行を実行し、項目は失敗になる

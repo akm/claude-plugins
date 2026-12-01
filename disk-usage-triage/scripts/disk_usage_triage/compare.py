@@ -11,12 +11,14 @@
 - 何も書かない。実行するたびに、実行の後の使用量を測り直す (計画の KTD13)。
 - 出力に、トリアージのディレクトリのパスを含めない。Claude がそのパスをコマンドに書くと、hook が拒否するため (計画の KTD17)。
 - Docker の項目は、実行の後の使用量を測らず、消した量に入れない。Docker.raw の du を、作成の時と比較の時で示す。成功した
-  Docker の項目があれば、「かなり少ない」の判定をしない (計画の R46・KTD13)。
+  Docker の項目があれば、「かなり少ない」の判定をせず、比較の時のディスクの空きも示す。Docker.raw は、削除のシェルスクリプトが
+  終了した後も小さくなるため (計画の R46・R47・KTD13)。
 """
 
 import datetime
 import os
 import re
+import shutil
 import stat
 
 from . import docker, lists, scan as du_scan, script, store
@@ -403,6 +405,29 @@ def _raw(before, timeout):
     return {"before": created["bytes"], "after": now["bytes"], "change": change, "error": "。".join(errors) or None}
 
 
+def disk_free_now():
+    """比較の時の、ホームディレクトリのあるボリュームのディスクの空き (バイト。df の Available と同じく、root でない利用者が
+    使える量)。返り値は (空きか None, 測れなかった理由か None)。"""
+    try:
+        return shutil.disk_usage(os.path.expanduser("~")).free, None
+    except OSError as e:
+        return None, e.strerror or type(e).__name__
+
+
+def _now_note(now, error, free):
+    """成功した Docker の項目があるときの、比較の時のディスクの空きの注記 (計画の R46)。"""
+    reason = ("実行の後の空きは、削除のシェルスクリプトが終了した時の値で、Docker.raw はその後も小さくなるので、Docker の項目で"
+              "空いた量が入っていないことがある。しばらく後に比べ直すと、Docker.raw の du の差と比較の時の空きが増えることがある。")
+    if now is None:
+        return f"比較の時のディスクの空きを測れなかった ({error})。{reason}"
+    text = f"比較の時のディスクの空き: {lists.format_size(now)}"
+    if free["before"] is not None:
+        diff = now - free["before"]
+        change = f"{lists.format_size(diff)} 増えた" if diff >= 0 else f"{lists.format_size(-diff)} 減った"
+        text += f" (実行の前から {change})"
+    return f"{text}。{reason}"
+
+
 def _raw_note(raw):
     """Docker.raw の du の注記 (計画の R46・KTD13)。"""
     if raw["change"] is None:
@@ -508,6 +533,9 @@ def compare(run):
         else:
             notes.append(f"消した量 (成功した項目の、実行の前と後の使用量の差の合計): {lists.format_size(deleted)}。")
         notes.append(_free_note(free, deleted))
+        now, now_error = disk_free_now() if docker_ok else (None, None)
+        if docker_ok:
+            notes.append(_now_note(now, now_error, free))
         if raw is not None:
             notes.append(_raw_note(raw))
         if docker_ok and gained is not None and deleted is not None:
@@ -523,7 +551,7 @@ def compare(run):
         summary = {"runs": len(results["runs"]), "counts": counts, "deleted": deleted,
                    "disk_free": {"before": free["before"], "after": free["after"], "gained": gained,
                                  "ratio": None if gained is None or deleted is None else ratio(gained, deleted),
-                                 "error": free["error"]},
+                                 "error": free["error"], "now": now},
                    "low_gain": low, "docker_raw": raw}
         return {"status": "ok", **base, "table": _table(views), "notes": notes, "items": views, "summary": summary,
                 "errors": []}

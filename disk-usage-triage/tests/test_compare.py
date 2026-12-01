@@ -396,7 +396,7 @@ class CompareTest(CompareCase):
         self.assertEqual(summary["counts"], {"ok": 2, "failed": 0, "skipped": 0, "none": 0})
         self.assertEqual(summary["deleted"], deleted)
         self.assertEqual(summary["disk_free"], {"before": 1_000_000_000, "after": 1_000_000_000 + deleted,
-                                                "gained": deleted, "ratio": 100, "error": None})
+                                                "gained": deleted, "ratio": 100, "error": None, "now": None})
         self.assertFalse(summary["low_gain"])
         notes = "\n".join(payload["notes"])
         started = datetime.datetime.fromtimestamp(1796005613).strftime("%Y-%m-%d %H:%M")
