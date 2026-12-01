@@ -357,7 +357,9 @@ def search(installs, *, home, project_dirs, timeout, clock=time.monotonic, envir
         if not os.path.isdir(top):
             state.failures.append(f"プロジェクトのディレクトリ {value} が無い")
             continue
-        for parent in _ancestors(os.path.realpath(top)):
+        # 親は、書いたとおりのパスと、シンボリックリンクを解決したパスの両方からたどる。asdf はシェルの作業ディレクトリ
+        # (シンボリックリンクを解決しないパス) から親をたどるが、リンク先で作業することもあるため (計画の R23・KTD10)
+        for parent in dict.fromkeys(_ancestors(top) + _ancestors(os.path.realpath(top))):
             if state.remaining() == 0:
                 break
             state.directory_files(parent, state.files_in(parent))

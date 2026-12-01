@@ -104,6 +104,16 @@ class SearchTest(AsdfCase):
         self.assertTrue(asdf.complete(found["record"]))
         self.assertEqual(found["record"]["project_dirs"], ["~/workspace", project])
 
+    def test_parents_of_symlinked_project_dir(self):
+        """プロジェクトのディレクトリがシンボリックリンクなら、リンクがあるディレクトリの親と、リンク先の親の両方の .tool-versions を
+        読む (計画の R23・KTD10)。"""
+        link_parent = write(os.path.join(self.root, "src", ".tool-versions"), "nodejs 18.0.0\n")
+        target = self.make_dir("data", "work")
+        target_parent = write(os.path.join(self.root, "data", ".tool-versions"), "golang 1.24.5\n")
+        os.symlink(target, os.path.join(self.root, "src", "work"))
+        found = self.search([os.path.join(self.root, "src", "work")])
+        self.assertEqual(found["references"], {("nodejs", "18.0.0"): [link_parent], ("golang", "1.24.5"): [target_parent]})
+
     def test_pruned_directories_and_app_worktrees(self):
         """.git と node_modules の下は探さず、アプリの worktree (.claude/worktrees の下) は探す。"""
         write(os.path.join(self.workspace, "app", ".git", ".tool-versions"), "nodejs 1.0.0\n")
