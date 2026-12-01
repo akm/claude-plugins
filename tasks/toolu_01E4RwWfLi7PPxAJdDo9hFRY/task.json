@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01E4RwWfLi7PPxAJdDo9hFRY",
+  "agent_id": "a23cc2d511a3c78c3",
+  "subagent_type": "review-triage:fix-stage-xhigh",
+  "task_description": "19 回目の P1 の立案フェーズ",
+  "token_usage": {
+    "input_tokens": 84,
+    "cache_creation_tokens": 342810,
+    "cache_read_tokens": 9652227,
+    "output_tokens": 82908,
+    "api_call_count": 42
+  },
+  "started_at": "2026-11-29T23:36:25.608501+09:00",
+  "completed_at": "2026-11-29T23:53:01.396735+09:00"
+}
