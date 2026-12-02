@@ -32,7 +32,7 @@ Docker の中身は、一覧を作るときに 1 回だけ調べて、一覧の�
 - 選んだ項目に入れられる Docker の項目は、1 つの Docker の一覧のものだけ。Docker の一覧を作り直した後に、新しい一覧の項目を選ぶときは、前の一覧の項目を `select remove` で外してから選ぶ。
 - 匿名ボリュームのまとまりを選ぶと、中の匿名ボリュームをすべて消す。中の名前は出力に無く、削除のシェルスクリプトで確認できる。
 - 選んだ後に、まとまりの中のボリュームを「残す」と記録すると、まとまり全体が「残す」になり、削除のシェルスクリプトに入らない。そのときは、Docker の一覧を作り直してから選び直す。
-- `select add`・`select remove`・`select show` の出力の `selection` (数と合計) には Docker の項目が入らず、`docker_selection` に、Docker の項目の数と Docker の中の量の合計がある。両方を示し、`docker_selection` の `note` (macOS で空く量は少ないことがある) も示す。量が不明の image があれば (`unknown_count`)、その数も示す。
+- `select add`・`select remove`・`select show` の出力の `selection` (数と合計) には Docker の項目が入らず、`docker_selection` に、Docker の項目の数と Docker の中の量の合計がある。両方を示し、`docker_selection` の `note` (Docker の中の量と、macOS で空く量の違い) も示す。量が不明の image があれば (`unknown_count`)、その数も示す。
 
 ## 「残す」と記録する
 
