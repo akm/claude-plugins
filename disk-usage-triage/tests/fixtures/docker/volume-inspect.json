@@ -1,0 +1,96 @@
+[
+    {
+        "CreatedAt": "2025-12-02T14:39:04Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.volume.anonymous": ""
+        },
+        "Mountpoint": "/var/lib/docker/volumes/2e96105c29d2c92c48ffb367fa6e4b40db08207d649bcf83aa1cec30532a1e17/_data",
+        "Name": "2e96105c29d2c92c48ffb367fa6e4b40db08207d649bcf83aa1cec30532a1e17",
+        "Options": null,
+        "Scope": "local"
+    },
+    {
+        "CreatedAt": "2025-12-11T14:28:02Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.volume.anonymous": ""
+        },
+        "Mountpoint": "/var/lib/docker/volumes/73d68809233d210fefa83481fe8ebfe627494328a9406933cad1b3c4b8021ab4/_data",
+        "Name": "73d68809233d210fefa83481fe8ebfe627494328a9406933cad1b3c4b8021ab4",
+        "Options": null,
+        "Scope": "local"
+    },
+    {
+        "CreatedAt": "2026-01-05T01:02:03Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.volume.anonymous": ""
+        },
+        "Mountpoint": "/var/lib/docker/volumes/5413d234fd11475c1538d8d3b390d381f3f6d99b3bf02c48c71540510aea3793/_data",
+        "Name": "5413d234fd11475c1538d8d3b390d381f3f6d99b3bf02c48c71540510aea3793",
+        "Options": null,
+        "Scope": "local"
+    },
+    {
+        "CreatedAt": "2026-02-01T00:00:00Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.volume.anonymous": "",
+            "com.example.note": "a=1,b=2"
+        },
+        "Mountpoint": "/var/lib/docker/volumes/5e6c2df6ec165d22ab672c652a50e5f0b990350fd4ebb6fc2535c76410fb4da3/_data",
+        "Name": "5e6c2df6ec165d22ab672c652a50e5f0b990350fd4ebb6fc2535c76410fb4da3",
+        "Options": null,
+        "Scope": "local"
+    },
+    {
+        "CreatedAt": "2026-03-15T09:55:37Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.compose.config-hash": "044279a8f390a7224af6cc1a937f0fa92054b37118ab5e1bcffe26f1ad6bd54b",
+            "com.docker.compose.project": "app",
+            "com.docker.compose.version": "5.0.1",
+            "com.docker.compose.volume": "db-data"
+        },
+        "Mountpoint": "/var/lib/docker/volumes/app_db-data/_data",
+        "Name": "app_db-data",
+        "Options": null,
+        "Scope": "local"
+    },
+    {
+        "CreatedAt": "2026-03-15T09:55:38Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.compose.config-hash": "583428df13a43cbf7ea683f0a024ac2edc66b8920d0ccdecbfa63187e8722585",
+            "com.docker.compose.project": "app",
+            "com.docker.compose.version": "5.0.1",
+            "com.docker.compose.volume": "cache"
+        },
+        "Mountpoint": "/var/lib/docker/volumes/app_cache/_data",
+        "Name": "app_cache",
+        "Options": null,
+        "Scope": "local"
+    },
+    {
+        "CreatedAt": "2026-06-14T05:10:25Z",
+        "Driver": "local",
+        "Labels": null,
+        "Mountpoint": "/var/lib/docker/volumes/cache-data/_data",
+        "Name": "cache-data",
+        "Options": null,
+        "Scope": "local"
+    },
+    {
+        "CreatedAt": "2026-09-08T05:48:10Z",
+        "Driver": "local",
+        "Labels": {
+            "com.docker.compose.project": "web",
+            "com.example.note": "x=1,com.docker.compose.project=other"
+        },
+        "Mountpoint": "/var/lib/docker/volumes/web_uploads/_data",
+        "Name": "web_uploads",
+        "Options": null,
+        "Scope": "local"
+    }
+]

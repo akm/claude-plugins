@@ -176,20 +176,52 @@ RM = ("/bin/rm", "-rf", "--")
 ENV = "/usr/bin/env"  # 環境変数のあるツールのコマンドを実行するコマンド
 
 
-def argv(command):
-    """消すコマンド (項目に使う形。rm は {type, path}、tool は {type, args, env}、asdf は {type, tool, version}) を、削除の
-    シェルスクリプトで実行する引数の配列にする (計画の KTD7)。
+DOCKER_VOLUME_BATCH = 100  # docker volume rm の 1 行に並べる名前の数 (計画の KTD11)
+
+
+def argv_lines(command):
+    """消すコマンド (項目に使う形) を、削除のシェルスクリプトで実行する引数の配列の配列 (行ごと) にする (計画の KTD7)。
+
+    項目に使う形は、rm は {type, path}、tool は {type, args, env}、asdf は {type, tool, version}、Docker は
+    docker-container が {type, id}、docker-volume が {type, names}、docker-image が {type, refs}、docker-build-cache が
+    {type, builder} (計画の R28〜R31)。行が 2 つ以上になるのは、名前が 100 個を超える docker-volume だけ (計画の KTD11)。
 
     rm は `/bin/rm -rf -- <パス>`、環境変数のあるツールのコマンドは `/usr/bin/env <名前>=<値> <コマンド>`、asdf の版は
     `asdf uninstall <ツール> <版>` (計画の R26)。rm と env を絶対パスで呼ぶのは、PATH で別のものに置き換わると、消す対象が
-    変わるため。ツールのコマンドと asdf は、利用者の asdf の shim と asdf を使うために PATH で探す (計画の KTD10)。
+    変わるため。ツールのコマンド・asdf・docker は、利用者の asdf の shim・asdf・docker を使うために PATH で探す (計画の
+    KTD10・KTD11)。Docker のコマンドには -f・--force を付けない。使われているものは、Docker の拒否に任せる (計画の R39)。
+    ビルドキャッシュの -f は、確認を求めないための引数 (計画の R30)。
     """
-    if command["type"] == "rm":
-        return [*RM, command["path"]]
-    if command["type"] == "asdf":
-        return ["asdf", "uninstall", command["tool"], command["version"]]
+    kind = command["type"]
+    if kind == "rm":
+        return [[*RM, command["path"]]]
+    if kind == "asdf":
+        return [["asdf", "uninstall", command["tool"], command["version"]]]
+    if kind == "docker-container":
+        return [["docker", "container", "rm", command["id"]]]
+    if kind == "docker-volume":
+        names = command["names"]
+        return [["docker", "volume", "rm", *names[i:i + DOCKER_VOLUME_BATCH]]
+                for i in range(0, len(names), DOCKER_VOLUME_BATCH)]
+    if kind == "docker-image":
+        return [["docker", "image", "rm", *command["refs"]]]
+    if kind == "docker-build-cache":
+        return [["docker", "buildx", "prune", "-f", "--builder", command["builder"]]]
     env = [f"{name}={value}" for name, value in command.get("env", {}).items()]
-    return ([ENV, *env] if env else []) + list(command["args"])
+    return [([ENV, *env] if env else []) + list(command["args"])]
+
+
+def argv(command):
+    """消すコマンドが 1 行のときの、その引数の配列 (関数 argv_lines)。2 行以上なら ValueError。"""
+    lines = argv_lines(command)
+    if len(lines) != 1:
+        raise ValueError(f"消すコマンドが {len(lines)} 行ある")
+    return lines[0]
+
+
+def is_batched(command):
+    """名前を並べて消す docker-volume で、名前が 2 つ以上か (表示を略す。計画の R43)。"""
+    return command["type"] == "docker-volume" and len(command["names"]) > 1
 
 
 def command_errors(command):

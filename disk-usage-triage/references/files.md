@@ -109,7 +109,7 @@ disk-usage-triage のスクリプトが読み書きするファイルの様式�
 | --- | --- | --- |
 | `directory` | `path` | ディレクトリ。`path` は、シンボリックリンクを解決した絶対パス |
 | `docker-volume` | `name` | Docker の名前付きのボリューム |
-| `docker-compose-project` | `name` | Compose のプロジェクト (ボリュームのラベル `com.docker.compose.project` の値) |
+| `docker-compose-project` | `name` | Compose のプロジェクト (ボリュームとコンテナのラベル `com.docker.compose.project` の値) |
 | `docker-image-repository` | `name` | image のリポジトリ |
 | `asdf-version` | `tool`・`version` | asdf のツールと版の組。`version` は、ディレクトリ `installs/<ツール>/` の下の、版のディレクトリの名前 |
 
@@ -199,10 +199,11 @@ ASCII の外の文字を使えないのは、Unicode の正規化の形 (濁点�
 | `version` | `1` |
 | `letter` | 一覧の英字。`A`〜`Z` の 1 文字で、ファイル名の英字と同じ |
 | `created_at` | 一覧を作った時刻。手元の時刻を、ISO 8601 の形 (時差を含む) で書く |
-| `source` | 何を調べた一覧か。最初の一覧は `{"kind": "scan_dirs"}`、下の階層の一覧は `{"kind": "item", "number": <指定した項目の番号>, "path": <その項目のパス>}`。asdf の一覧は `kind` が `asdf` で、ほかのキーは下の階層の一覧と同じ (節「asdf の一覧」) |
-| `dirs` | 調べたディレクトリごとの結果の配列。最初の一覧は設定の調べるディレクトリの順で、下の階層の一覧は 1 つ。要素のキーは、下の表 |
+| `source` | 何を調べた一覧か。最初の一覧は `{"kind": "scan_dirs"}`、下の階層の一覧は `{"kind": "item", "number": <指定した項目の番号>, "path": <その項目のパス>}`。asdf の一覧は `kind` が `asdf`、Docker の一覧は `kind` が `docker` で、ほかのキーは下の階層の一覧と同じ (節「asdf の一覧」と節「Docker の一覧」) |
+| `dirs` | 調べたディレクトリごとの結果の配列。最初の一覧は設定の調べるディレクトリの順で、下の階層の一覧は 1 つ。Docker の一覧は空の配列。要素のキーは、下の表 |
 | `items` | 項目の配列。使用量の多い順で、使用量が同じ項目はパスの順。要素のキーは、下の表 |
 | `asdf` | asdf の一覧だけが持つ。参照の探索の結果など (節「asdf の一覧」) |
+| `docker` | Docker の一覧だけが持つ。Docker Engine の ID など (節「Docker の一覧」) |
 
 調べたディレクトリの結果のキー:
 
@@ -310,6 +311,65 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 | `references` | 版を参照しているファイルの絶対パスの配列 (パスの順)。キャッシュの項目は空の配列 |
 | `packages` | 版を消すと消えるグローバルなパッケージの名前の配列 (計画の R26)。Node.js と Go のほかのツールと、キャッシュの項目は空の配列 |
 
+### Docker の一覧
+
+Docker Desktop の中身の一覧 (計画の R28〜R32)。判定表の Docker Desktop の行 (`~/Library/Containers/com.docker.docker`) の項目を指定したときに、サブコマンド `scan` が、`docker` のコマンドの JSON の出力を読んで (計画の KTD11)、ほかの一覧と同じくファイル `lists/<英字>.json` に作る。節「`lists/<英字>.json`」のキーのうち `dirs` は空の配列で、キー `docker` を持つ。項目は、パスと読めなかったパス (`path`・`unreadable`) を持たず、種類ごとのキーを持つ。
+
+- 項目の量 (`bytes`) は、`docker system df -v` が示す Docker の中の量 (Docker Desktop の仮想マシンの中の量。有効数字 4 桁ほど) をバイトにしたもの。消して macOS で空く量は、これより少ないことがある (計画の R10・KTD13)。
+- 項目は、Docker の中の量の多い順に並べ、量が不明の image (`bytes` が `null`) は最後にする。同じ量の項目は、名前 (コンテナは名前、image は ID) の順 (計画の R5・R29)。
+- 使っているコンテナの数・ラベル・作られた時刻は、`du` の使用量と同じく、測ったときの値として保存する。判定は保存せず、その時の記録から求める (計画の KTD17)。
+- 匿名ボリュームのまとまり (使われていない匿名ボリュームをまとめた項目) の中身は、一覧を作るときに決め、そのとき記録で「残す」のボリュームは入れない (計画の R28)。
+
+```json
+{
+  "version": 1,
+  "letter": "C",
+  "created_at": "2026-12-01T15:00:00+09:00",
+  "source": {"kind": "docker", "number": "B5", "path": "/Users/u/Library/Containers/com.docker.docker"},
+  "dirs": [],
+  "items": [
+    {"number": 1, "kind": "build-cache", "bytes": 2000000000},
+    {"number": 2, "kind": "anonymous-volumes", "bytes": 1400500000,
+     "members": [{"name": "c3c0ca326e7ee0f58e9eadfb6bb85522fa12aafefc20594095d0b0eb949439f8", "project": null},
+                 {"name": "3876809e64f387c1e41e304a01735f7078b0f531cad3df4474556684afff586c", "project": null}]},
+    {"number": 3, "kind": "image", "bytes": 692100000,
+     "id": "sha256:7ba451133c403e85ee98073f28fd640bc9aa5000f0d6fce0f0b06ff7ac4cd9c5", "tags": ["postgres:16"],
+     "containers": 0},
+    {"number": 4, "kind": "volume", "bytes": 681600000, "name": "app_db-data", "anonymous": false, "project": "app",
+     "links": 0, "created_at": "2026-03-15T09:55:37Z"},
+    {"number": 5, "kind": "container", "bytes": 1200000,
+     "id": "57f9652be6b6e90e4c215ac91fe6c2ddbbeae02621001b1284ef96015c5f649b", "name": "app-db-1", "state": "exited",
+     "project": "app"}
+  ],
+  "docker": {"engine_id": "6f2c1d0e-8a4b-4c3d-9e7f-0a1b2c3d4e5f", "context": "desktop-linux",
+             "platform": "Docker Desktop 4.84.0 (234817)"}
+}
+```
+
+| キー | 値 |
+| --- | --- |
+| `engine_id` | Docker Engine の ID (`docker info --format '{{.ID}}'`)。削除のシェルスクリプトが、実行の直前に同じかを確認する (計画の R39) |
+| `context` | Docker のコンテキストの名前 (`docker version` の `Client.Context`)。ビルドキャッシュを消す `docker buildx prune` の builder の名前に使う (計画の R30) |
+| `platform` | Docker Desktop の名前と版 (`docker version` の `Server.Platform.Name`) |
+
+項目のキー (どの種類も持つもの):
+
+| キー | 値 |
+| --- | --- |
+| `number` | 項目の番号の数字の部分。1 から順に付ける |
+| `kind` | 項目の種類。下の表のどれか |
+| `bytes` | Docker の中の量 (バイト)。image だけは、量が不明のとき `null` |
+
+項目の種類と、種類ごとに足すキー:
+
+| `kind` | ほかのキー | 項目 |
+| --- | --- | --- |
+| `anonymous-volumes` | `members` | 匿名ボリュームのまとまり。`members` は、ボリュームの名前 `name` と Compose のプロジェクト `project` (無ければ `null`) を持つオブジェクトの配列 |
+| `volume` | `name`・`anonymous`・`project`・`links`・`created_at` | 1 つのボリューム (名前付きのボリュームと、使われているか記録で「残す」の匿名ボリューム)。`anonymous` は匿名ボリュームか、`links` は使っているコンテナの数 (停止しているものを含む)、`created_at` は `docker volume inspect` の `CreatedAt` |
+| `image` | `id`・`tags`・`containers` | image。`id` は `sha256:` で始まる ID、`tags` はすべての `<リポジトリ>:<タグ>` (タグが無ければ空の配列)、`containers` は使っているコンテナの数。`bytes` は、その image だけが使っている量 (`UniqueSize`) |
+| `container` | `id`・`name`・`state`・`project` | コンテナ。`id` は 64 文字の ID、`state` は状態 (`exited`・`created`・`dead` なら停止している) |
+| `build-cache` | (無い) | ビルドキャッシュ。`bytes` は、使われていないもの (`InUse` が `false`) の合計 |
+
 ### `selection.json`
 
 選んだ項目。1 つのトリアージで、複数の一覧にまたがって 1 つにまとめる (計画の R10)。
@@ -319,7 +379,8 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
   "version": 1,
   "items": [
     {"number": "B1", "path": "/Users/u/Library/Caches/com.example.app", "bytes": 5242880000},
-    {"number": "A7", "path": "/Users/u/Library/Logs", "bytes": 524288000}
+    {"number": "A7", "path": "/Users/u/Library/Logs", "bytes": 524288000},
+    {"number": "C4", "docker": {"kind": "volume", "key": "app_db-data"}, "bytes": 681600000}
   ]
 }
 ```
@@ -337,8 +398,17 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 | `path` | 項目のディレクトリの絶対パス。選んだ項目は、このパスで区別する |
 | `bytes` | 選んだときの一覧の使用量 (バイト) |
 
+Docker の項目は、`path` の代わりに `docker` を持ち、番号で区別する (計画の KTD17):
+
+| キー | 値 |
+| --- | --- |
+| `number` | 選んだときに指定した番号 |
+| `docker` | `kind` (節「Docker の一覧」の項目の種類) と `key` (ボリュームは名前、image とコンテナは ID、匿名ボリュームのまとまりとビルドキャッシュは空の文字列) を持つオブジェクト。一覧の項目と合うかの確認に使う |
+| `bytes` | 選んだときの一覧の Docker の中の量 (バイト)。量が不明の image は `null` |
+
 - 同じパスの項目は 1 つだけ。2 つの一覧の同じ項目を選んでも、1 つになる。
 - どの項目も、ほかの項目の下にない。親のディレクトリを選んでいる項目は選ばず、子を選んでいる項目の親を選ぶと、子を外す (計画の R10)。
+- Docker の項目は、どれも 1 つの Docker の一覧のもの。ほかの Docker の一覧の項目を選んでいれば選ばない (計画の R10)。
 
 ### 削除のシェルスクリプト (`disk-usage-triage-delete.sh`)
 
@@ -347,7 +417,7 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 作る・作り直す:
 
 - `script create` は、選んだ項目ごとに、判定を求め直し、項目を選ぶときと同じ選べない理由の検査をもう一度行う (計画の R12)。次の項目は削除のシェルスクリプトに入れず、理由を出力する。入れなかった項目は、選んだ項目から外さない。入れられる項目が 1 つも無ければ、作らない。
-  - 選べない理由の検査に合わない項目 (保護の一覧の項目・判定が「残す」か判定の無い項目・保護の一覧の場所か「残す」の項目を含む項目・下にアプリの worktree があるか、探しきれない項目)。
+  - 選べない理由の検査に合わない項目 (保護の一覧の項目・判定が「残す」か判定の無い項目・保護の一覧の場所か「残す」の項目を含む項目・下にアプリの worktree があるか、探しきれない項目)。Docker の項目は、判定が「残す」の項目 (記録で「残す」とした項目や、一覧を作った後に「残す」と記録したボリュームを含む匿名ボリュームのまとまりなど)。
   - パスが無いか、シンボリックリンクか、ディレクトリでないか、途中にシンボリックリンクを含む項目。
   - 削除のシェルスクリプトを書く前 (ロックの中) に確認し直して、作るときの確認の後に、選んだ項目から外されたか、消えたか、別のディレクトリに置き換わった項目と、記録か設定が変わって選べなくなった項目 (「残す」と記録された項目など)。ロックの中では、記録と設定を再度読み込んで、判定と選べない理由の検査をもう一度行う。項目の下にアプリの worktree があるかを探す検査だけは、時間がかかるので、もう一度行わない。
   - 作るときの確認の後に、選んだ項目に足された項目 (外した項目を別の番号で選び直したときを含む)。入れるには、`script create` をもう一度実行する。
@@ -364,14 +434,19 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 2. 項目ごとに、表示に使う文字列 (パス・使用量・実行するコマンド) を書く。
 3. 作った後の変更を確認する関数を書く。比べるのは、選んだ項目・記録・設定の今のファイルと、`snapshot/` の作った時のコピーで、どちらも絶対パスで書く。
 4. 項目ごとに、説明のコメント (番号・パス・使用量・判定・理由・影響。Claude が書いたコマンドなら、そのこと。asdf の版なら、消えるグローバルなパッケージ。版を指定したツールのコマンドなら、指定した版と理由) と、関数 `item` の呼び出しを書く。呼び出しは関数 `items` の中にまとめ、全項目の再確認・`--dry-run`・実行の 3 つの場面で呼ぶ (計画の KTD7)。関数 `item` の引数は、番号・パス・作った時点のデバイス番号と inode 番号 (`asdf uninstall` の項目は空)・アプリのプロセス名の数・プロセス名・実行するコマンド。コメントに書く文字列の制御文字は、`\n` などの形に置き換える。
+5. Docker の項目は、パスの代わりに種類と名前をコメントと表示に書き、関数 `docker_item` を呼び出す。引数は、番号・確認の種類 (`image`・`volume`・`container`・`volumes`・`none`)・確認の引数の数・確認の引数 (image は ID とすべてのタグ、ボリュームは名前と作られた時刻、コンテナは ID、匿名ボリュームのまとまりは下の関数の名前)・実行するコマンド。Docker の一覧を作った時の Docker Engine の ID を、変数 `DOCKER_ENGINE_ID` に書く。匿名ボリュームのまとまりは、名前を 100 個ずつの行に並べた関数 (`docker_volumes_<番号>`) にする。関数は、行ごとに、引数のコマンドに名前を渡してすべての行を実行し、最初に 0 でなかった行の終了コードを返す。確認では、どの名前も無いかを調べる関数 `volumes_missing` を、実行では、今もある名前だけを `docker volume rm` に渡す関数 `volume_rm_existing` を渡す。image は、今もあるタグ (タグの無い image は ID) だけを `docker image rm` に渡す関数 `image_rm_existing` で消す。どちらも、一部だけを消して失敗した後に、もう一度実行して残りを消せるようにするため (計画の R39・R43)。
 
-項目は、種類ごとに、ツールのコマンド → `rm` → `asdf uninstall` の順に並べ、同じ種類の中は使用量の多い順、同じ使用量はパスの順にする (計画の R43)。実行するコマンドは次の形 (計画の KTD7)。
+項目は、種類ごとに、ツールのコマンド → `rm` → `asdf uninstall` → `docker container rm` → `docker volume rm` → `docker image rm` → `docker buildx prune` の順に並べ、同じ種類の中は使用量の多い順、同じ使用量はパスの順にする (計画の R43)。Docker の項目は Docker の中の量の多い順で、量が不明の image は最後、同じ量は名前 (コンテナは名前、image は ID) の順。実行するコマンドは次の形 (計画の KTD7)。
 
 | 種類 | 実行するコマンド |
 | --- | --- |
 | ツールのコマンド | 判定表か Claude が書いたコマンドの `{path}`・`{name}` を置き換えたもの。環境変数があれば `/usr/bin/env <名前>=<値> <コマンド>`。asdf の一覧の Go のモジュールのキャッシュは、`/usr/bin/env GOPATH=<版のディレクトリ>/packages GOMODCACHE=<キャッシュのディレクトリ> <版のディレクトリ>/go/bin/go clean -modcache` (計画の R27。Go 1.14 までの `go` は `GOPATH` の `pkg/mod` を消すため、`GOPATH` も渡す) |
 | `rm` | `/bin/rm -rf -- <パス>` |
 | `asdf uninstall` | `asdf uninstall <ツール> <版>` (計画の R26)。`asdf` は `PATH` で探す |
+| `docker container rm` | `docker container rm <ID>` (計画の R31)。`docker` は `PATH` で探す。Docker のコマンドには `-f`・`--force` を付けず、使われているものは Docker の拒否に任せる (計画の R39) |
+| `docker volume rm` | `docker volume rm <名前>...` (計画の R28)。1 行に 100 個までの名前を並べ、匿名ボリュームのまとまりは複数の行になる。まとまりは、そのときにある名前だけを渡す (5)。実行する項目の表示は、名前が 2 つ以上なら `docker volume rm <名前 N 個を 100 個ずつ K 回>` のように略す |
+| `docker image rm` | タグのある image は、すべての `<リポジトリ>:<タグ>` を並べた `docker image rm`。タグの無い image は `docker image rm <ID>` (計画の R29)。実行するときは、そのときにあるタグだけを渡す (5) |
+| `docker buildx prune` | `docker buildx prune -f --builder <コンテキストの名前>` (計画の R30)。`--all` は付けない |
 
 ツールのコマンドの実行ファイルが、`script create` を実行した環境の `PATH` で asdf の shim (asdf のデータの場所の `shims` の下) に見つかり、`~/.tool-versions` の版ではそのコマンドを実行できないときは、消さずに残る版を環境変数 `ASDF_<TOOL>_VERSION` で指定する (`/usr/bin/env` の引数に足す)。残る版が無いときは、`asdf uninstall` する版のうち最も新しい版を指定する。決め方の SSOT は、計画の R43・KTD10。
 
@@ -387,6 +462,7 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
    - 前の実行で消した項目 (`results.tsv` に、その項目の `ok` の行がある項目) ではない。前の実行で消した項目なら、理由に「前の実行で消した」と書く (計画の R41)。
    - もう一度実行するとき (`results.tsv` がある) は、パスがある。無ければ、理由に「前の実行の後に無くなった」と書く。中断した項目・失敗したコマンドが消した項目・利用者が手で消した項目は、`ok` の行が無くても、消す対象が無いため (計画の R38)。
    - パスがシンボリックリンクではないディレクトリで、作った時点と同じデバイス番号と inode 番号である (`/usr/bin/stat` で読む)。`asdf uninstall` の項目は、デバイス番号と inode 番号を確認しない。ツールと版の名前で消すので、作った後に同じ版を入れ直しても、選んだ版として消す (計画の R39)。
+   - Docker の項目は、パスの確認の代わりに、`docker info` の Docker Engine の ID が `DOCKER_ENGINE_ID` と同じである (Docker Desktop が起動していないときも合わない)。タグのある image は、その ID の image があり、それぞれのタグが同じ ID を指す。もう一度実行するときは、無いタグを前の実行が外したものとして扱い、残っているタグだけを確認する (どのタグも無ければ合わない)。タグの無い image は、その ID の image がある。ボリュームは、そのボリュームがあり、作られた時刻が一覧を作った時と同じ。匿名ボリュームのまとまりは、どれかの名前のボリュームがある (一部の名前が無いことは、合わない理由にしない)。コンテナは、その ID のコンテナがある。無いときは、通常の実行の前は「無い」、もう一度実行するときは「前の実行の後に無くなった」と理由に書く (計画の R39)。
    - アプリのプロセス名があれば、`pgrep -x <名前>` の終了コードが 1 (起動していない) である。0 (起動している) なら、アプリを終了してからもう一度実行するよう理由に書く。ほかの終了コードなら、起動しているかを確認できなかったと理由に書く。
    - 作った後の変更の検査に合う。合わなければ、理由に、変わったもの (選んだ項目・記録・設定か、削除のシェルスクリプト) を書く。消し始めた後に変わると、残りの項目はどれも合わなくなり、実行しない (計画の R39)。
 6. 再確認に合えば、コマンドを、標準入力を `/dev/null` にして実行する。標準出力と標準エラー出力は `log.txt` に追記する。終了コードが 0 なら `ok`、ほかは `failed` にする。1 つの項目が失敗しても、次の項目を続ける (計画の R40)。項目ごとに、結果を 1 行で表示し、`results.tsv` に項目の行を書く。
@@ -406,7 +482,7 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 
 ### `script create` の記録
 
-`script create` は、削除のシェルスクリプトに入れたディレクトリの項目に、利用者の「消してよい」を記録する (計画の R21)。ただし、今の判定が判定表の行で決まり、その判定が「消してよい」の項目と、asdf の一覧の項目 (版と Go のモジュールのキャッシュ) は記録しない。判定表と同じ判定を記録しても、判定が変わらないため。既にある記録は、節「記録の規則」のとおり、判定・だれが決めたか・日付だけを変えて残す (Claude が書いたコマンドも残る)。親のディレクトリの記録で判定が決まった項目に新しい記録を作るときは、その判定のプロセス名と影響を新しい記録に持たせる (理由の SSOT は、計画の R21)。削除のシェルスクリプト・`before.json`・記録は、1 つのロックの中で書く。書く順は、作り直しのときの古い削除のシェルスクリプトを消す → `before.json` → 削除のシェルスクリプト → 記録 (`records.json`) → 作った時のコピー (`snapshot/`) で、記録できるかは書く前に確認する (書く順とその理由の SSOT は、計画の KTD13)。作り直す前に選ぶのをやめた項目でも、前に作ったときに記録したものは、記録を消さない。
+`script create` は、削除のシェルスクリプトに入れたディレクトリの項目に、利用者の「消してよい」を記録する (計画の R21)。ただし、今の判定が判定表の行で決まり、その判定が「消してよい」の項目と、asdf の一覧の項目 (版と Go のモジュールのキャッシュ) と、Docker の項目は記録しない。判定表と同じ判定を記録しても、判定が変わらないため。既にある記録は、節「記録の規則」のとおり、判定・だれが決めたか・日付だけを変えて残す (Claude が書いたコマンドも残る)。親のディレクトリの記録で判定が決まった項目に新しい記録を作るときは、その判定のプロセス名と影響を新しい記録に持たせる (理由の SSOT は、計画の R21)。削除のシェルスクリプト・`before.json`・記録は、1 つのロックの中で書く。書く順は、作り直しのときの古い削除のシェルスクリプトを消す → `before.json` → 削除のシェルスクリプト → 記録 (`records.json`) → 作った時のコピー (`snapshot/`) で、記録できるかは書く前に確認する (書く順とその理由の SSOT は、計画の KTD13)。作り直す前に選ぶのをやめた項目でも、前に作ったときに記録したものは、記録を消さない。
 
 ### `before.json`
 
@@ -418,8 +494,12 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
   "created_at": "2026-11-28T15:40:12+09:00",
   "items": [
     {"id": "B1", "path": "/Users/u/Library/Caches/com.example.app", "bytes": 5242880000,
-     "measured_at": "2026-11-28T15:31:05+09:00", "kind": "rm"}
-  ]
+     "measured_at": "2026-11-28T15:31:05+09:00", "kind": "rm"},
+    {"id": "C4", "path": null, "bytes": 681600000, "measured_at": "2026-11-28T15:35:20+09:00", "kind": "docker-volume",
+     "label": "ボリューム app_db-data"}
+  ],
+  "docker_raw": {"path": "/Users/u/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw",
+                 "bytes": 126800000000, "error": null}
 }
 ```
 
@@ -428,6 +508,7 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 | `version` | `1` |
 | `created_at` | 削除のシェルスクリプトを作った時刻。手元の時刻を、ISO 8601 の形 (時差を含む) で書く |
 | `items` | 削除のシェルスクリプトに入れた項目の配列。実行する順。要素のキーは、下の表 |
+| `docker_raw` | Docker の項目を入れたときだけ書く。Docker Desktop のデフォルトの場所の `Docker.raw` の `du -k` (計画の KTD11・KTD13)。キーは、下の表 |
 
 項目のキー:
 
@@ -437,7 +518,17 @@ asdf の版の一覧 (計画の R26)。asdf のデータの場所 (環境変数 
 | `path` | 項目のディレクトリの絶対パス |
 | `bytes` | 一覧の使用量 (バイト)。選んだときの値で、測り直さない |
 | `measured_at` | その一覧を作った時刻 (一覧の `created_at`) |
-| `kind` | 消すコマンドの種類。`tool` (ツールのコマンド)・`rm`・`asdf` (`asdf uninstall`) のどれか |
+| `kind` | 消すコマンドの種類。`tool` (ツールのコマンド)・`rm`・`asdf` (`asdf uninstall`)・`docker-container`・`docker-volume`・`docker-image`・`docker-build-cache` のどれか |
+
+Docker の項目は、`path` が `null` で、`bytes` は Docker の中の量 (量が不明の image は `null`)。項目を示す文字列 `label` (例: `ボリューム app_db-data`) を足す。比較 (サブコマンド `compare`) は、Docker の項目の実行の後の使用量を測らず、消した量に入れない (計画の R46)。
+
+`docker_raw` のキー:
+
+| キー | 値 |
+| --- | --- |
+| `path` | `Docker.raw` の絶対パス |
+| `bytes` | `du -k` の値に 1,024 を掛けたバイト。無いか測れなければ `null` |
+| `error` | 測れなかった理由。測れたときは `null` |
 
 ### `results.tsv`
 

@@ -195,19 +195,25 @@ _BACKGROUND = ("Bash ツールの時間の上限より長くかかることが�
 _RUN_HELP = "run start が出力したトリアージの ID (YYYYMMDD-HHMMSS)"
 
 _ITEM_FIELDS = ("number, path, display, bytes, size, judgment, judgment_label, reason,\n"
-                "                   record, impact, command, command_text, process_names, dedicated_list, asdf, unreadable_count")
+                "                   record, impact, command, command_text, process_names, dedicated_list, asdf, docker,\n"
+                "                   unreadable_count")
 
 _LIST_OUTPUT = (
     "  letter           一覧の英字。一覧が無いときは null\n"
     "  created_at       一覧を作った時刻\n"
-    "  source           何を調べた一覧か。{kind: scan_dirs} か {kind: item か asdf, number, path, display}\n"
+    "  source           何を調べた一覧か。{kind: scan_dirs} か {kind: item か asdf か docker, number, path, display}\n"
     "  table            一覧の表 (Markdown)。スキルはそのまま示す\n"
     "  notes            表の下に示す注記の配列 (調べたディレクトリごとの使用量・読めなかったディレクトリなど)。スキルはそのまま示す\n"
     f"  items            表に示した項目の配列。要素は {{{_ITEM_FIELDS}}}。\n"
     "                   judgment は deletable・review・keep か null (判定なし)。impact と command_text は表に出さない。\n"
     "                   asdf は、asdf の一覧の項目なら {kind (version か modcache), tool, version, references (参照している\n"
-    "                   ファイルのすべてのパス), packages (グローバルなパッケージのすべての名前)}、ほかは null\n"
-    "  others           その他の行 {count, bytes, size, deletable_count, deletable_bytes, unreadable_count}。無ければ null\n")
+    "                   ファイルのすべてのパス), packages (グローバルなパッケージのすべての名前)}、ほかは null。\n"
+    "                   docker は、Docker の一覧の項目なら {kind (anonymous-volumes・volume・image・container・build-cache),\n"
+    "                   kind_label, name と、種類ごとのキー (count・name・anonymous・project・links・created_at・id・tags・\n"
+    "                   containers・state)}、ほかは null。Docker の一覧の項目は path が null で、bytes は Docker の中の量\n"
+    "                   (量が不明の image は null、size は「不明」)。匿名ボリュームのまとまりは、中の名前を含めず count だけ\n"
+    "  others           その他の行 {count, bytes, size, unknown_count, deletable_count, deletable_bytes, unreadable_count}。\n"
+    "                   bytes と deletable_bytes は、量が不明の項目 (unknown_count) を入れない。無ければ null\n")
 
 _LISTS_UNSATISFIED = ("トリアージ・一覧・番号が無いか形が違う・設定か記録 (records.json) が無いか壊れている・\n"
                       "     一覧のファイルが壊れている (新しいトリアージで調べ直す)")
@@ -265,6 +271,8 @@ def build_parser():
     p = _add(g, "add", cmd_records_add,
              "引数 --input-file の JSON のファイルの対象を、利用者の「残す」として記録する。引数 --run と --item で一覧の項目を\n"
              "指定すると、入力に target を書かず、その項目のディレクトリ (asdf の一覧の版の項目は、ツールと版の組) を対象にする。\n"
+             "Docker の一覧の項目は、ボリュームの項目はボリュームの名前を、リポジトリが 1 つの image はそのリポジトリを対象にし、\n"
+             "ほかの項目 (匿名ボリュームのまとまり・コンテナ・ビルドキャッシュ・リポジトリが無いか 2 つ以上の image) は記録しない。\n"
              "同じ対象の記録があれば置き換え、\n"
              "判定・だれが決めたか・日付 (と、入力に書いたときは理由) だけを変える。入力の様式と検査の内容は、文書\n"
              "references/files.md の節「records add の入力」にある。ディレクトリの記録には設定 (config.json) が要る。\n"
@@ -277,13 +285,14 @@ def build_parser():
              _exit_help("記録した",
                         "入力のファイルを読めない・入力に誤りがある (知らないキー・keep でない判定・存在しないディレクトリ・\n"
                         "     保護の一覧の場所・名前の形の誤りなど)・設定が無いか壊れている (ディレクトリのとき)・\n"
-                        "     records.json が壊れている・--item のトリアージ・一覧・番号が無いか、一覧のファイルが壊れている"))
+                        "     records.json が壊れている・--item のトリアージ・一覧・番号が無いか、一覧のファイルが壊れている・\n"
+                        "     --item の Docker の項目に記録の対象が無い"))
     p.add_argument("--input-file", required=True,
                    help="Claude が Write ツールで書いた入力の JSON のファイル (config show の inputs_dir の下に置く)")
     p.add_argument("--run", help=f"{_RUN_HELP}。--item と一緒に指定する")
     p.add_argument("--item", metavar="番号",
                    help="記録する一覧の項目の番号 (例: A3)。指定すると、入力に target を書かず、この項目のディレクトリ (asdf の"
-                        "一覧の版の項目は、ツールと版の組) を記録する")
+                        "一覧の版の項目は、ツールと版の組。Docker の一覧の項目は、ボリュームの名前か image のリポジトリ) を記録する")
 
     p = _add(g, "remove", cmd_records_remove,
              "records list で表示した一覧の番号の記録を消す。一覧を表示した後に記録が変わっていれば (一覧の ID が違えば)、\n"
@@ -311,22 +320,28 @@ def build_parser():
              "作る。引数 --item で一覧の項目を指定すると、その 1 つ下の階層を調べて、次の英字の一覧を作る。同じものをもう一度\n"
              "調べると、そのたびに新しい一覧を作る。一覧は 1 つのトリアージで 26 個 (A〜Z) まで。asdf のデータの場所の installs か\n"
              "その下のツールのディレクトリを指定すると、du で版を調べ、プロジェクトのディレクトリ (設定の project_dirs) から版の\n"
-             "参照を探して、asdf の一覧を作る。ほかの専用の一覧の項目 (~/Library/Containers/com.docker.docker など) を指定すると、\n"
-             "一覧を作らずに dedicated_list を返す。結果を出せた調べるディレクトリが無いときと、--item の項目の下の階層を\n"
-             "調べられなかったときは、一覧を作らない。\n"
-             "調べるディレクトリごとと、asdf の参照の探索に時間の上限 (設定の timeout_seconds 秒) があり、全体では\n"
+             "参照を探して、asdf の一覧を作る。~/Library/Containers/com.docker.docker を指定すると、docker のコマンドで Docker\n"
+             "Desktop の中身を調べて、Docker の一覧を作る。ほかの専用の一覧の項目 (アプリの worktree) を指定すると、一覧を作らずに\n"
+             "dedicated_list を返す。結果を出せた調べるディレクトリが無いときと、--item の項目の下の階層を調べられなかったときは、\n"
+             "一覧を作らない。Docker Desktop が起動していないときと、Docker Desktop ではない Docker Engine のときは、Docker の\n"
+             "一覧を作らずに docker_unavailable に理由を書いて、終了コード 0 で終了する。\n"
+             "調べるディレクトリごとと、asdf の参照の探索と、Docker の調査に時間の上限 (設定の timeout_seconds 秒) があり、全体では\n"
              f"{_BACKGROUND}",
              "  run              トリアージの ID\n"
-             "  dedicated_list   --item の項目が専用の一覧の項目なら、その種類 (asdf・docker・worktree)。asdf なら、asdf の一覧を\n"
-             "                   作り、その一覧を letter・table などに出力する。ほかは null\n"
+             "  dedicated_list   --item の項目が専用の一覧の項目なら、その種類 (asdf・docker・worktree)。asdf と docker なら、\n"
+             "                   その一覧を作り、letter・table などに出力する。ほかは null\n"
+             "  docker_unavailable  Docker の一覧を作らなかった理由 (Docker Desktop が起動していない・Docker Desktop ではない\n"
+             "                   Docker Engine)。ほかは null\n"
              "  item             --item の項目 (items の要素と同じ形)。--item が無いときと、番号が無いときは null\n"
              + _LIST_OUTPUT +
              "  unreadable       null (読めなかったパスは list show の --unreadable で出力する)\n"
              "  errors           一覧を作らなかった理由の配列",
              _exit_help("一覧を作った・専用の一覧の項目だった",
                         _LISTS_UNSATISFIED + "・一覧を 26 個作り終えた・\n"
-                        "     du の結果を出せなかった (どの調べるディレクトリも、または --item の項目の下の階層を)",
-                        "使わない (du が失敗したときと、時間の上限を超えたときも、3 で示す)"))
+                        "     du の結果を出せなかった (どの調べるディレクトリも、または --item の項目の下の階層を)・Docker の\n"
+                        "     中身を調べられなかった (時間の上限を超えた・docker のコマンドが失敗した・出力を読めない)・\n"
+                        "     Docker の一覧の項目を指定した",
+                        "使わない (du と docker が失敗したときと、時間の上限を超えたときも、3 で示す)"))
     p.add_argument("--run", required=True, help=_RUN_HELP)
     p.add_argument("--item", metavar="番号", help="下の階層を調べる一覧の項目の番号 (例: A3)")
 
@@ -353,8 +368,8 @@ def build_parser():
              "「消してよい」の項目を選び、--all も付けると、31 番目以降の項目 (その他の行の項目) からも選ぶ。\n"
              "保護の一覧の項目・判定が「残す」か判定の無い項目・保護の一覧の場所か「残す」の項目を含む項目・下にアプリの\n"
              "worktree があるか、探しきれない項目は選ばず、理由を rejected に書く。\n"
-             "親を選んでいる項目は選ばず、子を選んでいる項目の親を選ぶと、子を外す。形の誤りか存在しない番号が 1 つでもあれば、\n"
-             "何も選ばない。\n"
+             "親を選んでいる項目は選ばず、子を選んでいる項目の親を選ぶと、子を外す。Docker の項目は、判定が「残す」の項目と、\n"
+             "ほかの Docker の一覧の項目を選んでいるときは選ばない。形の誤りか存在しない番号が 1 つでもあれば、何も選ばない。\n"
              "項目の下にアプリの worktree があるかを、項目ごとに時間の上限 (設定の timeout_seconds 秒) の中で探すので、全体では\n"
              f"{_BACKGROUND}",
              "  run               トリアージの ID\n"
@@ -366,7 +381,10 @@ def build_parser():
              "                    {count, bytes, size}。\n"
              "                    ほかは null\n"
              "  script_removed    選んだ項目を変えたので、通常の実行をする前の削除のシェルスクリプトを消したか (真偽値)\n"
-             "  selection         選んだ項目の全体 {count, bytes, size}。何も選ばなかったとき (終了コード 3) は null\n"
+             "  selection         選んだ項目の全体 {count, bytes, size}。Docker の項目は入れない。何も選ばなかったとき\n"
+             "                    (終了コード 3) は null\n"
+             "  docker_selection  選んだ Docker の項目 {count, bytes (Docker の中の量。量が不明の image を入れない), size,\n"
+             "                    unknown_count, note (macOS で空く量が少ないことがあるという注記)}。無ければ null\n"
              "  errors            何も選ばなかった理由の配列",
              _exit_help("選んだ (選ばなかった項目があっても、rejected に理由を書いて 0 で終了する)",
                         _LISTS_UNSATISFIED + "・選んだ項目のファイルが壊れている"))
@@ -382,7 +400,9 @@ def build_parser():
              "  removed       外した項目の配列。要素は {number (選んだときの番号), display, size}\n"
              "  not_selected  選んでいなかった項目の配列。要素は {number, display, reason}\n"
              "  script_removed  選んだ項目を変えたので、通常の実行をする前の削除のシェルスクリプトを消したか (真偽値)\n"
-             "  selection     選んだ項目の全体 {count, bytes, size}。何も外さなかったとき (終了コード 3) は null\n"
+             "  selection     選んだ項目の全体 {count, bytes, size}。Docker の項目は入れない。何も外さなかったとき\n"
+             "                (終了コード 3) は null\n"
+             "  docker_selection  選んだ Docker の項目 (select add と同じ形)。無ければ null\n"
              "  errors        何も外さなかった理由の配列",
              _exit_help("外した (選んでいない項目があっても 0)",
                         "トリアージ・一覧・番号が無いか形が違う・一覧か選んだ項目のファイルが壊れている"))
@@ -394,7 +414,8 @@ def build_parser():
              "  run        トリアージの ID\n"
              "  items      選んだ項目の配列。要素は list show の items の要素から unreadable_count を除いた形\n"
              "  table      選んだ項目の表 (Markdown)。選んだ項目が無ければ null\n"
-             "  selection  選んだ項目の全体 {count, bytes, size}。表示しなかったときは null\n"
+             "  selection  選んだ項目の全体 {count, bytes, size}。Docker の項目は入れない。表示しなかったときは null\n"
+             "  docker_selection  選んだ Docker の項目 (select add と同じ形)。無ければ null\n"
              "  errors     表示しなかった理由の配列",
              _exit_help("表示した (選んだ項目が無いときも)",
                         "トリアージが無い・設定か記録が無いか壊れている・選んだ項目のファイルが壊れている"))
@@ -403,7 +424,8 @@ def build_parser():
     g = groups.add_parser("judge", help="Claude の判定を記録する").add_subparsers(dest="command", required=True)
     p = _add(g, "set", cmd_judge_set,
              "一覧の項目に、引数 --input-file の JSON のファイルの Claude の判定を記録する。受け付けるのは、判定の無い項目と、\n"
-             "項目そのものの Claude の記録で判定が決まった項目 (調べ直し) だけ。入力の様式と検査の内容は、文書\n"
+             "項目そのものの Claude の記録で判定が決まった項目 (調べ直し) だけ (asdf の一覧と Docker の一覧の項目は受け付けない)。\n"
+             "入力の様式と検査の内容は、文書\n"
              "references/files.md の節「Claude の判定の入力」にある。一覧のファイルは変えない (次の list show から判定が変わる)",
              "  run       トリアージの ID\n"
              "  item      記録した後の項目 (list show の items の要素と同じ形)。記録しなかったときは null\n"
@@ -423,7 +445,7 @@ def build_parser():
              "選んだ項目から、削除のシェルスクリプト (トリアージのディレクトリのファイル disk-usage-triage-delete.sh) を作る。\n"
              "利用者が中身を確認してから端末で実行するもので、Claude は実行しない。選んだ項目ごとに、判定を求め直し、select add と\n"
              "同じ選べない理由の検査をもう一度行い、選べない項目は入れずに理由を excluded に書く (選んだ項目からは外さない)。\n"
-             "入れたディレクトリの項目は、今の判定が判定表の「消してよい」の項目と asdf の一覧の項目を除いて、利用者の\n"
+             "入れたディレクトリの項目は、今の判定が判定表の「消してよい」の項目と asdf の一覧の項目と Docker の項目を除いて、利用者の\n"
              "「消してよい」として記録する。asdf の shim を経由するツールのコマンドには、PATH の shim から asdf の版を指定する。\n"
              "通常の実行をする前 (結果のファイルが無い間) は作り直せ、作り直すと削除のシェルスクリプトを置き換える。\n"
              "様式と削除のシェルスクリプトの振る舞いは、文書 references/files.md の節「削除のシェルスクリプト」にある。\n"
@@ -436,14 +458,19 @@ def build_parser():
              "                   ツールの入力には書かない\n"
              "  table            入れた項目の表 (Markdown。実行する順)。スキルはそのまま示す。作らなかったときは null\n"
              "  items            入れた項目の配列 (実行する順)。要素は {order, number, path, display, bytes, size, judgment,\n"
-             "                   judgment_label, reason, kind (tool・rm・asdf), command_text, impact, process_names, claude_command,\n"
+             "                   judgment_label, reason, kind (tool・rm・asdf・docker-container・docker-volume・docker-image・\n"
+             "                   docker-build-cache), command_text, impact, process_names, claude_command,\n"
              "                   asdf_pins (asdf の版の指定の配列。要素は {tool, version, env (環境変数の名前), reason})}\n"
              "  claude_commands  Claude が書いたコマンドの項目の配列。要素は {number, display, command_text, impact, reason,\n"
              "                   decided_on}\n"
              "  excluded         入れなかった項目の配列。要素は {number, display, reasons (理由の配列)}\n"
              "  recorded         利用者の「消してよい」を記録した項目の配列。要素は {number, display, previous (置き換えた記録の\n"
              "                   {judgment, decided_by, decided_on}。無かったときは null)}\n"
-             "  summary          入れた項目の全体 {count, bytes, size}。作らなかったときは null\n"
+             "  summary          入れた項目の全体 {count, bytes, size}。Docker の項目は入れない。作らなかったときは null\n"
+             "  docker_summary   入れた Docker の項目 {count, bytes (Docker の中の量。量が不明の image を入れない), size,\n"
+             "                   unknown_count, note}。無いときと、作らなかったときは null\n"
+             "  docker_raw       Docker の項目を入れたときの、Docker.raw の du {display, bytes (測れなければ null), error}。\n"
+             "                   ほかは null\n"
              "  errors           作らなかった理由の配列",
              _exit_help("作った (入れなかった項目があっても、excluded に理由を書いて 0 で終了する)",
                         "トリアージが無い・設定か記録が無いか壊れている・一覧か選んだ項目のファイルが壊れている・\n"
@@ -461,14 +488,18 @@ def build_parser():
              "  table    比較の表 (Markdown。実行する順)。スキルはそのまま示す。比べなかったときは null\n"
              "  notes    表の下に示す注記の配列 (実行の回数と日時・結果ごとの数・消した量・ディスクの空き・理由の候補など)。\n"
              "           スキルはそのまま示す\n"
-             "  items    項目の配列 (実行する順)。要素は {order, number, path, display, kind (tool か rm),\n"
-             "           before {bytes, size, measured_at (一覧を作った時刻)},\n"
-             "           after {state (measured・absent (パスが無い)・unmeasured (測れなかった)), bytes, size, error,\n"
+             "  items    項目の配列 (実行する順)。要素は {order, number, path (Docker の項目は null), display, kind (before.json の\n"
+             "           kind), before {bytes (量が不明の image は null), size, measured_at (一覧を作った時刻)},\n"
+             "           after {state (measured・absent (パスが無い)・unmeasured (測れなかった)・docker (Docker の項目は\n"
+             "           測らない)), bytes, size, error,\n"
              "           unreadable_count (読めなかったパスの数。1 以上なら bytes は実際より少ない)},\n"
              "           result (ok・failed・skipped・none (どの実行にも行が無い)), exit_code, reason}\n"
              "  summary  {runs (実行の回数), counts {ok, failed, skipped, none}, deleted (消した量のバイト。決めないときは null),\n"
-             "           disk_free {before, after, gained, ratio (消した量に対する % の整数), error (比べない理由)},\n"
-             "           low_gain (空きが増えた量が消した量の 80% 未満か)}。比べなかったときは null\n"
+             "           disk_free {before, after, gained, ratio (消した量に対する % の整数), error (比べない理由), now (成功した\n"
+             "           Docker の項目があるときの、比較の時の空き。ほかと、測れなかったときは null)},\n"
+             "           low_gain (空きが増えた量が消した量の 80% 未満か。成功した Docker の項目があれば判定せず false),\n"
+             "           docker_raw (Docker の項目を入れたときの Docker.raw の du {before, after, change, error}。ほかは null)}。\n"
+             "           比べなかったときは null\n"
              "  errors   比べなかった理由の配列",
              _exit_help("比べた (測れなかった項目があっても、表と注記に理由を書いて 0 で終了する)",
                         "トリアージが無い・設定が無いか壊れている・削除のシェルスクリプトを作っていない・まだ実行していない\n"
