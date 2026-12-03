@@ -24,7 +24,7 @@ import re
 import shlex
 import time
 
-from . import asdf, commands, config, docker, judge, records, scan as du_scan, store
+from . import asdf, commands, config, docker, judge, records, scan as du_scan, store, worktree
 
 RUNS = "runs"
 LISTS = "lists"
@@ -174,13 +174,16 @@ class Context:
     def judge_item(self, data, item):
         """一覧 data の項目 item の判定。asdf の一覧の項目は、一覧のファイルに保存した参照の探索の結果で判定する
         (計画の R25〜R27・KTD17)。Docker の一覧の項目は、モジュール docker が、保存した値とその時の記録から判定する
-        (計画の R28〜R31)。"""
+        (計画の R28〜R31)。ほかの一覧の項目は、git の worktree なら、モジュール worktree がその時のファイルから判定する
+        (計画の R36・KTD12)。"""
         if data["source"]["kind"] == "docker":
             return docker.judge_item(item, data["docker"], self.all_records)
-        usage = None
         if data["source"]["kind"] == "asdf":
             def usage(_path):
                 return self._asdf_usage(data, item)
+        else:
+            def usage(path):
+                return worktree.judge(path, lambda shown: code_span(display_path(shown)), code_span)
         return judge.judge(item["path"], self.env, self.rows, self.records, usage)
 
     def _asdf_usage(self, data, item):

@@ -730,10 +730,11 @@ def judge(path, env, rows, records=None, usage=None):
 
     返り値: {judgment (JUDGMENTS のどれか。判定なしは None), source ("protected"・"record"・"usage"・"table"・None), pattern
     (一致した判定表の行のパターン), matched_path (そのパターンに一致したディレクトリ), reason, impact, command (消すコマンド。rm は
-    {type, path}、tool は {type, args, env}、asdf は {type, tool, version}), process_names, dedicated_list (DEDICATED_LISTS の
-    どれか。項目そのものが専用の一覧を持つ行に一致したときと、項目が .claude/worktrees のとき (worktree) と、asdf のデータの
-    場所の installs かその下のツールのディレクトリのとき (asdf)), protection (保護の一覧の項目なら {kind, path, label}), record
-    (判定を決めた記録。{path (記録のディレクトリ), decided_by, decided_on, judgment}。記録で決めなかったときは None)}。
+    {type, path}、tool は {type, args, env}、git-worktree は {type, repo, path}、asdf は {type, tool, version}), process_names,
+    dedicated_list (DEDICATED_LISTS のどれか。項目そのものが専用の一覧を持つ行に一致したときと、項目が .claude/worktrees の
+    とき (worktree) と、asdf のデータの場所の installs かその下のツールのディレクトリのとき (asdf)), protection (保護の一覧の
+    項目なら {kind, path, label}), record (判定を決めた記録。{path (記録のディレクトリ), decided_by, decided_on, judgment}。
+    記録で決めなかったときは None)}。
 
     記録は、項目そのものか、最も近い親のディレクトリのものを使う (R19)。親の「残す」以外の記録は、判定表に、記録のディレクトリ
     より下で項目まで (項目そのものを含む) のディレクトリに一致する行があれば使わず、その行を使う (R13)。記録のディレクトリを
