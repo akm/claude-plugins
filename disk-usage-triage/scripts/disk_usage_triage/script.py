@@ -1,5 +1,5 @@
 """削除のシェルスクリプト (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の R10・R12・R15〜R17・R20・R21・
-R26・R27・R37〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD13・KTD15・KTD17)。
+R26・R27・R36〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD12・KTD13・KTD15・KTD17)。
 
 選んだ項目から削除のシェルスクリプト (ファイル `disk-usage-triage-delete.sh`) を作り、トリアージのディレクトリに書く。利用者が
 中身を確認してから端末で実行し、Claude は実行しない (計画の KD1)。ファイルの様式と削除のシェルスクリプトの振る舞いの SSOT は、
@@ -12,6 +12,8 @@ R26・R27・R37〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD13・KTD15・KTD17
   ほかの検査 (関数 lists.blockers_without_search) をもう一度行う。下を探す検査は時間がかかるので、もう一度行わない (計画の R12)。
 - 削除のシェルスクリプトは、macOS の /bin/bash (版 3.2) で動き、プラグインのファイルに依存しない (計画の R44)。
 - 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
+- git の worktree は git worktree remove で消す。実行の直前に、rm と同じく、作った時と同じディレクトリかを確認する (計画の
+  R36・R39・KTD12)。
 - asdf の一覧の版は asdf uninstall で消し、asdf の shim を経由するツールのコマンドには、版を環境変数で指定する (計画の R43。
   決め方は、モジュール asdf の関数 pins)。
 - Docker の項目は、コンテナ → ボリューム → image → ビルドキャッシュの順に、ほかの種類の後に並べる (計画の R43)。実行の直前に、
@@ -40,11 +42,11 @@ LOG = "log.txt"
 SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコピーを書く、トリアージのディレクトリの下のディレクトリ (計画の R10)
 # Docker の種類。位置ではなく名前で定義する。KINDS の途中に種類を足しても、ほかの種類が入らないようにするため
 DOCKER_KINDS = ("docker-container", "docker-volume", "docker-image", "docker-build-cache")
-# 実行する種類の順 (計画の R43)。git worktree remove は U12 で、rm と asdf の間に足す
-KINDS = ("tool", "rm", "asdf") + DOCKER_KINDS
-KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "asdf": "asdf uninstall", "docker-container": "docker container rm",
-               "docker-volume": "docker volume rm", "docker-image": "docker image rm",
-               "docker-build-cache": "docker buildx prune"}
+# 実行する種類の順 (計画の R43)
+KINDS = ("tool", "rm", "git-worktree", "asdf") + DOCKER_KINDS
+KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "git-worktree": "git worktree remove", "asdf": "asdf uninstall",
+               "docker-container": "docker container rm", "docker-volume": "docker volume rm",
+               "docker-image": "docker image rm", "docker-build-cache": "docker buildx prune"}
 MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
 RESULT_LINE_KINDS = ("run-start", "item", "run-end", "interrupted")  # files.md の results.tsv の表と同じ順序
 ITEM_RESULTS = ("ok", "failed", "skipped")
@@ -1088,7 +1090,7 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             moment = now or datetime.datetime.now().astimezone()
             text = render(run, entries, moment, secrets.token_hex(16))
             # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目と、使われているかどうかで判定が決まった項目
-            # (asdf の一覧の項目) と、Docker の項目は記録しない (計画の R21)
+            # (asdf の一覧の項目と git の worktree) と、Docker の項目は記録しない (計画の R21)
             targets = [entry for entry in entries
                        if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")
                        and entry["result"]["source"] != "usage" and entry["docker"] is None]

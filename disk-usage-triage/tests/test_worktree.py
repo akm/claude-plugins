@@ -15,6 +15,7 @@ import subprocess
 import unittest
 
 from test_lists import REVIEW_INPUT, ListsCase, table_rows, user_record
+from test_script import ScriptCase
 from triage_case import TriageCase
 
 from disk_usage_triage import commands, worktree  # noqa: E402
@@ -235,6 +236,104 @@ class ListJudgeTest(ListsCase):
         run, _ = self.first()
         self.assert_unsatisfied(self.cli("judge", "set", "--run", run, "A2", "--input-file", self.write_input(REVIEW_INPUT)),
                                 "使われているかどうかで決まっている")
+
+
+class WorktreeScriptCase(ScriptCase):
+    """ScriptCase の 4 つの項目に加えて、調べるディレクトリ ~/Library/Developer の下に git の worktree を 2 つ作る。メインの
+    リポジトリは、調べるディレクトリの外の ~/work/main。一覧 A の番号は使用量の順で、A1 go-build・A2 Homebrew・
+    A3 com.example.app・A4 SPECIAL・A5 wt-big・A6 wt-small。"""
+
+    DEVELOPER = (("wt-big", 800), ("wt-small", 600))
+
+    def setUp(self):
+        super().setUp()
+        self.main = os.path.join(self.make_dir("user-home", "work"), "main")
+        git("-c", "init.defaultBranch=main", "init", "--quiet", self.main)
+        with open(os.path.join(self.main, "README"), "w", encoding="utf-8") as f:
+            f.write("main\n")
+        with open(os.path.join(self.main, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write(".env\n")
+        git("add", "README", ".gitignore", cwd=self.main)
+        git("commit", "--quiet", "-m", "最初のコミット", cwd=self.main)
+        self.worktrees = {}
+        for name, _ in self.DEVELOPER:
+            path = os.path.join(self.developer, name)
+            git("-C", self.main, "worktree", "add", "--quiet", "-b", name, path)
+            self.worktrees[name] = path
+
+    def prepare_worktrees(self, *numbers):
+        return self.prepare(*numbers, developer=self.DEVELOPER)
+
+    def script_env(self, **extra):
+        """環境変数 GIT_DIR などを消す。削除のシェルスクリプトが実行する git が、別のリポジトリを操作しないため。"""
+        env = super().script_env(**extra)
+        return {k: v for k, v in env.items() if k not in GIT_KEYS}
+
+    def worktree_list(self):
+        return git("-C", self.main, "worktree", "list", "--porcelain")
+
+
+class WorktreeScriptTest(WorktreeScriptCase):
+    """削除のシェルスクリプトの git worktree remove (計画の R21・R36・R39・R43)。"""
+
+    def test_order_and_comments(self):
+        """git worktree remove は rm と asdf uninstall の間に並べ、項目のコメントに、git が無視するファイルも消えることを書く
+        (計画の R36・R43)。git の worktree の項目は、利用者の「消してよい」として記録しない (計画の R21)。"""
+        run = self.prepare_worktrees("A6", "A5", "A3")
+        payload = self.create(run)
+        self.assertEqual([(item["number"], item["kind"]) for item in payload["items"]],
+                         [("A3", "rm"), ("A5", "git-worktree"), ("A6", "git-worktree")])
+        big = payload["items"][1]
+        self.assertEqual(big["command_text"], f"git -C {self.main} worktree remove {self.worktrees['wt-big']}")
+        text = self.script_text(run)
+        self.assertIn("# --- 2. git worktree remove ---", text)
+        section = text[text.index("# A5 "):text.index("item A5 ")]
+        self.assertIn("git が無視するファイル (.env など) も確認されずに消える", section)
+        self.assertIn(big["command_text"], text)
+        self.assertEqual([entry["number"] for entry in payload["recorded"]], ["A3"])
+        stored = [r["target"]["path"] for r in self.read_home("records.json")["records"]]
+        self.assertNotIn(self.worktrees["wt-big"], stored)
+
+    def test_run(self):
+        """消せる worktree は消え、ブランチはメインのリポジトリに残り、git が無視するファイルも消える。コミットしていない変更が
+        ある worktree は git が拒否して failed になり、次の項目を続ける (計画の R36・R40)。"""
+        with open(os.path.join(self.worktrees["wt-big"], "README"), "a", encoding="utf-8") as f:
+            f.write("変更\n")
+        with open(os.path.join(self.worktrees["wt-small"], ".env"), "w", encoding="utf-8") as f:
+            f.write("SECRET=1\n")
+        run = self.prepare_worktrees("A5", "A6")
+        self.create(run)
+        code, output = self.run_terminal(run, "2")
+        self.assertEqual(code, 1, output)
+        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
+        self.assertEqual(items["A5"][2], "failed")
+        self.assertEqual(items["A6"][2:4], ["ok", "0"])
+        self.assertTrue(os.path.isdir(self.worktrees["wt-big"]), "コミットしていない変更がある worktree は、git が消さない")
+        self.assertFalse(os.path.exists(self.worktrees["wt-small"]))
+        listed = self.worktree_list()
+        self.assertIn(self.worktrees["wt-big"], listed)
+        self.assertNotIn(self.worktrees["wt-small"], listed)
+        self.assertIn("wt-small", git("-C", self.main, "branch", "--list", "wt-small"), "ブランチは残る")
+        # 比較 (計画の R46)。消した worktree は「無い」になり、消した量に入る
+        self.du_responses([self.du(self.worktrees["wt-big"], [], total=800)])
+        code_, compared, stderr = self.cli("compare", "--run", run)
+        self.assertEqual(code_, 0, stderr)
+        rows = {row[1]: row for row in table_rows(compared["table"])}
+        self.assertEqual(rows["A6"][4:], ["無い", "成功"])
+        self.assertEqual(rows["A5"][5], "失敗 (終了コード 128)", "git worktree remove が拒否した")
+        self.assertEqual(compared["summary"]["deleted"], 600 * 1024)
+
+    def test_recreated_worktree_is_not_run(self):
+        """作った後に、同じパスに作り直された worktree (デバイス番号と inode 番号が違う) は実行しない (計画の R39)。"""
+        run = self.prepare_worktrees("A6")
+        self.create(run)
+        # 元の worktree を残したまま移し、同じパスに作り直すので、inode 番号は違う
+        git("-C", self.main, "worktree", "move", self.worktrees["wt-small"], os.path.join(self.root, "old-wt-small"))
+        git("-C", self.main, "worktree", "add", "--quiet", "-b", "recreated", self.worktrees["wt-small"])
+        completed = self.dry_run(run)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("再確認に合った項目: 0・合わなかった項目: 1", completed.stdout)
+        self.assertIn("inode", completed.stdout)
 
 
 if __name__ == "__main__":
