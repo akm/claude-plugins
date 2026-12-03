@@ -10,16 +10,27 @@
 """
 
 import os
+import re
 import stat
 
 GIT_FILE = ".git"
 COMMAND_TYPE = "git-worktree"  # 消すコマンドの種類 (計画の R43。モジュール commands と script)
 _GITDIR_PREFIX = "gitdir: "
 _BRANCH_PREFIX = "ref: refs/heads/"
+# 参照の保存形式が reftable のリポジトリで、git が worktree の管理のファイル HEAD に書くブランチの名前。ブランチを指すときも
+# detached HEAD のときも、この名前になる (git 2.56.1 で確認した)
+_REFTABLE_BRANCH = ".invalid"
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # SHA-1 と SHA-256 のコミットの ID
 
-IMPACT = ("worktree のディレクトリと、メインのリポジトリの中の管理のファイルが消える。ブランチとコミットはメインのリポジトリに"
-          "残る。コミットしていない変更か追跡していないファイルがあるか、submodule を含むと、git が消さずに失敗する。git が無視する"
-          "ファイル (.env・node_modules など) は確認されずに消える")
+# 消したときの影響 (計画の R36)。コミットについての文は、ブランチの有無で変わる
+_IMPACT_REMOVED = "worktree のディレクトリと、メインのリポジトリの中の管理のファイルが消える。"
+_IMPACT_BRANCH = "ブランチとコミットはメインのリポジトリに残る。"
+_IMPACT_DETACHED = ("ブランチにもタグにも無いコミット (detached HEAD で作ったもの) は、どこからもたどれなくなり、後で git gc が"
+                    "消す。")
+_IMPACT_UNREADABLE = ("ブランチを読めないので、detached HEAD なら、ブランチにもタグにも無いコミットは、どこからもたどれなくなり、"
+                      "後で git gc が消す。")
+_IMPACT_FAILS = ("コミットしていない変更か追跡していないファイルがあるか、submodule を含むと、git が消さずに失敗する。git が無視する"
+                 "ファイル (.env・node_modules など) は確認されずに消える")
 
 
 def _read(path):
@@ -48,9 +59,11 @@ def _identity(path):
 
 
 def inspect(path):
-    """path が git の worktree なら {path, repo (メインのリポジトリ), branch (ブランチの名前か None), locked, submodules}、
-    そうでなければ None (計画の KTD12)。submodules は、管理のディレクトリにディレクトリ `modules` (worktree で submodule を
-    初期化すると git が作る) があるか。git は、これがある worktree を `git worktree remove` で消さない。
+    """path が git の worktree なら {path, repo (メインのリポジトリ), branch, detached, locked, submodules}、そうでなければ
+    None (計画の KTD12)。branch はブランチの名前で、detached HEAD と、ブランチを読めないとき (参照の保存形式が reftable の
+    リポジトリ・管理のファイル HEAD を読めない) は None。detached は、管理のファイル HEAD がコミットの ID か。submodules は、
+    管理のディレクトリにディレクトリ `modules` (worktree で submodule を初期化すると git が作る) があるか。git は、これがある
+    worktree を `git worktree remove` で消さない。
 
     git の worktree とするのは、次のすべてに当てはまるもの。合わないもの (`cp -r` でコピーしたもの・`git worktree move` を
     使わずに `mv` で移したもの・メインのリポジトリが無いもの) に、失敗する `git worktree remove` を作らないため。
@@ -84,7 +97,10 @@ def inspect(path):
     repo = os.path.dirname(common) if os.path.basename(common) == GIT_FILE else common
     head = _read(os.path.join(admin, "HEAD")) or ""
     branch = head[len(_BRANCH_PREFIX):] if head.startswith(_BRANCH_PREFIX) else None
-    return {"path": path, "repo": repo, "branch": branch, "locked": os.path.lexists(os.path.join(admin, "locked")),
+    if branch == _REFTABLE_BRANCH:
+        branch = None
+    return {"path": path, "repo": repo, "branch": branch, "detached": _COMMIT_ID.fullmatch(head) is not None,
+            "locked": os.path.lexists(os.path.join(admin, "locked")),
             "submodules": os.path.isdir(os.path.join(admin, "modules"))}
 
 
@@ -93,17 +109,27 @@ def judge(path, display, code):
     そうでなければ None (計画の R36)。display はパスを示す文字列にする関数、code は文字列をコードの形にする関数。
 
     「確認が要る」にし、`git worktree remove` (`--force` を付けない) で消す。`--force` を付けなくても、git が無視するファイルは
-    確認されずに消えるので、理由と影響に書く。
+    確認されずに消えるので、理由と影響に書く。detached HEAD の worktree を消すと、ブランチにもタグにも無いコミットは
+    どこからもたどれなくなるので、ブランチの無い worktree と、ブランチを読めない worktree では、それも理由と影響に書く。
     """
     found = inspect(path)
     if found is None:
         return None
-    branch = f"ブランチ {code(found['branch'])}" if found["branch"] is not None else "ブランチなし"
-    reason = (f"git の worktree (メインのリポジトリ {display(found['repo'])}・{branch})。git worktree remove で消し、"
+    if found["branch"] is not None:
+        head, commits = f"ブランチ {code(found['branch'])}", _IMPACT_BRANCH
+    elif found["detached"]:
+        head, commits = "ブランチなし (detached HEAD)", _IMPACT_DETACHED
+    else:
+        head, commits = "ブランチを読めない (参照の保存形式が reftable のリポジトリなど)", _IMPACT_UNREADABLE
+    reason = (f"git の worktree (メインのリポジトリ {display(found['repo'])}・{head})。git worktree remove で消し、"
               "git が無視するファイル (.env など) も確認されずに消える")
+    if found["detached"]:
+        reason += "。ブランチにもタグにも無いコミットは、どこからもたどれなくなる"
+    elif found["branch"] is None:
+        reason += "。detached HEAD なら、ブランチにもタグにも無いコミットは、どこからもたどれなくなる"
     if found["submodules"]:
         reason += "。submodule を含むので、git が消さずに失敗する"
     if found["locked"]:
         reason += "。ロックされているので、git が消さずに失敗する"
-    return {"judgment": "review", "reason": reason, "impact": IMPACT,
+    return {"judgment": "review", "reason": reason, "impact": _IMPACT_REMOVED + commits + _IMPACT_FAILS,
             "command": {"type": COMMAND_TYPE, "repo": found["repo"], "path": path}, "process_names": []}

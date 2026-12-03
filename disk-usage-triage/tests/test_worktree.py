@@ -79,7 +79,8 @@ class InspectTest(GitCase):
         main = self.repository()
         path = self.add_worktree(main, "wt", branch="feature")
         found = worktree.inspect(path)
-        self.assertEqual(found, {"path": path, "repo": main, "branch": "feature", "locked": False, "submodules": False})
+        self.assertEqual(found, {"path": path, "repo": main, "branch": "feature", "detached": False, "locked": False,
+                                 "submodules": False})
 
     def test_bare_repository(self):
         """bare リポジトリ (git clone --bare で作ったもの) の worktree は、メインのリポジトリを bare リポジトリにする。"""
@@ -97,17 +98,31 @@ class InspectTest(GitCase):
         with open(os.path.join(path, ".git"), encoding="utf-8") as f:
             self.assertFalse(f.read().removeprefix("gitdir: ").startswith("/"), "テストの前提: 相対パスが書かれる")
         self.assertEqual(worktree.inspect(path),
-                         {"path": path, "repo": main, "branch": "wt-rel", "locked": False, "submodules": False})
+                         {"path": path, "repo": main, "branch": "wt-rel", "detached": False, "locked": False,
+                          "submodules": False})
 
     def test_detached_and_locked(self):
-        """ブランチが無い (detached HEAD) worktree はブランチを None にし、git worktree lock で固定した worktree は locked を
-        真にする。"""
+        """ブランチが無い (detached HEAD) worktree はブランチを None に、detached を真にし、git worktree lock で固定した
+        worktree は locked を真にする。"""
         main = self.repository()
         path = self.add_worktree(main, "wt-detached", branch=False)
         git("-C", main, "worktree", "lock", path)
         found = worktree.inspect(path)
         self.assertIsNone(found["branch"])
+        self.assertTrue(found["detached"])
         self.assertTrue(found["locked"])
+
+    def test_reftable(self):
+        """参照の保存形式が reftable のリポジトリの worktree は、ブランチがあっても detached HEAD でも、ブランチを None に、
+        detached を偽にする (ブランチを読めない)。"""
+        main = os.path.join(self.work, "main")
+        git("-c", "init.defaultBranch=main", "init", "--quiet", "--ref-format=reftable", main)
+        git("commit", "--quiet", "--allow-empty", "-m", "最初のコミット", cwd=main)
+        for name, branch in (("wt-branch", "feature"), ("wt-detached", False)):
+            path = self.add_worktree(main, name, branch=branch)
+            found = worktree.inspect(path)
+            self.assertIsNone(found["branch"], name)
+            self.assertFalse(found["detached"], name)
 
     def test_submodules(self):
         """worktree で submodule を初期化すると (管理のディレクトリに modules ができる)、submodules を真にする。git は、変更が
@@ -211,13 +226,35 @@ class JudgeTest(GitCase):
         self.assertTrue(reason.endswith("。submodule を含むので、git が消さずに失敗する"), reason)
 
     def test_reason_without_branch_and_locked(self):
-        """ブランチが無ければ「ブランチなし」と書き、ロックされていれば、git が消さずに失敗することを書く。"""
+        """detached HEAD なら「ブランチなし (detached HEAD)」と、ブランチにもタグにも無いコミットがたどれなくなることを
+        書き、ロックされていれば、git が消さずに失敗することを書く。影響の文は、ブランチとコミットが残るとは書かない。"""
         main = self.repository()
         path = self.add_worktree(main, "wt", branch=False)
         git("-C", main, "worktree", "lock", path)
-        reason = worktree.judge(path, display, code)["reason"]
-        self.assertTrue(reason.startswith(f"git の worktree (メインのリポジトリ {display(main)}・ブランチなし)。"), reason)
-        self.assertTrue(reason.endswith("。ロックされているので、git が消さずに失敗する"), reason)
+        result = worktree.judge(path, display, code)
+        self.assertEqual(result["reason"], f"git の worktree (メインのリポジトリ {display(main)}・ブランチなし (detached HEAD))。"
+                                           "git worktree remove で消し、git が無視するファイル (.env など) も確認されずに消える。"
+                                           "ブランチにもタグにも無いコミットは、どこからもたどれなくなる。ロックされているので、"
+                                           "git が消さずに失敗する")
+        self.assertIn("ブランチにもタグにも無いコミット (detached HEAD で作ったもの) は、どこからもたどれなくなり、後で git gc "
+                      "が消す。", result["impact"])
+        self.assertNotIn("ブランチとコミットはメインのリポジトリに残る", result["impact"])
+
+    def test_reason_with_reftable(self):
+        """参照の保存形式が reftable のリポジトリの worktree は「ブランチを読めない」と、detached HEAD ならコミットがたどれ
+        なくなることを書く。"""
+        main = os.path.join(self.work, "main")
+        git("-c", "init.defaultBranch=main", "init", "--quiet", "--ref-format=reftable", main)
+        git("commit", "--quiet", "--allow-empty", "-m", "最初のコミット", cwd=main)
+        path = self.add_worktree(main, "wt", branch="feature")
+        result = worktree.judge(path, display, code)
+        self.assertEqual(result["reason"], f"git の worktree (メインのリポジトリ {display(main)}・ブランチを読めない (参照の"
+                                           "保存形式が reftable のリポジトリなど))。git worktree remove で消し、git が無視する"
+                                           "ファイル (.env など) も確認されずに消える。detached HEAD なら、ブランチにもタグにも"
+                                           "無いコミットは、どこからもたどれなくなる")
+        self.assertIn("ブランチを読めないので、detached HEAD なら、ブランチにもタグにも無いコミットは、どこからもたどれなく"
+                      "なり、後で git gc が消す。", result["impact"])
+        self.assertNotIn("ブランチとコミットはメインのリポジトリに残る", result["impact"])
 
     def test_not_worktree(self):
         """git の worktree でなければ None (ほかのディレクトリと同じく判定する)。"""
