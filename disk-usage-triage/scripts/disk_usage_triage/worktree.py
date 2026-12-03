@@ -18,8 +18,8 @@ _GITDIR_PREFIX = "gitdir: "
 _BRANCH_PREFIX = "ref: refs/heads/"
 
 IMPACT = ("worktree のディレクトリと、メインのリポジトリの中の管理のファイルが消える。ブランチとコミットはメインのリポジトリに"
-          "残る。コミットしていない変更か追跡していないファイルがあると、git が消さずに失敗する。git が無視するファイル (.env・"
-          "node_modules など) は確認されずに消える")
+          "残る。コミットしていない変更か追跡していないファイルがあるか、submodule を含むと、git が消さずに失敗する。git が無視する"
+          "ファイル (.env・node_modules など) は確認されずに消える")
 
 
 def _read(path):
@@ -48,8 +48,9 @@ def _identity(path):
 
 
 def inspect(path):
-    """path が git の worktree なら {path, repo (メインのリポジトリ), branch (ブランチの名前か None), locked}、そうでなければ
-    None (計画の KTD12)。
+    """path が git の worktree なら {path, repo (メインのリポジトリ), branch (ブランチの名前か None), locked, submodules}、
+    そうでなければ None (計画の KTD12)。submodules は、管理のディレクトリにディレクトリ `modules` (worktree で submodule を
+    初期化すると git が作る) があるか。git は、これがある worktree を `git worktree remove` で消さない。
 
     git の worktree とするのは、次のすべてに当てはまるもの。合わないもの (`cp -r` でコピーしたもの・`git worktree move` を
     使わずに `mv` で移したもの・メインのリポジトリが無いもの) に、失敗する `git worktree remove` を作らないため。
@@ -83,7 +84,8 @@ def inspect(path):
     repo = os.path.dirname(common) if os.path.basename(common) == GIT_FILE else common
     head = _read(os.path.join(admin, "HEAD")) or ""
     branch = head[len(_BRANCH_PREFIX):] if head.startswith(_BRANCH_PREFIX) else None
-    return {"path": path, "repo": repo, "branch": branch, "locked": os.path.lexists(os.path.join(admin, "locked"))}
+    return {"path": path, "repo": repo, "branch": branch, "locked": os.path.lexists(os.path.join(admin, "locked")),
+            "submodules": os.path.isdir(os.path.join(admin, "modules"))}
 
 
 def judge(path, display, code):
@@ -99,6 +101,8 @@ def judge(path, display, code):
     branch = f"ブランチ {code(found['branch'])}" if found["branch"] is not None else "ブランチなし"
     reason = (f"git の worktree (メインのリポジトリ {display(found['repo'])}・{branch})。git worktree remove で消し、"
               "git が無視するファイル (.env など) も確認されずに消える")
+    if found["submodules"]:
+        reason += "。submodule を含むので、git が消さずに失敗する"
     if found["locked"]:
         reason += "。ロックされているので、git が消さずに失敗する"
     return {"judgment": "review", "reason": reason, "impact": IMPACT,

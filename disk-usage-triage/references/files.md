@@ -442,7 +442,7 @@ Docker の項目は、`path` の代わりに `docker` を持ち、番号で区�
 | --- | --- |
 | ツールのコマンド | 判定表か Claude が書いたコマンドの `{path}`・`{name}` を置き換えたもの。環境変数があれば `/usr/bin/env <名前>=<値> <コマンド>`。asdf の一覧の Go のモジュールのキャッシュは、`/usr/bin/env GOPATH=<版のディレクトリ>/packages GOMODCACHE=<キャッシュのディレクトリ> <版のディレクトリ>/go/bin/go clean -modcache` (計画の R27。Go 1.14 までの `go` は `GOPATH` の `pkg/mod` を消すため、`GOPATH` も渡す) |
 | `rm` | `/bin/rm -rf -- <パス>` |
-| `git worktree remove` | `git -C <メインのリポジトリ> worktree remove <パス>` (計画の R36・KTD12)。`git` は `PATH` で探す。`--force` を付けず、コミットしていない変更か追跡していないファイルがある worktree と、ロックされた worktree は、git の拒否に任せる。git が無視するファイル (`.env` など) は確認されずに消えるので、項目のコメントの理由と影響にも、そのことが書かれる |
+| `git worktree remove` | `git -c status.showUntrackedFiles=normal -C <メインのリポジトリ> worktree remove <パス>` (計画の R36・KTD12)。`git` は `PATH` で探す。`--force` を付けず、コミットしていない変更か追跡していないファイルがある worktree と、submodule を含む worktree と、ロックされた worktree は、git の拒否に任せる。`-c status.showUntrackedFiles=normal` は、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルがある worktree を git が拒否するように付ける。git が無視するファイル (`.env` など) は確認されずに消えるので、項目のコメントの理由と影響にも、そのことが書かれる |
 | `asdf uninstall` | `asdf uninstall <ツール> <版>` (計画の R26)。`asdf` は `PATH` で探す |
 | `docker container rm` | `docker container rm <ID>` (計画の R31)。`docker` は `PATH` で探す。Docker のコマンドには `-f`・`--force` を付けず、使われているものは Docker の拒否に任せる (計画の R39) |
 | `docker volume rm` | `docker volume rm <名前>...` (計画の R28)。1 行に 100 個までの名前を並べ、匿名ボリュームのまとまりは複数の行になる。まとまりは、そのときにある名前だけを渡す (5)。実行する項目の表示は、名前が 2 つ以上なら `docker volume rm <名前 N 個を 100 個ずつ K 回>` のように略す |

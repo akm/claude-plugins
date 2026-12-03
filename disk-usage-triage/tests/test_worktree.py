@@ -33,6 +33,12 @@ def git(*args, cwd=None):
     return completed.stdout
 
 
+def run_argv(argv):
+    """引数の配列 argv のコマンドを実行する。環境変数 GIT_DIR などは消す。返り値は subprocess.CompletedProcess。"""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_KEYS}
+    return subprocess.run(argv, env=env, capture_output=True, text=True)
+
+
 def display(path):
     """テストで使う、パスを示す文字列にする関数。"""
     return f"<{path}>"
@@ -73,7 +79,7 @@ class InspectTest(GitCase):
         main = self.repository()
         path = self.add_worktree(main, "wt", branch="feature")
         found = worktree.inspect(path)
-        self.assertEqual(found, {"path": path, "repo": main, "branch": "feature", "locked": False})
+        self.assertEqual(found, {"path": path, "repo": main, "branch": "feature", "locked": False, "submodules": False})
 
     def test_bare_repository(self):
         """bare リポジトリ (git clone --bare で作ったもの) の worktree は、メインのリポジトリを bare リポジトリにする。"""
@@ -90,7 +96,8 @@ class InspectTest(GitCase):
         path = self.add_worktree(main, "wt-rel", "--relative-paths")
         with open(os.path.join(path, ".git"), encoding="utf-8") as f:
             self.assertFalse(f.read().removeprefix("gitdir: ").startswith("/"), "テストの前提: 相対パスが書かれる")
-        self.assertEqual(worktree.inspect(path), {"path": path, "repo": main, "branch": "wt-rel", "locked": False})
+        self.assertEqual(worktree.inspect(path),
+                         {"path": path, "repo": main, "branch": "wt-rel", "locked": False, "submodules": False})
 
     def test_detached_and_locked(self):
         """ブランチが無い (detached HEAD) worktree はブランチを None にし、git worktree lock で固定した worktree は locked を
@@ -101,6 +108,22 @@ class InspectTest(GitCase):
         found = worktree.inspect(path)
         self.assertIsNone(found["branch"])
         self.assertTrue(found["locked"])
+
+    def test_submodules(self):
+        """worktree で submodule を初期化すると (管理のディレクトリに modules ができる)、submodules を真にする。git は、変更が
+        無くても、その worktree を git worktree remove で消さない。"""
+        sub = self.repository("sub")
+        main = self.repository()
+        git("-c", "protocol.file.allow=always", "-C", main, "submodule", "add", "--quiet", sub, "sub")
+        git("-C", main, "commit", "--quiet", "-m", "submodule を足す")
+        path = self.add_worktree(main, "wt")
+        self.assertFalse(worktree.inspect(path)["submodules"], "初期化する前は modules が無い")
+        git("-c", "protocol.file.allow=always", "-C", path, "submodule", "update", "--init", "--quiet")
+        self.assertTrue(worktree.inspect(path)["submodules"])
+        self.assertEqual(git("-C", path, "status", "--porcelain"), "", "テストの前提: 変更が無い")
+        completed = run_argv(commands.argv(worktree.judge(path, display, code)["command"]))
+        self.assertNotEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(os.path.isdir(path))
 
     def test_not_worktrees(self):
         """メインのリポジトリそのものと、git の管理の外のディレクトリは、git の worktree でない。"""
@@ -165,15 +188,27 @@ class JudgeTest(GitCase):
         result = worktree.judge(path, display, code)
         self.assertEqual(result["judgment"], "review")
         self.assertEqual(result["command"], {"type": "git-worktree", "repo": main, "path": path})
-        self.assertEqual(commands.argv(result["command"]), ["git", "-C", main, "worktree", "remove", path],
+        self.assertEqual(commands.argv(result["command"]),
+                         ["git", "-c", "status.showUntrackedFiles=normal", "-C", main, "worktree", "remove", path],
                          "--force を付けない")
         self.assertEqual(result["process_names"], [])
         self.assertEqual(result["reason"], f"git の worktree (メインのリポジトリ {display(main)}・ブランチ `feature`)。"
                                            "git worktree remove で消し、git が無視するファイル (.env など) も確認されずに消える")
         self.assertEqual(result["impact"], "worktree のディレクトリと、メインのリポジトリの中の管理のファイルが消える。"
                                            "ブランチとコミットはメインのリポジトリに残る。コミットしていない変更か追跡していない"
-                                           "ファイルがあると、git が消さずに失敗する。git が無視するファイル (.env・node_modules"
-                                           " など) は確認されずに消える")
+                                           "ファイルがあるか、submodule を含むと、git が消さずに失敗する。git が無視するファイル"
+                                           " (.env・node_modules など) は確認されずに消える")
+
+    def test_reason_with_submodules(self):
+        """submodule を初期化した worktree は、git が消さずに失敗することを理由に書く。"""
+        sub = self.repository("sub")
+        main = self.repository()
+        git("-c", "protocol.file.allow=always", "-C", main, "submodule", "add", "--quiet", sub, "sub")
+        git("-C", main, "commit", "--quiet", "-m", "submodule を足す")
+        path = self.add_worktree(main, "wt")
+        git("-c", "protocol.file.allow=always", "-C", path, "submodule", "update", "--init", "--quiet")
+        reason = worktree.judge(path, display, code)["reason"]
+        self.assertTrue(reason.endswith("。submodule を含むので、git が消さずに失敗する"), reason)
 
     def test_reason_without_branch_and_locked(self):
         """ブランチが無ければ「ブランチなし」と書き、ロックされていれば、git が消さずに失敗することを書く。"""
@@ -284,7 +319,8 @@ class WorktreeScriptTest(WorktreeScriptCase):
         self.assertEqual([(item["number"], item["kind"]) for item in payload["items"]],
                          [("A3", "rm"), ("A5", "git-worktree"), ("A6", "git-worktree")])
         big = payload["items"][1]
-        self.assertEqual(big["command_text"], f"git -C {self.main} worktree remove {self.worktrees['wt-big']}")
+        self.assertEqual(big["command_text"],
+                         f"git -c status.showUntrackedFiles=normal -C {self.main} worktree remove {self.worktrees['wt-big']}")
         text = self.script_text(run)
         self.assertIn("# --- 2. git worktree remove ---", text)
         section = text[text.index("# A5 "):text.index("item A5 ")]
@@ -322,6 +358,23 @@ class WorktreeScriptTest(WorktreeScriptCase):
         self.assertEqual(rows["A6"][4:], ["無い", "成功"])
         self.assertEqual(rows["A5"][5], "失敗 (終了コード 128)", "git worktree remove が拒否した")
         self.assertEqual(compared["summary"]["deleted"], 600 * 1024)
+
+    def test_untracked_files_with_user_config(self):
+        """利用者の git の設定 status.showUntrackedFiles が no でも、追跡していないファイルがある worktree は git が拒否する
+        (計画の R36)。"""
+        config = os.path.join(self.root, "gitconfig")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write("[status]\n\tshowUntrackedFiles = no\n")
+        memo = os.path.join(self.worktrees["wt-small"], "memo.txt")
+        with open(memo, "w", encoding="utf-8") as f:
+            f.write("メモ\n")
+        run = self.prepare_worktrees("A6")
+        self.create(run)
+        code, output = self.run_terminal(run, "1", GIT_CONFIG_GLOBAL=config)
+        self.assertEqual(code, 1, output)
+        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
+        self.assertEqual(items["A6"][2], "failed")
+        self.assertTrue(os.path.exists(memo))
 
     def test_recreated_worktree_is_not_run(self):
         """作った後に、同じパスに作り直された worktree (デバイス番号と inode 番号が違う) は実行しない (計画の R39)。"""

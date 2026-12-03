@@ -42,9 +42,9 @@
 ## 残された worktree を消す
 
 1. `kept_after_archive` の要素ごとに、セッションのタイトル (`title`)・worktree のパス (`worktree`)・残してからの日数 (`kept_days`) を示し、消したいセッションがあるかを質問する。利用者が選ばなければ、何もしない。
-2. 利用者が選んだセッションの worktree ごとに、`git -C <worktree のパス> status --short` (読むだけ) を Bash ツールで実行し、コミットしていない変更のファイルを示す。何が失われるかまで示すため。
+2. 利用者が選んだセッションの worktree ごとに、`git -C <worktree のパス> status --short --untracked-files=normal` (読むだけ) を Bash ツールで実行し、コミットしていない変更のファイルと追跡していないファイルを示す。何が失われるかまで示すため。`--untracked-files=normal` を付けるのは、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルを示すため。
 3. 選んだセッションごとに、消すかを質問する。そのときに、次のことを伝える。
-   - コミットしていない変更は失われ、戻せない。
+   - コミットしていない変更と追跡していないファイルは失われ、戻せない。
    - git が無視するファイル (`.env`・ビルドの出力) も消える。
    - セッションはアーカイブのままで、ブランチは残る。
    - アプリが承認のカード (セッション・worktree・コミットしていない変更の数) を出すので、カードでも承認する。
@@ -62,7 +62,7 @@
 
 `script create` の出力の `items` に、`kind` が `git-worktree` の項目があれば、次のことを伝える (計画の R36)。
 
-- `git -C <メインのリポジトリ> worktree remove <パス>` で消す。`--force` を付けないので、コミットしていない変更か追跡していないファイルがある worktree と、ロックされた worktree は、git が消さずに失敗にする。
+- `git -c status.showUntrackedFiles=normal -C <メインのリポジトリ> worktree remove <パス>` で消す。`--force` を付けないので、コミットしていない変更か追跡していないファイルがある worktree と、submodule を含む worktree と、ロックされた worktree は、git が消さずに失敗にする。`-c status.showUntrackedFiles=normal` は、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルがある worktree を git が消さないようにする。
 - git が無視するファイル (`.env`・`node_modules`・ビルドの出力) は、確認されずに消える。残したいファイルがあれば、実行する前に移す。
 - ブランチとコミットは、メインのリポジトリに残る。
 - 実行の直前に、作った時と同じディレクトリかを確認し、同じパスに作り直された worktree は実行しない。
