@@ -18,7 +18,7 @@ from test_lists import REVIEW_INPUT, ListsCase, table_rows, user_record
 from test_script import ScriptCase
 from triage_case import TriageCase
 
-from disk_usage_triage import commands, worktree  # noqa: E402
+from disk_usage_triage import commands, judge, worktree  # noqa: E402
 
 GIT_KEYS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX")
 IDENTITY = ("-c", "user.name=disk-usage-triage-test", "-c", "user.email=test@example.com")
@@ -334,6 +334,89 @@ class WorktreeScriptTest(WorktreeScriptCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("再確認に合った項目: 0・合わなかった項目: 1", completed.stdout)
         self.assertIn("inode", completed.stdout)
+
+
+class AppWorktreeGuideTest(ListsCase):
+    """アプリの worktree を選ぼうとしたときに、案内の対象であることを示す (計画の R34)。調べるディレクトリ ~/work の下に、
+    アプリの worktree を持つリポジトリ repo と、ほかのディレクトリ plain を作る。"""
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.make_dir("user-home", "work")
+        self.repo = self.make_dir("user-home", "work", "repo")
+        self.claude = self.make_dir("user-home", "work", "repo", ".claude")
+        self.worktrees = self.make_dir("user-home", "work", "repo", ".claude", "worktrees")
+        self.feature = self.make_dir("user-home", "work", "repo", ".claude", "worktrees", "feature")
+        self.make_dir("user-home", "work", "repo", ".claude", "worktrees", "feature", "node_modules")
+        self.plain = self.make_dir("user-home", "work", "plain")
+        self.write_records(user_record(self.repo, "deletable"), user_record(self.plain, "deletable"))
+        self.write_config(["~/work"])
+        self.du_responses([self.du(self.work, [("repo", 300), ("plain", 100)])])
+        self.run_id = self.start()
+        self.scan_ok(self.run_id)
+
+    def select(self, *numbers):
+        code, payload, stderr = self.cli("select", "add", "--run", self.run_id, *numbers)
+        self.assertEqual(code, 0, stderr)
+        return payload
+
+    def rejected(self, number):
+        payload = self.select(number)
+        self.assertEqual(payload["added"], [])
+        [rejected] = payload["rejected"]
+        return rejected
+
+    def test_screen(self):
+        """案内する画面は、U12 で利用者が日本語の表示で確認したもの (計画の R34)。"""
+        self.assertEqual(judge.APP_WORKTREE_SCREEN, "Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。"
+                                                    "/storage で開く) の Clean up inactive sessions")
+
+    def test_parent_of_app_worktrees(self):
+        """下に .claude/worktrees がある親を選ぼうとすると、案内の対象であることを示す。"""
+        rejected = self.rejected("A1")
+        self.assertTrue(rejected["app_worktree"])
+        self.assertEqual(rejected["reasons"], [f"下に、アプリの worktree のディレクトリ ({self.worktrees}) がある。アプリの "
+                                               f"worktree は、{judge.APP_WORKTREE_SCREEN} で消す"])
+
+    def test_app_worktrees_directory(self):
+        """.claude/worktrees を選ぼうとすると、案内の対象であることを示す。表の理由にも同じ文が出る。"""
+        self.du_responses([self.du(self.repo, [(".claude", 300)]), self.du(self.claude, [("worktrees", 300)])])
+        self.scan_ok(self.run_id, "--item", "A1")
+        listed = self.scan_ok(self.run_id, "--item", "B1")
+        reason = f"アプリの worktree の親のディレクトリ ({self.worktrees})。アプリの worktree は、{judge.APP_WORKTREE_SCREEN} で消す"
+        self.assertEqual(table_rows(listed["table"])[0][4], reason)
+        rejected = self.rejected("C1")
+        self.assertTrue(rejected["app_worktree"])
+        self.assertEqual(rejected["reasons"], [reason])
+
+    def test_app_worktree_and_below(self):
+        """アプリの worktree とその下を選ぼうとすると、案内の対象であることを示す。調べるディレクトリをアプリの worktree に
+        して、その下の項目を作る。"""
+        self.write_config(["~/work/repo/.claude/worktrees/feature"])
+        self.du_responses([self.du(self.feature, [("node_modules", 200)])])
+        run = self.start_another()
+        self.scan_ok(run)
+        code, payload, stderr = self.cli("select", "add", "--run", run, "A1")
+        self.assertEqual(code, 0, stderr)
+        [rejected] = payload["rejected"]
+        self.assertTrue(rejected["app_worktree"])
+        self.assertEqual(rejected["reasons"], [f"アプリの worktree ({self.feature})。Claude は消さない。"
+                                               f"{judge.APP_WORKTREE_SCREEN} で消す"])
+
+    def test_other_reasons(self):
+        """ほかの理由で選ばなかった項目は、案内の対象でない。"""
+        self.write_records(user_record(self.repo, "deletable"), user_record(self.plain, "keep"))
+        rejected = self.rejected("A2")
+        self.assertFalse(rejected["app_worktree"])
+
+    def test_script_create_excludes(self):
+        """選んだ後に、下に .claude/worktrees ができた項目は、削除のシェルスクリプトに入れず、案内の対象であることを示す。"""
+        self.assertEqual(len(self.select("A2")["added"]), 1)
+        self.make_dir("user-home", "work", "plain", "other", ".claude", "worktrees")
+        code, payload, stderr = self.cli("script", "create", "--run", self.run_id)
+        self.assertEqual(code, 3, stderr)
+        [excluded] = payload["excluded"]
+        self.assertTrue(excluded["app_worktree"])
 
 
 if __name__ == "__main__":

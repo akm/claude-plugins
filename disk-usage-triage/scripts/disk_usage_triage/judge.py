@@ -180,6 +180,15 @@ def _is_worktrees_pair(claude, worktrees):
     return claude.casefold() == ".claude" and worktrees.casefold() == "worktrees"
 
 
+# アプリの worktree を消す画面 (計画の R34)。U12 を実装するときに、利用者が日本語の表示で確認した。英語の表示の名前は
+# 確認していないので書かない
+APP_WORKTREE_SCREEN = ("Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。/storage で開く) の "
+                       "Clean up inactive sessions")
+# 選べない理由の kind のうち、アプリの worktree の案内 (計画の R34) の対象になるもの。アプリの worktree とその下・
+# .claude/worktrees・下に .claude/worktrees がある親
+APP_WORKTREE_BLOCKERS = ("app-worktree", "app-worktree-parent", "app-worktree-below")
+
+
 def _app_worktree(real):
     """パスがアプリの worktree (`.claude/worktrees/` の下) か、その親の `.claude/worktrees` なら、保護の一覧の項目。"""
     parts = real.split(os.sep)
@@ -238,12 +247,24 @@ def _search_below(path, timeout, clock):
     return found, unreadable, False
 
 
+def protected_reason(protected):
+    """保護の一覧の項目 protected ({kind, path, label}) の、判定の理由と選べない理由の文。アプリの worktree とその親は、Claude が
+    消さないことと、消す画面を書く (計画の R34)。この文は、一覧の表の列「理由」にも出る。"""
+    if protected["kind"] == "app-worktree":
+        return f"アプリの worktree ({protected['path']})。Claude は消さない。{APP_WORKTREE_SCREEN} で消す"
+    if protected["kind"] == "app-worktree-parent":
+        return f"アプリの worktree の親のディレクトリ ({protected['path']})。アプリの worktree は、{APP_WORKTREE_SCREEN} で消す"
+    return f"保護の一覧にある ({protected['label']}: {protected['path']})"
+
+
 def protected_blockers(path, env):
-    """path が保護の一覧の項目なら、選べない理由 (kind protected) の配列。そうでなければ空の配列。"""
+    """path が保護の一覧の項目なら、選べない理由の配列。そうでなければ空の配列。kind は、アプリの worktree とその下なら
+    app-worktree、.claude/worktrees なら app-worktree-parent、ほかの保護の一覧の項目なら protected。"""
     protected = protection(path, env)
     if protected is None:
         return []
-    return [{"kind": "protected", "path": path, "reason": f"保護の一覧にある ({protected['label']}: {protected['path']})"}]
+    kind = protected["kind"] if protected["kind"] in APP_WORKTREE_BLOCKERS else "protected"
+    return [{"kind": kind, "path": path, "reason": protected_reason(protected)}]
 
 
 def contained_blockers(path, env):
@@ -260,7 +281,8 @@ def below_blockers(path, *, timeout, clock=time.monotonic):
     """
     found, unreadable, timed_out = _search_below(path, timeout, clock)
     blockers = [{"kind": "app-worktree-below", "path": worktrees,
-                 "reason": f"下に、アプリの worktree のディレクトリ ({worktrees}) がある"} for worktrees in found]
+                 "reason": f"下に、アプリの worktree のディレクトリ ({worktrees}) がある。アプリの worktree は、"
+                           f"{APP_WORKTREE_SCREEN} で消す"} for worktrees in found]
     blockers += [{"kind": "unreadable", "path": directory,
                   "reason": f"下に、読めないディレクトリ ({directory}) があり、アプリの worktree が無いことを確認できない"}
                  for directory in unreadable]
@@ -759,8 +781,7 @@ def judge(path, env, rows, records=None, usage=None):
     if matched is not None:
         result.update(pattern=matched["row"]["pattern"], matched_path=matched["path"])
     if protected is not None:
-        result.update(judgment="keep", source="protected",
-                      reason=f"保護の一覧にある ({protected['label']}: {protected['path']})")
+        result.update(judgment="keep", source="protected", reason=protected_reason(protected))
         return result
     nearest = records.nearest(real) if records is not None else None
     if nearest is not None and nearest[1]["judgment"] == "keep":

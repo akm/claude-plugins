@@ -917,7 +917,7 @@ def scan(run, item=None, *, now=None, clock=time.monotonic):
     """サブコマンド scan。item (番号) が無ければ、設定の調べるディレクトリを調べて最初の一覧を作る。item があれば、その項目の
     1 つ下の階層を調べて一覧を作る。asdf のデータの場所の installs かツールのディレクトリなら、asdf の一覧を作る (計画の R26)。
     判定表の Docker Desktop の行の項目なら、Docker の一覧を作る (計画の R28〜R32)。ほかの専用の一覧の項目 (KTD5) なら、一覧を
-    作らずに専用の一覧の種類を返す (アプリの worktree は U12)。clock は、asdf の参照の探索と Docker の調査の時間の上限に使う時計。
+    作らずに専用の一覧の種類を返す (アプリの worktree は、スキルが MCP ツールで案内する。計画の R34)。clock は、asdf の参照の探索と Docker の調査の時間の上限に使う時計。
 
     Docker Desktop が起動していないときと、Docker Desktop ではない Docker Engine のときは、一覧を作らずに docker_unavailable に
     理由を入れ、status を ok にする (計画の R32)。
@@ -1113,6 +1113,18 @@ def blockers_without_search(path, result, ctx):
     return judge.contained_blockers(path, ctx.env) or judge.keep_blockers(path, ctx.env, ctx.rows, ctx.records)
 
 
+def app_worktree_blocked(found):
+    """選べない理由の配列 found に、アプリの worktree の案内 (計画の R34) の対象になる理由があるか。"""
+    return any(blocker["kind"] in judge.APP_WORKTREE_BLOCKERS for blocker in found)
+
+
+def rejected_item(short, reasons, app_worktree=False):
+    """出力の、選ばなかった項目 (select add の rejected) と入れなかった項目 (script create の excluded) の要素。
+    app_worktree は、アプリの worktree の案内の対象か。スクリプトは MCP ツールを呼び出さないので、スキルが案内を始める
+    (計画の R34・KTD12)。"""
+    return {**short, "reasons": reasons, "app_worktree": app_worktree}
+
+
 def blockers(path, result, ctx, clock):
     """選べない理由の配列 (R12・KTD5)。関数 blockers_without_search の理由が無ければ、最後に下を探す (時間がかかるため)。"""
     return blockers_without_search(path, result, ctx) or judge.below_blockers(path, timeout=ctx.timeout, clock=clock)
@@ -1227,20 +1239,20 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
             if "path" not in item:
                 conflict = _docker_conflict(snapshot, number)
                 if conflict:
-                    base["rejected"].append({**short, "reasons": [_conflict_reason(conflict)]})
+                    base["rejected"].append(rejected_item(short, [_conflict_reason(conflict)]))
                     continue
                 result = lists.judge(ctx, number, item)
                 reasons = docker_blockers(result)
             else:
                 parent = _parent(item["path"], snapshot)
                 if parent is not None:  # 時間のかかる下の探索の前に除く。最後の判断は、ロックを取ってから行う
-                    base["rejected"].append({**short, "reasons": [
-                        f"親のディレクトリの {parent['number']} ({display_path(parent['path'])}) を選んでいる"]})
+                    base["rejected"].append(rejected_item(short, [
+                        f"親のディレクトリの {parent['number']} ({display_path(parent['path'])}) を選んでいる"]))
                     continue
                 result = lists.judge(ctx, number, item)
                 reasons = blockers(item["path"], result, ctx, clock)
             if reasons:
-                base["rejected"].append({**short, "reasons": [r["reason"] for r in reasons]})
+                base["rejected"].append(rejected_item(short, [r["reason"] for r in reasons], app_worktree_blocked(reasons)))
             else:
                 accepted.append((number, item, result))
         with store.transaction() as tx:
@@ -1253,14 +1265,14 @@ def select_add(run, numbers=(), *, all_deletable=None, include_others=False, clo
                 if "path" not in item:
                     conflict = _docker_conflict(current, number)
                     if conflict:
-                        base["rejected"].append({**short, "reasons": [_conflict_reason(conflict)]})
+                        base["rejected"].append(rejected_item(short, [_conflict_reason(conflict)]))
                         continue
                 else:
                     path = item["path"]
                     parent = _parent(path, current)
                     if parent is not None:
-                        base["rejected"].append({**short, "reasons": [
-                            f"親のディレクトリの {parent['number']} ({display_path(parent['path'])}) を選んでいる"]})
+                        base["rejected"].append(rejected_item(short, [
+                            f"親のディレクトリの {parent['number']} ({display_path(parent['path'])}) を選んでいる"]))
                         continue
                     children = [s for s in current if not is_docker_selected(s) and _is_under(s["path"], path)]
                     current = [s for s in current if s not in children]
