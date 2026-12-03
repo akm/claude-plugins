@@ -38,9 +38,10 @@ BEFORE = "before.json"
 RESULTS = "results.tsv"
 LOG = "log.txt"
 SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコピーを書く、トリアージのディレクトリの下のディレクトリ (計画の R10)
+# Docker の種類。位置ではなく名前で定義する。KINDS の途中に種類を足しても、ほかの種類が入らないようにするため
+DOCKER_KINDS = ("docker-container", "docker-volume", "docker-image", "docker-build-cache")
 # 実行する種類の順 (計画の R43)。git worktree remove は U12 で、rm と asdf の間に足す
-KINDS = ("tool", "rm", "asdf", "docker-container", "docker-volume", "docker-image", "docker-build-cache")
-DOCKER_KINDS = KINDS[3:]
+KINDS = ("tool", "rm", "asdf") + DOCKER_KINDS
 KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "asdf": "asdf uninstall", "docker-container": "docker container rm",
                "docker-volume": "docker volume rm", "docker-image": "docker image rm",
                "docker-build-cache": "docker buildx prune"}
