@@ -42,11 +42,12 @@
 ## 残された worktree を消す
 
 1. `kept_after_archive` の要素ごとに、セッションのタイトル (`title`)・worktree のパス (`worktree`)・残してからの日数 (`kept_days`) を示し、消したいセッションがあるかを質問する。利用者が選ばなければ、何もしない。
-2. 利用者が選んだセッションの worktree ごとに、`git -C <worktree のパス> status --short --untracked-files=normal` (読むだけ) を Bash ツールで実行し、コミットしていない変更のファイルと追跡していないファイルを示す。何が失われるかまで示すため。`--untracked-files=normal` を付けるのは、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルを示すため。
+2. 利用者が選んだセッションの worktree ごとに、`git -C <worktree のパス> status --short --branch --untracked-files=normal` (読むだけ) を Bash ツールで実行し、コミットしていない変更のファイルと追跡していないファイルを示す。何が失われるかまで示すため。`--untracked-files=normal` を付けるのは、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルを示すため。`--branch` を付けると、出力の 1 行目にブランチが示され、detached HEAD なら `## HEAD (no branch)` になる。detached HEAD なら、`git -C <worktree のパス> log --oneline HEAD --not --branches --tags --remotes` (読むだけ) も実行し、ブランチにもタグにも無いコミットを示す。
 3. 選んだセッションごとに、消すかを質問する。そのときに、次のことを伝える。
    - コミットしていない変更と追跡していないファイルは失われ、戻せない。
    - git が無視するファイル (`.env`・ビルドの出力) も消える。
    - セッションはアーカイブのままで、ブランチは残る。
+   - detached HEAD の worktree では、手順 2 で示したブランチにもタグにも無いコミットが、消した後にどこからもたどれなくなり、後で git gc が消す。残したいコミットがあれば、消す前に利用者が `git -C <worktree のパス> branch <ブランチの名前>` でブランチを作る。
    - アプリが承認のカード (セッション・worktree・コミットしていない変更の数) を出すので、カードでも承認する。
 4. 利用者が消すと回答したセッションごとに、`mcp__ccd_host__discard_kept_worktree` を、引数 `session_id` だけを渡して 1 回ずつ呼び出す。`folder` は渡さず、そのセッションの残された worktree をすべて消す。利用者がカードで拒否したら、そのセッションの worktree は消えない。次のセッションに進む。
 5. 呼び出した後に、`get_storage_usage` を `refresh: true` でもう一度呼び出し、案内の手順 4 の表の前と後を示す。
