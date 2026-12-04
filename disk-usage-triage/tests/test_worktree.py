@@ -242,8 +242,8 @@ class JudgeTest(GitCase):
         self.assertEqual(result["judgment"], "review")
         self.assertEqual(result["command"], {"type": "git-worktree", "repo": main, "path": path})
         self.assertEqual(commands.argv(result["command"]),
-                         ["git", "-c", "status.showUntrackedFiles=normal", "-c", "core.fsmonitor=false", "-C", main,
-                          "worktree", "remove", path],
+                         ["git", "-c", "status.showUntrackedFiles=normal", "-c", "core.fsmonitor=false", "-c",
+                          "core.hooksPath=/dev/null", "-C", main, "worktree", "remove", path],
                          "--force を付けない")
         self.assertEqual(result["process_names"], [])
         self.assertEqual(result["reason"], f"git の worktree (メインのリポジトリ {display(main)}・ブランチ `feature`)。"
@@ -407,8 +407,8 @@ class WorktreeScriptTest(WorktreeScriptCase):
                          [("A5", "git-worktree"), ("A6", "git-worktree"), ("A3", "rm")])
         big = payload["items"][0]
         self.assertEqual(big["command_text"],
-                         f"git -c status.showUntrackedFiles=normal -c core.fsmonitor=false -C {self.main} worktree remove "
-                         f"{self.worktrees['wt-big']}")
+                         f"git -c status.showUntrackedFiles=normal -c core.fsmonitor=false -c core.hooksPath=/dev/null "
+                         f"-C {self.main} worktree remove {self.worktrees['wt-big']}")
         text = self.script_text(run)
         self.assertIn("# --- 1. git worktree remove ---", text)
         section = text[text.index("# A5 "):text.index("item A5 ")]
@@ -469,6 +469,21 @@ class WorktreeScriptTest(WorktreeScriptCase):
         実行しない (計画の KTD12)。"""
         marker = os.path.join(self.root, "fsmonitor-ran")
         git("-C", self.main, "config", "core.fsmonitor", f"touch {shlex.quote(marker)}; false")
+        run = self.prepare_worktrees("A6")
+        self.create(run)
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.exists(self.worktrees["wt-small"]))
+        self.assertFalse(os.path.exists(marker))
+
+    def test_hook_is_not_run(self):
+        """削除のシェルスクリプトの git worktree remove は、メインのリポジトリの hook post-index-change を実行しない
+        (計画の KTD12)。"""
+        marker = os.path.join(self.root, "hook-ran")
+        hook = os.path.join(self.main, ".git", "hooks", "post-index-change")
+        with open(hook, "w", encoding="utf-8") as f:
+            f.write(f"#!/bin/sh\ntouch {shlex.quote(marker)}\n")
+        os.chmod(hook, 0o755)
         run = self.prepare_worktrees("A6")
         self.create(run)
         code, output = self.run_terminal(run, "1")

@@ -63,7 +63,7 @@
 
 `script create` の出力の `items` に、`kind` が `git-worktree` の項目があれば、次のことを伝える (計画の R36)。
 
-- `git -c status.showUntrackedFiles=normal -c core.fsmonitor=false -C <メインのリポジトリ> worktree remove <パス>` で消す。`--force` を付けないので、コミットしていない変更か追跡していないファイルがある worktree と、submodule を含む worktree と、ロックされた worktree は、git が消さずに失敗にする。`-c status.showUntrackedFiles=normal` は、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルがある worktree を git が消さないようにする。`-c core.fsmonitor=false` は、メインのリポジトリの設定 `core.fsmonitor` に書かれたコマンドを実行させない。
+- `git -c status.showUntrackedFiles=normal -c core.fsmonitor=false -c core.hooksPath=/dev/null -C <メインのリポジトリ> worktree remove <パス>` で消す。`--force` を付けないので、コミットしていない変更か追跡していないファイルがある worktree と、submodule を含む worktree と、ロックされた worktree は、git が消さずに失敗にする。`-c status.showUntrackedFiles=normal` は、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルがある worktree を git が消さないようにする。`-c core.fsmonitor=false` は、メインのリポジトリの設定 `core.fsmonitor` に書かれたコマンドを実行させない。`-c core.hooksPath=/dev/null` は、メインのリポジトリの hook を実行させない。
 - git が無視するファイル (`.env`・`node_modules`・ビルドの出力) は、確認されずに消える。残したいファイルがあれば、実行する前に移す。
 - git は、worktree に変更があるかを確認するときに、メインのリポジトリの設定の filter (`filter.<名前>.clean` など) のコマンドを実行しうる (計画の KTD12)。メインのリポジトリが、利用者が作ったものか信頼できるものでなければ、その項目を選ぶのをやめる ([SKILL.md](../SKILL.md) の節「項目を選ぶ」の手順 3)。
 - ブランチのある worktree では、ブランチとコミットは、メインのリポジトリに残る。項目の理由が「ブランチなし (detached HEAD)」の worktree と、「ブランチを読めない」の worktree のうち detached HEAD のものでは、ブランチにもタグにも無いコミットが、消した後にどこからもたどれなくなり、後で git gc が消す。残したいコミットがあれば、実行する前に `git -C <worktree のパス> branch <ブランチの名前>` でブランチを作る。
