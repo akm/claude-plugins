@@ -66,5 +66,6 @@
 - `git -c status.showUntrackedFiles=normal -C <メインのリポジトリ> worktree remove <パス>` で消す。`--force` を付けないので、コミットしていない変更か追跡していないファイルがある worktree と、submodule を含む worktree と、ロックされた worktree は、git が消さずに失敗にする。`-c status.showUntrackedFiles=normal` は、利用者の git の設定 `status.showUntrackedFiles` が `no` でも、追跡していないファイルがある worktree を git が消さないようにする。
 - git が無視するファイル (`.env`・`node_modules`・ビルドの出力) は、確認されずに消える。残したいファイルがあれば、実行する前に移す。
 - ブランチのある worktree では、ブランチとコミットは、メインのリポジトリに残る。項目の理由が「ブランチなし (detached HEAD)」の worktree と、「ブランチを読めない」の worktree のうち detached HEAD のものでは、ブランチにもタグにも無いコミットが、消した後にどこからもたどれなくなり、後で git gc が消す。残したいコミットがあれば、実行する前に `git -C <worktree のパス> branch <ブランチの名前>` でブランチを作る。
+- 項目の理由に書かれたメインのリポジトリも選んでいれば、`git worktree remove` を `rm` より前に実行する (計画の R43)。git が消さずに失敗した worktree は、その後の `rm` がメインのリポジトリを消すので、git の情報を失ったディレクトリとして残る (ファイルは残る)。ブランチとコミットも、メインのリポジトリと一緒に消える。
 - 実行の直前に、作った時と同じディレクトリかを確認し、同じパスに作り直された worktree は実行しない。
 - git の worktree の項目は、選んで削除のシェルスクリプトに入れても、利用者の「消してよい」として記録しない。
