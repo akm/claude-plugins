@@ -194,8 +194,8 @@ def argv_lines(command):
     コマンドには -f・--force を付けない。コミットしていない変更か追跡していないファイルがある worktree と、使われているものは、
     git と Docker の拒否に任せる (計画の R36・R39)。git の -c status.showUntrackedFiles=normal は、利用者の git の設定
     status.showUntrackedFiles=no で、追跡していないファイルがある worktree を git が拒否しなくなることを防ぐ。
-    -c core.fsmonitor=false は、メインのリポジトリの設定 core.fsmonitor に書かれたコマンドを実行させない。
-    -c core.hooksPath=/dev/null は、メインのリポジトリの hook を実行させない (どちらも計画の KTD12)。
+    -c core.fsmonitor=false と -c core.hooksPath=/dev/null を付ける理由と、それでもメインのリポジトリの設定と hook の
+    コマンドが実行されうることは、計画の KTD12。
     ビルドキャッシュの -f は、確認を求めないための引数 (計画の R30)。
     """
     kind = command["type"]

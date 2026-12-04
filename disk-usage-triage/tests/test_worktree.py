@@ -477,8 +477,8 @@ class WorktreeScriptTest(WorktreeScriptCase):
         self.assertFalse(os.path.exists(marker))
 
     def test_hook_is_not_run(self):
-        """削除のシェルスクリプトの git worktree remove は、メインのリポジトリの hook post-index-change を実行しない
-        (計画の KTD12)。"""
+        """削除のシェルスクリプトの git worktree remove は、メインのリポジトリの hook のディレクトリ (.git/hooks/) の hook
+        post-index-change を実行しない (計画の KTD12)。"""
         marker = os.path.join(self.root, "hook-ran")
         hook = os.path.join(self.main, ".git", "hooks", "post-index-change")
         with open(hook, "w", encoding="utf-8") as f:
