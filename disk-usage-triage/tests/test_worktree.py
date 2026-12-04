@@ -22,6 +22,7 @@ from disk_usage_triage import commands, judge, worktree  # noqa: E402
 
 GIT_KEYS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX")
 IDENTITY = ("-c", "user.name=disk-usage-triage-test", "-c", "user.email=test@example.com")
+TIMEOUT = 30  # submodule を含むかを確認する git の時間の上限の秒数
 
 
 def git(*args, cwd=None):
@@ -78,7 +79,7 @@ class InspectTest(GitCase):
         """git worktree add で作ったディレクトリは git の worktree で、メインのリポジトリとブランチを読む。"""
         main = self.repository()
         path = self.add_worktree(main, "wt", branch="feature")
-        found = worktree.inspect(path)
+        found = worktree.inspect(path, TIMEOUT)
         self.assertEqual(found, {"path": path, "repo": main, "branch": "feature", "detached": False, "locked": False,
                                  "submodules": False})
 
@@ -88,7 +89,7 @@ class InspectTest(GitCase):
         bare = os.path.join(self.work, "bare.git")
         git("clone", "--quiet", "--bare", main, bare)
         path = self.add_worktree(bare, "wt-bare")
-        self.assertEqual(worktree.inspect(path)["repo"], bare)
+        self.assertEqual(worktree.inspect(path, TIMEOUT)["repo"], bare)
 
     def test_relative_paths(self):
         """git worktree add --relative-paths で作った worktree (.git と管理のファイル gitdir に相対パスが書かれる) も判別する
@@ -97,7 +98,7 @@ class InspectTest(GitCase):
         path = self.add_worktree(main, "wt-rel", "--relative-paths")
         with open(os.path.join(path, ".git"), encoding="utf-8") as f:
             self.assertFalse(f.read().removeprefix("gitdir: ").startswith("/"), "テストの前提: 相対パスが書かれる")
-        self.assertEqual(worktree.inspect(path),
+        self.assertEqual(worktree.inspect(path, TIMEOUT),
                          {"path": path, "repo": main, "branch": "wt-rel", "detached": False, "locked": False,
                           "submodules": False})
 
@@ -107,7 +108,7 @@ class InspectTest(GitCase):
         main = self.repository()
         path = self.add_worktree(main, "wt-detached", branch=False)
         git("-C", main, "worktree", "lock", path)
-        found = worktree.inspect(path)
+        found = worktree.inspect(path, TIMEOUT)
         self.assertIsNone(found["branch"])
         self.assertTrue(found["detached"])
         self.assertTrue(found["locked"])
@@ -120,7 +121,7 @@ class InspectTest(GitCase):
         git("commit", "--quiet", "--allow-empty", "-m", "最初のコミット", cwd=main)
         for name, branch in (("wt-branch", "feature"), ("wt-detached", False)):
             path = self.add_worktree(main, name, branch=branch)
-            found = worktree.inspect(path)
+            found = worktree.inspect(path, TIMEOUT)
             self.assertIsNone(found["branch"], name)
             self.assertFalse(found["detached"], name)
 
@@ -132,21 +133,47 @@ class InspectTest(GitCase):
         git("-c", "protocol.file.allow=always", "-C", main, "submodule", "add", "--quiet", sub, "sub")
         git("-C", main, "commit", "--quiet", "-m", "submodule を足す")
         path = self.add_worktree(main, "wt")
-        self.assertFalse(worktree.inspect(path)["submodules"], "初期化する前は modules が無い")
+        self.assertFalse(worktree.inspect(path, TIMEOUT)["submodules"], "初期化する前は modules が無い")
         git("-c", "protocol.file.allow=always", "-C", path, "submodule", "update", "--init", "--quiet")
-        self.assertTrue(worktree.inspect(path)["submodules"])
+        self.assertTrue(worktree.inspect(path, TIMEOUT)["submodules"])
         self.assertEqual(git("-C", path, "status", "--porcelain"), "", "テストの前提: 変更が無い")
-        completed = run_argv(commands.argv(worktree.judge(path, display, code)["command"]))
+        completed = run_argv(commands.argv(worktree.judge(path, display, code, TIMEOUT)["command"]))
         self.assertNotEqual(completed.returncode, 0, completed.stderr)
         self.assertTrue(os.path.isdir(path))
+
+    def test_cloned_submodule(self):
+        """submodule のパス (インデックスの gitlink) に git clone で中身を入れた worktree は (管理のディレクトリに modules が
+        無い)、submodules を真にする。git は、変更が無くても、その worktree を git worktree remove で消さない。"""
+        sub = self.repository("sub")
+        main = self.repository()
+        git("-c", "protocol.file.allow=always", "-C", main, "submodule", "add", "--quiet", sub, "sub")
+        git("-C", main, "commit", "--quiet", "-m", "submodule を足す")
+        path = self.add_worktree(main, "wt")
+        self.assertFalse(worktree.inspect(path, TIMEOUT)["submodules"], "中身を入れる前は gitlink のパスに .git が無い")
+        git("clone", "--quiet", sub, os.path.join(path, "sub"))
+        found = worktree.inspect(path, TIMEOUT)
+        self.assertTrue(found["submodules"])
+        self.assertEqual(git("-C", path, "status", "--porcelain"), "", "テストの前提: 変更が無い")
+        completed = run_argv(commands.argv(worktree.judge(path, display, code, TIMEOUT)["command"]))
+        self.assertNotEqual(completed.returncode, 0, completed.stderr)
+        self.assertTrue(os.path.isdir(path))
+
+    def test_submodules_unknown(self):
+        """git ls-files が失敗したら (インデックスが壊れているなど)、submodules を None にする。"""
+        main = self.repository()
+        path = self.add_worktree(main, "wt")
+        admin = git("-C", path, "rev-parse", "--absolute-git-dir").strip()
+        with open(os.path.join(admin, "index"), "wb") as f:
+            f.write(b"broken index")
+        self.assertIsNone(worktree.inspect(path, TIMEOUT)["submodules"])
 
     def test_not_worktrees(self):
         """メインのリポジトリそのものと、git の管理の外のディレクトリは、git の worktree でない。"""
         main = self.repository()
         plain = self.make_dir("user-home", "work", "plain")
-        self.assertIsNone(worktree.inspect(main))
-        self.assertIsNone(worktree.inspect(plain))
-        self.assertIsNone(worktree.inspect(os.path.join(self.work, "missing")))
+        self.assertIsNone(worktree.inspect(main, TIMEOUT))
+        self.assertIsNone(worktree.inspect(plain, TIMEOUT))
+        self.assertIsNone(worktree.inspect(os.path.join(self.work, "missing"), TIMEOUT))
 
     def test_copied_worktree(self):
         """cp -r でコピーした worktree (管理のファイル gitdir が、項目の .git を指さない) は、git の worktree でない。"""
@@ -154,8 +181,8 @@ class InspectTest(GitCase):
         path = self.add_worktree(main, "wt")
         copied = os.path.join(self.work, "wt-copy")
         shutil.copytree(path, copied, symlinks=True)
-        self.assertIsNotNone(worktree.inspect(path), "コピーの元は git の worktree のまま")
-        self.assertIsNone(worktree.inspect(copied))
+        self.assertIsNotNone(worktree.inspect(path, TIMEOUT), "コピーの元は git の worktree のまま")
+        self.assertIsNone(worktree.inspect(copied, TIMEOUT))
 
     def test_moved_worktree(self):
         """git worktree move を使わずに mv で移した worktree は、git の worktree でない。"""
@@ -163,7 +190,7 @@ class InspectTest(GitCase):
         path = self.add_worktree(main, "wt")
         moved = os.path.join(self.work, "wt-moved")
         os.rename(path, moved)
-        self.assertIsNone(worktree.inspect(moved))
+        self.assertIsNone(worktree.inspect(moved, TIMEOUT))
 
     def test_symlinked_git_file(self):
         """.git がシンボリックリンクのディレクトリは、git の worktree でない。"""
@@ -171,14 +198,14 @@ class InspectTest(GitCase):
         path = self.add_worktree(main, "wt")
         linked = self.make_dir("user-home", "work", "linked")
         os.symlink(os.path.join(path, ".git"), os.path.join(linked, ".git"))
-        self.assertIsNone(worktree.inspect(linked))
+        self.assertIsNone(worktree.inspect(linked, TIMEOUT))
 
     def test_missing_main_repository(self):
         """メインのリポジトリが無い worktree は、git の worktree でない。"""
         main = self.repository()
         path = self.add_worktree(main, "wt")
         shutil.rmtree(main)
-        self.assertIsNone(worktree.inspect(path))
+        self.assertIsNone(worktree.inspect(path, TIMEOUT))
 
     def test_broken_git_file(self):
         """.git の中身が gitdir: で始まらないか、指すディレクトリにファイル commondir が無ければ、git の worktree でない。"""
@@ -186,11 +213,11 @@ class InspectTest(GitCase):
         git_file = os.path.join(broken, ".git")
         with open(git_file, "w", encoding="utf-8") as f:
             f.write("not a gitdir line\n")
-        self.assertIsNone(worktree.inspect(broken))
+        self.assertIsNone(worktree.inspect(broken, TIMEOUT))
         admin = self.make_dir("user-home", "work", "admin")
         with open(git_file, "w", encoding="utf-8") as f:
             f.write(f"gitdir: {admin}\n")
-        self.assertIsNone(worktree.inspect(broken))
+        self.assertIsNone(worktree.inspect(broken, TIMEOUT))
 
 
 class JudgeTest(GitCase):
@@ -200,7 +227,7 @@ class JudgeTest(GitCase):
         """git の worktree は「確認が要る」で、消すコマンドは git -C <メインのリポジトリ> worktree remove <パス>。"""
         main = self.repository()
         path = self.add_worktree(main, "wt", branch="feature")
-        result = worktree.judge(path, display, code)
+        result = worktree.judge(path, display, code, TIMEOUT)
         self.assertEqual(result["judgment"], "review")
         self.assertEqual(result["command"], {"type": "git-worktree", "repo": main, "path": path})
         self.assertEqual(commands.argv(result["command"]),
@@ -222,8 +249,19 @@ class JudgeTest(GitCase):
         git("-C", main, "commit", "--quiet", "-m", "submodule を足す")
         path = self.add_worktree(main, "wt")
         git("-c", "protocol.file.allow=always", "-C", path, "submodule", "update", "--init", "--quiet")
-        reason = worktree.judge(path, display, code)["reason"]
+        reason = worktree.judge(path, display, code, TIMEOUT)["reason"]
         self.assertTrue(reason.endswith("。submodule を含むので、git が消さずに失敗する"), reason)
+
+    def test_reason_with_submodules_unknown(self):
+        """submodule を含むかを確認できなければ、そのことを理由に書く。"""
+        main = self.repository()
+        path = self.add_worktree(main, "wt")
+        admin = git("-C", path, "rev-parse", "--absolute-git-dir").strip()
+        with open(os.path.join(admin, "index"), "wb") as f:
+            f.write(b"broken index")
+        reason = worktree.judge(path, display, code, TIMEOUT)["reason"]
+        self.assertTrue(reason.endswith("。git ls-files が失敗したので、submodule を含むか (含めば、git が消さずに失敗する) を"
+                                        "確認できない"), reason)
 
     def test_reason_without_branch_and_locked(self):
         """detached HEAD なら「ブランチなし (detached HEAD)」と、ブランチにもタグにも無いコミットがたどれなくなることを
@@ -231,7 +269,7 @@ class JudgeTest(GitCase):
         main = self.repository()
         path = self.add_worktree(main, "wt", branch=False)
         git("-C", main, "worktree", "lock", path)
-        result = worktree.judge(path, display, code)
+        result = worktree.judge(path, display, code, TIMEOUT)
         self.assertEqual(result["reason"], f"git の worktree (メインのリポジトリ {display(main)}・ブランチなし (detached HEAD))。"
                                            "git worktree remove で消し、git が無視するファイル (.env など) も確認されずに消える。"
                                            "ブランチにもタグにも無いコミットは、どこからもたどれなくなる。ロックされているので、"
@@ -247,7 +285,7 @@ class JudgeTest(GitCase):
         git("-c", "init.defaultBranch=main", "init", "--quiet", "--ref-format=reftable", main)
         git("commit", "--quiet", "--allow-empty", "-m", "最初のコミット", cwd=main)
         path = self.add_worktree(main, "wt", branch="feature")
-        result = worktree.judge(path, display, code)
+        result = worktree.judge(path, display, code, TIMEOUT)
         self.assertEqual(result["reason"], f"git の worktree (メインのリポジトリ {display(main)}・ブランチを読めない (参照の"
                                            "保存形式が reftable のリポジトリなど))。git worktree remove で消し、git が無視する"
                                            "ファイル (.env など) も確認されずに消える。detached HEAD なら、ブランチにもタグにも"
@@ -258,7 +296,7 @@ class JudgeTest(GitCase):
 
     def test_not_worktree(self):
         """git の worktree でなければ None (ほかのディレクトリと同じく判定する)。"""
-        self.assertIsNone(worktree.judge(self.repository(), display, code))
+        self.assertIsNone(worktree.judge(self.repository(), display, code, TIMEOUT))
 
 
 class ListJudgeTest(ListsCase):
