@@ -10,6 +10,7 @@ GIT_DIR などを消す。git の hook の中からテストが実行された�
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import unittest
@@ -167,6 +168,16 @@ class InspectTest(GitCase):
             f.write(b"broken index")
         self.assertIsNone(worktree.inspect(path, TIMEOUT)["submodules"])
 
+    def test_fsmonitor_command_is_not_run(self):
+        """submodule を含むかを確認する git ls-files は、メインのリポジトリの設定 core.fsmonitor に書かれたコマンドを実行しない
+        (計画の KTD12)。"""
+        main = self.repository()
+        path = self.add_worktree(main, "wt")
+        marker = os.path.join(self.root, "fsmonitor-ran")
+        git("-C", main, "config", "core.fsmonitor", f"touch {shlex.quote(marker)}; false")
+        self.assertFalse(worktree.inspect(path, TIMEOUT)["submodules"])
+        self.assertFalse(os.path.exists(marker))
+
     def test_not_worktrees(self):
         """メインのリポジトリそのものと、git の管理の外のディレクトリは、git の worktree でない。"""
         main = self.repository()
@@ -231,7 +242,8 @@ class JudgeTest(GitCase):
         self.assertEqual(result["judgment"], "review")
         self.assertEqual(result["command"], {"type": "git-worktree", "repo": main, "path": path})
         self.assertEqual(commands.argv(result["command"]),
-                         ["git", "-c", "status.showUntrackedFiles=normal", "-C", main, "worktree", "remove", path],
+                         ["git", "-c", "status.showUntrackedFiles=normal", "-c", "core.fsmonitor=false", "-C", main,
+                          "worktree", "remove", path],
                          "--force を付けない")
         self.assertEqual(result["process_names"], [])
         self.assertEqual(result["reason"], f"git の worktree (メインのリポジトリ {display(main)}・ブランチ `feature`)。"
@@ -395,7 +407,8 @@ class WorktreeScriptTest(WorktreeScriptCase):
                          [("A5", "git-worktree"), ("A6", "git-worktree"), ("A3", "rm")])
         big = payload["items"][0]
         self.assertEqual(big["command_text"],
-                         f"git -c status.showUntrackedFiles=normal -C {self.main} worktree remove {self.worktrees['wt-big']}")
+                         f"git -c status.showUntrackedFiles=normal -c core.fsmonitor=false -C {self.main} worktree remove "
+                         f"{self.worktrees['wt-big']}")
         text = self.script_text(run)
         self.assertIn("# --- 1. git worktree remove ---", text)
         section = text[text.index("# A5 "):text.index("item A5 ")]
@@ -450,6 +463,18 @@ class WorktreeScriptTest(WorktreeScriptCase):
         items = {line[1]: line for line in self.results(run) if line[0] == "item"}
         self.assertEqual(items["A6"][2], "failed")
         self.assertTrue(os.path.exists(memo))
+
+    def test_fsmonitor_command_is_not_run(self):
+        """削除のシェルスクリプトの git worktree remove は、メインのリポジトリの設定 core.fsmonitor に書かれたコマンドを
+        実行しない (計画の KTD12)。"""
+        marker = os.path.join(self.root, "fsmonitor-ran")
+        git("-C", self.main, "config", "core.fsmonitor", f"touch {shlex.quote(marker)}; false")
+        run = self.prepare_worktrees("A6")
+        self.create(run)
+        code, output = self.run_terminal(run, "1")
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.exists(self.worktrees["wt-small"]))
+        self.assertFalse(os.path.exists(marker))
 
     def test_worktree_before_main_repository(self):
         """メインのリポジトリ (rm) とその worktree を両方選ぶと、git worktree remove を先に実行するので、worktree を消してから

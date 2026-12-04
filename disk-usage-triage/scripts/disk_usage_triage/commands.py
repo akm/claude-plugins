@@ -188,19 +188,22 @@ def argv_lines(command):
     docker-volume だけ (計画の KTD11)。
 
     rm は `/bin/rm -rf -- <パス>`、環境変数のあるツールのコマンドは `/usr/bin/env <名前>=<値> <コマンド>`、git の worktree は
-    `git -c status.showUntrackedFiles=normal -C <メインのリポジトリ> worktree remove <パス>` (計画の KTD12)、asdf の版は
+    `git -c status.showUntrackedFiles=normal -c core.fsmonitor=false -C <メインのリポジトリ> worktree remove <パス>` (計画の
+    KTD12)、asdf の版は
     `asdf uninstall <ツール> <版>` (計画の R26)。rm と env を絶対パスで呼ぶのは、PATH で別のものに置き換わると、消す対象が変わるため。ツールのコマンド・git・asdf・
     docker は、利用者の asdf の shim・git・asdf・docker を使うために PATH で探す (計画の KTD7・KTD10・KTD11)。git と Docker の
     コマンドには -f・--force を付けない。コミットしていない変更か追跡していないファイルがある worktree と、使われているものは、
     git と Docker の拒否に任せる (計画の R36・R39)。git の -c status.showUntrackedFiles=normal は、利用者の git の設定
-    status.showUntrackedFiles=no で、追跡していないファイルがある worktree を git が拒否しなくなることを防ぐ。ビルドキャッシュの -f は、確認を求めないための引数 (計画の R30)。
+    status.showUntrackedFiles=no で、追跡していないファイルがある worktree を git が拒否しなくなることを防ぐ。
+    -c core.fsmonitor=false は、メインのリポジトリの設定 core.fsmonitor に書かれたコマンドを実行させない (計画の KTD12)。
+    ビルドキャッシュの -f は、確認を求めないための引数 (計画の R30)。
     """
     kind = command["type"]
     if kind == "rm":
         return [[*RM, command["path"]]]
     if kind == "git-worktree":
-        return [["git", "-c", "status.showUntrackedFiles=normal", "-C", command["repo"], "worktree", "remove",
-                 command["path"]]]
+        return [["git", "-c", "status.showUntrackedFiles=normal", "-c", "core.fsmonitor=false", "-C", command["repo"],
+                 "worktree", "remove", command["path"]]]
     if kind == "asdf":
         return [["asdf", "uninstall", command["tool"], command["version"]]]
     if kind == "docker-container":

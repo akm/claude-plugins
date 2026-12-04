@@ -64,9 +64,10 @@ def _identity(path):
 
 def _populated_gitlink(path, timeout):
     """worktree path のインデックスの gitlink (submodule の登録) のうち、そのパスに `.git` があるもの (git clone などで中身を
-    入れた submodule) があるか。`git -C <path> ls-files --stage -z` (読むだけ) で読み、timeout 秒で打ち切る。git が失敗したか、
-    打ち切ったか、起動できなければ None。"""
-    run = proc.run(["git", "-C", path, "ls-files", "--stage", "-z"], timeout=timeout)
+    入れた submodule) があるか。`git -c core.fsmonitor=false -C <path> ls-files --stage -z` (読むだけ) で読み、timeout 秒で
+    打ち切る。`-c core.fsmonitor=false` は、path のリポジトリの設定 `core.fsmonitor` に書かれたコマンドを実行させない (計画の
+    KTD12)。git が失敗したか、打ち切ったか、起動できなければ None。"""
+    run = proc.run(["git", "-c", "core.fsmonitor=false", "-C", path, "ls-files", "--stage", "-z"], timeout=timeout)
     if run["exit_code"] != 0:
         return None
     for entry in run["stdout"].split("\0"):
