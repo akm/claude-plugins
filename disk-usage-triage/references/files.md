@@ -436,7 +436,7 @@ Docker の項目は、`path` の代わりに `docker` を持ち、番号で区�
 4. 項目ごとに、説明のコメント (番号・パス・使用量・判定・理由・影響。Claude が書いたコマンドなら、そのこと。asdf の版なら、消えるグローバルなパッケージ。版を指定したツールのコマンドなら、指定した版と理由) と、関数 `item` の呼び出しを書く。呼び出しは関数 `items` の中にまとめ、全項目の再確認・`--dry-run`・実行の 3 つの場面で呼ぶ (計画の KTD7)。関数 `item` の引数は、番号・パス・作った時点のデバイス番号と inode 番号 (`asdf uninstall` の項目は空)・アプリのプロセス名の数・プロセス名・実行するコマンド。コメントに書く文字列の制御文字は、`\n` などの形に置き換える。
 5. Docker の項目は、パスの代わりに種類と名前をコメントと表示に書き、関数 `docker_item` を呼び出す。引数は、番号・確認の種類 (`image`・`volume`・`container`・`volumes`・`none`)・確認の引数の数・確認の引数 (image は ID とすべてのタグ、ボリュームは名前と作られた時刻、コンテナは ID、匿名ボリュームのまとまりは下の関数の名前)・実行するコマンド。Docker の一覧を作った時の Docker Engine の ID を、変数 `DOCKER_ENGINE_ID` に書く。匿名ボリュームのまとまりは、名前を 100 個ずつの行に並べた関数 (`docker_volumes_<番号>`) にする。関数は、行ごとに、引数のコマンドに名前を渡してすべての行を実行し、最初に 0 でなかった行の終了コードを返す。確認では、どの名前も無いかを調べる関数 `volumes_missing` を、実行では、今もある名前だけを `docker volume rm` に渡す関数 `volume_rm_existing` を渡す。image は、今もあるタグ (タグの無い image は ID) だけを `docker image rm` に渡す関数 `image_rm_existing` で消す。どちらも、一部だけを消して失敗した後に、もう一度実行して残りを消せるようにするため (計画の R39・R43)。
 
-項目は、種類ごとに、ツールのコマンド → `rm` → `git worktree remove` → `asdf uninstall` → `docker container rm` → `docker volume rm` → `docker image rm` → `docker buildx prune` の順に並べ、同じ種類の中は使用量の多い順、同じ使用量はパスの順にする (計画の R43)。Docker の項目は Docker の中の量の多い順で、量が不明の image は最後、同じ量は名前 (コンテナは名前、image は ID) の順。実行するコマンドは次の形 (計画の KTD7)。
+項目は、種類ごとに、ツールのコマンド → `git worktree remove` → `rm` → `asdf uninstall` → `docker container rm` → `docker volume rm` → `docker image rm` → `docker buildx prune` の順に並べ、同じ種類の中は使用量の多い順、同じ使用量はパスの順にする (計画の R43)。Docker の項目は Docker の中の量の多い順で、量が不明の image は最後、同じ量は名前 (コンテナは名前、image は ID) の順。実行するコマンドは次の形 (計画の KTD7)。
 
 | 種類 | 実行するコマンド |
 | --- | --- |
@@ -519,7 +519,7 @@ Docker の項目は、`path` の代わりに `docker` を持ち、番号で区�
 | `path` | 項目のディレクトリの絶対パス |
 | `bytes` | 一覧の使用量 (バイト)。選んだときの値で、測り直さない |
 | `measured_at` | その一覧を作った時刻 (一覧の `created_at`) |
-| `kind` | 消すコマンドの種類。`tool` (ツールのコマンド)・`rm`・`git-worktree` (`git worktree remove`)・`asdf` (`asdf uninstall`)・`docker-container`・`docker-volume`・`docker-image`・`docker-build-cache` のどれか |
+| `kind` | 消すコマンドの種類。`tool` (ツールのコマンド)・`git-worktree` (`git worktree remove`)・`rm`・`asdf` (`asdf uninstall`)・`docker-container`・`docker-volume`・`docker-image`・`docker-build-cache` のどれか |
 
 Docker の項目は、`path` が `null` で、`bytes` は Docker の中の量 (量が不明の image は `null`)。項目を示す文字列 `label` (例: `ボリューム app_db-data`) を足す。比較 (サブコマンド `compare`) は、Docker の項目の実行の後の使用量を測らず、消した量に入れない (計画の R46)。
 

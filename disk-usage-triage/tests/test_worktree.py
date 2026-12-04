@@ -349,17 +349,17 @@ class WorktreeScriptTest(WorktreeScriptCase):
     """削除のシェルスクリプトの git worktree remove (計画の R21・R36・R39・R43)。"""
 
     def test_order_and_comments(self):
-        """git worktree remove は rm と asdf uninstall の間に並べ、項目のコメントに、git が無視するファイルも消えることを書く
+        """git worktree remove はツールのコマンドと rm の間に並べ、項目のコメントに、git が無視するファイルも消えることを書く
         (計画の R36・R43)。git の worktree の項目は、利用者の「消してよい」として記録しない (計画の R21)。"""
         run = self.prepare_worktrees("A6", "A5", "A3")
         payload = self.create(run)
         self.assertEqual([(item["number"], item["kind"]) for item in payload["items"]],
-                         [("A3", "rm"), ("A5", "git-worktree"), ("A6", "git-worktree")])
-        big = payload["items"][1]
+                         [("A5", "git-worktree"), ("A6", "git-worktree"), ("A3", "rm")])
+        big = payload["items"][0]
         self.assertEqual(big["command_text"],
                          f"git -c status.showUntrackedFiles=normal -C {self.main} worktree remove {self.worktrees['wt-big']}")
         text = self.script_text(run)
-        self.assertIn("# --- 2. git worktree remove ---", text)
+        self.assertIn("# --- 1. git worktree remove ---", text)
         section = text[text.index("# A5 "):text.index("item A5 ")]
         self.assertIn("git が無視するファイル (.env など) も確認されずに消える", section)
         self.assertIn(big["command_text"], text)
@@ -412,6 +412,27 @@ class WorktreeScriptTest(WorktreeScriptCase):
         items = {line[1]: line for line in self.results(run) if line[0] == "item"}
         self.assertEqual(items["A6"][2], "failed")
         self.assertTrue(os.path.exists(memo))
+
+    def test_worktree_before_main_repository(self):
+        """メインのリポジトリ (rm) とその worktree を両方選ぶと、git worktree remove を先に実行するので、worktree を消してから
+        メインのリポジトリを消す (計画の R43)。"""
+        repo = os.path.join(self.developer, "repo")
+        git("-c", "init.defaultBranch=main", "init", "--quiet", repo)
+        git("commit", "--quiet", "--allow-empty", "-m", "最初のコミット", cwd=repo)
+        repo_worktree = os.path.join(self.developer, "repo-wt")
+        git("-C", repo, "worktree", "add", "--quiet", "-b", "repo-wt", repo_worktree)
+        # 一覧 A は、A5 repo・A6 wt-big・A7 repo-wt・A8 wt-small
+        run = self.prepare("A5", "A7", records=[*self.default_records(), user_record(repo, "deletable")],
+                           developer=(("repo", 900), ("repo-wt", 700), *self.DEVELOPER))
+        payload = self.create(run)
+        self.assertEqual([(item["number"], item["kind"]) for item in payload["items"]], [("A7", "git-worktree"), ("A5", "rm")])
+        code, output = self.run_terminal(run, "2")
+        self.assertEqual(code, 0, output)
+        items = {line[1]: line for line in self.results(run) if line[0] == "item"}
+        self.assertEqual(items["A7"][2:4], ["ok", "0"])
+        self.assertEqual(items["A5"][2:4], ["ok", "0"])
+        self.assertFalse(os.path.exists(repo_worktree))
+        self.assertFalse(os.path.exists(repo))
 
     def test_recreated_worktree_is_not_run(self):
         """作った後に、同じパスに作り直された worktree (デバイス番号と inode 番号が違う) は実行しない (計画の R39)。"""

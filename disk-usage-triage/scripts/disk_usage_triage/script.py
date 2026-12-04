@@ -42,8 +42,9 @@ LOG = "log.txt"
 SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコピーを書く、トリアージのディレクトリの下のディレクトリ (計画の R10)
 # Docker の種類。位置ではなく名前で定義する。KINDS の途中に種類を足しても、ほかの種類が入らないようにするため
 DOCKER_KINDS = ("docker-container", "docker-volume", "docker-image", "docker-build-cache")
-# 実行する種類の順 (計画の R43)
-KINDS = ("tool", "rm", "git-worktree", "asdf") + DOCKER_KINDS
+# 実行する種類の順 (計画の R43)。git-worktree を rm より前にするのは、メインのリポジトリとその worktree を両方選んだときに、
+# rm が先にメインのリポジトリを消して、git worktree remove が失敗しないため
+KINDS = ("tool", "git-worktree", "rm", "asdf") + DOCKER_KINDS
 KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "git-worktree": "git worktree remove", "asdf": "asdf uninstall",
                "docker-container": "docker container rm", "docker-volume": "docker volume rm",
                "docker-image": "docker image rm", "docker-build-cache": "docker buildx prune"}
