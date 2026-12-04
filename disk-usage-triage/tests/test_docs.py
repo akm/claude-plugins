@@ -353,9 +353,11 @@ class EntryHelpTest(unittest.TestCase):
                 self.assertEqual(codes, ["0", "3", "4"], "終了コードは 0・3・4 の 3 つを示すこと")
 
     def test_background_subcommands(self):
-        """時間の上限を使うサブコマンド (du を実行する scan・compare と、下の階層を探す select add・script create) の --help に、
-        Bash ツールのバックグラウンドで実行することを書く。ほかのサブコマンドには書かない (計画の KTD15)。"""
-        background = {("scan",), ("select", "add"), ("script", "create"), ("compare",)}
+        """時間の上限を使うサブコマンド (du を実行する scan・compare と、下の階層を探す select add・script create と、git の
+        worktree の項目の判定で git ls-files を実行する list show・select show・judge set) の --help に、Bash ツールの
+        バックグラウンドで実行することを書く。ほかのサブコマンドには書かない (計画の KTD15)。"""
+        background = {("scan",), ("select", "add"), ("script", "create"), ("compare",), ("list", "show"),
+                      ("select", "show"), ("judge", "set")}
         for entry in entry_subcommands():
             with self.subTest(command=" ".join(entry)):
                 text = run_entry(*entry, "--help").stdout

@@ -954,13 +954,13 @@ disk-usage-triage/
 
 **Goal:** アプリの worktree と残された worktree を Claude Desktop の MCP ツールで扱い、アプリが作ったものでない git の worktree を削除のシェルスクリプトで消せるようにする。
 
-**Requirements:** R33〜R36, R43。KD5〜KD7。KTD12。
+**Requirements:** R33〜R36, R43。KD5〜KD7。KTD12, KTD15。
 
 **Dependencies:** U9。
 
 **Files:**
 - 作る: `disk-usage-triage/scripts/disk_usage_triage/worktree.py`・`disk-usage-triage/tests/test_worktree.py`・`disk-usage-triage/skills/triage/references/worktree.md`
-- 変える: `disk-usage-triage/scripts/disk_usage_triage/{lists,script,judge,commands}.py`・`disk-usage-triage/scripts/disk_usage_triage.py`・`disk-usage-triage/references/files.md`・`disk-usage-triage/skills/triage/SKILL.md`
+- 変える: `disk-usage-triage/scripts/disk_usage_triage/{lists,script,judge,commands}.py`・`disk-usage-triage/scripts/disk_usage_triage.py`・`disk-usage-triage/references/files.md`・`disk-usage-triage/skills/triage/SKILL.md`・`disk-usage-triage/tests/test_docs.py`
 
 **Approach:**
 1. 用意する: `worktree.md` に、`mcp__ccd_host__get_storage_usage` の呼び方 (引数 `refresh: true`) と結果の示し方 (`incomplete` が `true` のときを含む)・設定の画面の案内・残された worktree の削除の同意の取り方 (R35)・端末の Claude Code のときの扱い (R33) を、U1 で確認した MCP ツールの形に合わせて書く。
@@ -983,6 +983,7 @@ disk-usage-triage/
 - git の worktree の項目は、削除のシェルスクリプトに入れても、利用者の「消してよい」として記録されない (R21)。
 - 削除のシェルスクリプトで、作った後に同じパスに作り直された worktree (デバイス番号と inode 番号が違う) は実行しない。
 - アプリの worktree・`.claude/worktrees`・下に `.claude/worktrees` がある親を選ぼうとすると、`select add` の選ばなかった項目に案内の対象であることを示すキーが付く。`script create` の入れなかった項目にも付く。
+- `list show`・`select show`・`judge set` の `--help` に、Bash ツールのバックグラウンドで実行することが書かれる。git の worktree の項目の判定で、時間の上限 (R4) を使う `git ls-files` を実行するため (KTD15)。
 
 **Verification:** テストがすべて成功する。Claude Desktop で、`refresh: true` を付けて呼んだ `get_storage_usage` の量と設定の画面の案内が出る。残された worktree があれば、同意の後にアプリのカードで消せる。
 

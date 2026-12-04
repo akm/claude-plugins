@@ -83,9 +83,9 @@ description: ディスクの空きが足りないときに、利用者が設定�
    - 項目を残す (例: 「A7 は残す」): 節「「残す」と記録する」
    - 判定の無い項目を調べる: 節「判定の無い項目を調べる」
    - 項目の消したときの影響と消すコマンドを知りたい: 一覧の出力の項目 (`items`) の `impact` と `command_text` を示す
-   - その他の行の項目も見たい: `disk_usage_triage.py list show --run <ID> <英字> --all` を実行し、節「一覧を示す」と同じく示す
-   - 読めなかったパスを知りたい: `disk_usage_triage.py list show --run <ID> <英字> --unreadable` を実行し、出力の `unreadable` を示す
-   - 前に示した一覧をもう一度見たい: `disk_usage_triage.py list show --run <ID> <英字>` を実行し、節「一覧を示す」と同じく示す。判定は、示すたびに、その時の記録と判定表から求め直す
+   - その他の行の項目も見たい: `disk_usage_triage.py list show --run <ID> <英字> --all` を、Bash ツールのバックグラウンドで実行し、完了の通知を受けてから、節「一覧を示す」と同じく示す
+   - 読めなかったパスを知りたい: `disk_usage_triage.py list show --run <ID> <英字> --unreadable` を、Bash ツールのバックグラウンドで実行し、完了の通知を受けてから、出力の `unreadable` を示す
+   - 前に示した一覧をもう一度見たい: `disk_usage_triage.py list show --run <ID> <英字>` を、Bash ツールのバックグラウンドで実行し、完了の通知を受けてから、節「一覧を示す」と同じく示す。判定は、示すたびに、その時の記録と判定表から求め直す
    - 選んだ項目を消したい: 節「削除のシェルスクリプトを作る」
 
 番号は、利用者が書いた番号を、英字を大文字にして渡す (`a3` は `A3`)。
@@ -121,7 +121,7 @@ description: ディスクの空きが足りないときに、利用者が設定�
    - `docker_selection` が `null` でなければ、選んだ Docker の項目の数と Docker の中の量の合計と、注記 (`note`) を示す ([docker.md](references/docker.md))。
    - `script_removed` が `true` なら、作ってあった削除のシェルスクリプトを消したので、消すときは作り直すこと (節「削除のシェルスクリプトを作る」) を伝える。
 3. 利用者が選ぶのをやめると言ったときは、`disk_usage_triage.py select remove --run <ID> <番号>...` を実行し、外した項目 (`removed`)・選んでいなかった項目 (`not_selected`)・選んだ項目の全体 (`selection` と `docker_selection`) を示す。`script_removed` が `true` なら、手順 2 と同じく伝える。
-4. 利用者が選んだ項目を見たいと言ったときは、`disk_usage_triage.py select show --run <ID>` を実行し、出力の `table` と、選んだ項目の全体 (`selection` と `docker_selection`) を示す。
+4. 利用者が選んだ項目を見たいと言ったときは、`disk_usage_triage.py select show --run <ID>` を、Bash ツールのバックグラウンドで実行し、完了の通知を受けてから、出力の `table` と、選んだ項目の全体 (`selection` と `docker_selection`) を示す。
 
 ## 判定の無い項目を調べる
 
@@ -129,10 +129,10 @@ description: ディスクの空きが足りないときに、利用者が設定�
 
 1. [research.md](references/research.md) の手順で調べる。
 2. Write ツールで、`config show` の出力の `inputs_dir` の下のファイル `judge-set.json` に、調べた結果を JSON で書く。様式は [files.md](../../references/files.md) の節「Claude の判定の入力」にある。項目のパスは書かない。
-3. `disk_usage_triage.py judge set --run <ID> <番号> --input-file <書いたファイルの絶対パス>` を実行する。
+3. `disk_usage_triage.py judge set --run <ID> <番号> --input-file <書いたファイルの絶対パス>` を、Bash ツールのバックグラウンドで実行し、完了の通知を受けてから出力を読む。
    - 終了コード 3 で、判定表・利用者の記録・親のディレクトリの記録・保護の一覧で判定が決まっているという誤りなら、Claude の判定は記録しないことを伝える。利用者の記録を調べ直すよう依頼されていたなら、先に利用者に記録を消してもらう (節「記録を見る・消す」)。
    - 入力の誤りなら、直して手順 2 からやり直す。
-4. 記録した判定 (出力の `item` の `judgment_label` と `reason`) を利用者に示す。調べた項目をすべて記録したら、`list show` で一覧をもう一度示す。
+4. 記録した判定 (出力の `item` の `judgment_label` と `reason`) を利用者に示す。調べた項目をすべて記録したら、`list show` を、Bash ツールのバックグラウンドで実行し、完了の通知を受けてから、一覧をもう一度示す。
 
 ## 記録を見る・消す
 
