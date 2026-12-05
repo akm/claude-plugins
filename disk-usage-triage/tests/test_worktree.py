@@ -580,6 +580,16 @@ class AppWorktreeGuideTest(ListsCase):
         self.assertEqual(rejected["reasons"], [f"アプリの worktree ({self.feature})。Claude は消さない。"
                                                f"{judge.APP_WORKTREE_SCREEN} で消す"])
 
+    def test_parent_with_other_reasons(self):
+        """下に .claude/worktrees があっても、下の探索より前に調べる選べない理由 (下に「残す」と記録したディレクトリ) がある
+        親では、下を探さないので、案内の対象でない (計画の R34・KTD5)。"""
+        data = self.make_dir("user-home", "work", "repo", "data")
+        self.write_records(user_record(self.repo, "deletable"), user_record(data, "keep"),
+                           user_record(self.plain, "deletable"))
+        rejected = self.rejected("A1")
+        self.assertFalse(rejected["app_worktree"])
+        self.assertEqual(rejected["reasons"], [f"下に、利用者が「残す」と記録したディレクトリ ({data}) がある"])
+
     def test_other_reasons(self):
         """ほかの理由で選ばなかった項目は、案内の対象でない。"""
         self.write_records(user_record(self.repo, "deletable"), user_record(self.plain, "keep"))

@@ -7,8 +7,6 @@
 - 節「削除のシェルスクリプトを作る」で、`script create` の出力の `excluded` に、`app_worktree` が `true` の要素があるとき。
 - 節「削除のシェルスクリプトを作る」で、`script create` の出力の `items` に、`kind` が `git-worktree` の項目があるとき (節「git の worktree を削除のシェルスクリプトに入れたとき」だけを行う)。
 
-`app_worktree` は、アプリの worktree とその下・`.claude/worktrees`・下に `.claude/worktrees` がある親を選ぼうとしたときに `true` になる。
-
 この文書で使う語:
 
 - **アプリの worktree**: Claude Desktop が Code のセッションのために、リポジトリの下のディレクトリ `.claude/worktrees/` に作った worktree。
