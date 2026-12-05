@@ -144,7 +144,7 @@ class InspectTest(GitCase):
 
     def test_cloned_submodule(self):
         """submodule のパス (インデックスの gitlink) に git clone で中身を入れただけの worktree は (管理のディレクトリに
-        modules が無い)、submodules を偽にする (判定では確認しない。計画の KTD12)。git は、変更が無くても、その worktree を
+        modules が無い)、submodules を偽にする (計画の KTD12)。git は、変更が無くても、その worktree を
         git worktree remove で消さないので、削除のシェルスクリプトでは消さずに失敗する。"""
         sub = self.repository("sub")
         main = self.repository()
