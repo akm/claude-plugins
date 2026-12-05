@@ -549,7 +549,8 @@ class AppWorktreeGuideTest(ListsCase):
                                                     "/storage で開く) の Clean up inactive sessions")
 
     def test_parent_of_app_worktrees(self):
-        """下に .claude/worktrees がある親を選ぼうとすると、案内の対象であることを示す。"""
+        """ほかの選べない理由が無く、下の探索が .claude/worktrees を見つける親を選ぼうとすると、案内の対象であることを示す
+        (計画の R34・KTD5)。"""
         rejected = self.rejected("A1")
         self.assertTrue(rejected["app_worktree"])
         self.assertEqual(rejected["reasons"], [f"下に、アプリの worktree のディレクトリ ({self.worktrees}) がある。アプリの "
@@ -597,7 +598,8 @@ class AppWorktreeGuideTest(ListsCase):
         self.assertFalse(rejected["app_worktree"])
 
     def test_script_create_excludes(self):
-        """選んだ後に、下に .claude/worktrees ができた項目は、削除のシェルスクリプトに入れず、案内の対象であることを示す。"""
+        """選んだ後に下に .claude/worktrees ができた項目は、ほかの選べない理由が無ければ、下の探索が見つけるので、削除の
+        シェルスクリプトに入れず、案内の対象であることを示す (計画の R34・KTD5)。"""
         self.assertEqual(len(self.select("A2")["added"]), 1)
         self.make_dir("user-home", "work", "plain", "other", ".claude", "worktrees")
         code, payload, stderr = self.cli("script", "create", "--run", self.run_id)
