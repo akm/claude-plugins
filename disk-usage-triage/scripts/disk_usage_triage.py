@@ -192,9 +192,6 @@ def _add(sub, name, func, description, output, exit_help):
 _BACKGROUND = ("Bash ツールの時間の上限より長くかかることがある。そのため、Bash ツールのバックグラウンド\n"
                "(引数 run_in_background) で実行し、完了の通知を受けてから出力を読む (計画の KTD15)")
 
-_WORKTREE_GIT = ("git の worktree の項目の判定では、submodule を含むかを確認する git ls-files を、項目ごとに時間の上限 (設定の\n"
-                 "timeout_seconds 秒) の中で実行するので、全体では\n")
-
 _RUN_HELP = "run start が出力したトリアージの ID (YYYYMMDD-HHMMSS)"
 
 _ITEM_FIELDS = ("number, path, display, bytes, size, judgment, judgment_label, reason,\n"
@@ -351,8 +348,7 @@ def build_parser():
     g = groups.add_parser("list", help="一覧を表示する").add_subparsers(dest="command", required=True)
     p = _add(g, "show", cmd_list_show,
              "一覧を、その時の設定・記録・判定表から求めた判定と一緒に表示する (判定は一覧のファイルに保存しない)。表には、使用量の\n"
-             "多い順に 30 項目を示し、残りをその他の行にまとめる。--all を付けると、すべての項目を示す。\n"
-             f"{_WORKTREE_GIT}{_BACKGROUND}",
+             "多い順に 30 項目を示し、残りをその他の行にまとめる。--all を付けると、すべての項目を示す",
              "  run              トリアージの ID\n"
              + _LIST_OUTPUT +
              "  unreadable       --unreadable のときだけ、{items: [{number, display, paths}], unmapped, search}。表に示した項目\n"
@@ -416,8 +412,7 @@ def build_parser():
     p.add_argument("numbers", nargs="+", metavar="番号", help="外す項目の番号")
 
     p = _add(g, "show", cmd_select_show,
-             "選んだ項目を、その時の判定と一緒に表示する。\n"
-             f"{_WORKTREE_GIT}{_BACKGROUND}",
+             "選んだ項目を、その時の判定と一緒に表示する",
              "  run        トリアージの ID\n"
              "  items      選んだ項目の配列。要素は list show の items の要素から unreadable_count を除いた形\n"
              "  table      選んだ項目の表 (Markdown)。選んだ項目が無ければ null\n"
@@ -433,8 +428,7 @@ def build_parser():
              "一覧の項目に、引数 --input-file の JSON のファイルの Claude の判定を記録する。受け付けるのは、判定の無い項目と、\n"
              "項目そのものの Claude の記録で判定が決まった項目 (調べ直し) だけ (asdf の一覧と Docker の一覧の項目は受け付けない)。\n"
              "入力の様式と検査の内容は、文書\n"
-             "references/files.md の節「Claude の判定の入力」にある。一覧のファイルは変えない (次の list show から判定が変わる)。\n"
-             f"{_WORKTREE_GIT}{_BACKGROUND}",
+             "references/files.md の節「Claude の判定の入力」にある。一覧のファイルは変えない (次の list show から判定が変わる)",
              "  run       トリアージの ID\n"
              "  item      記録した後の項目 (list show の items の要素と同じ形)。記録しなかったときは null\n"
              "  record    記録したもの (records.json の記録の形)。記録しなかったときは null\n"

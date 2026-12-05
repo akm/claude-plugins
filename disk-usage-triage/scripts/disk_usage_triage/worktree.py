@@ -1,10 +1,9 @@
 """git の worktree の判別と判定 (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の R36・KTD12)。
 
 項目のディレクトリのファイル `.git` と、その中身が指す管理のディレクトリ (worktree ごとに git が作るディレクトリ。メインの
-リポジトリの `.git/worktrees/<名前>`) のファイルを読んで判別する。git のコマンドは、submodule を含むかを確認するときに
-`git ls-files` (読むだけ) を実行するだけで、判別には使わない (計画の KTD12)。判定の順 (計画の R13) と、一覧に
-示すことは、モジュール judge と lists が行う。アプリの worktree (パスに `/.claude/worktrees/` を含むもの) は、モジュール judge が
-保護の一覧で先に「残す」にするので、このモジュールでは判定しない。
+リポジトリの `.git/worktrees/<名前>`) のファイルを読んで判別し、判定する。git のコマンドは実行しない (計画の KTD12)。
+判定の順 (計画の R13) と、一覧に示すことは、モジュール judge と lists が行う。アプリの worktree (パスに `/.claude/worktrees/`
+を含むもの) は、モジュール judge が保護の一覧で先に「残す」にするので、このモジュールでは判定しない。
 
 `.git` と、管理のディレクトリの中のファイル `commondir`・`gitdir`・`HEAD` は、git と同じ読み方で読む。中身の末尾の改行を
 除き、相対パスは、`.git` の中身なら項目のディレクトリから、`commondir` と `gitdir` の中身なら管理のディレクトリから解決する。
@@ -14,8 +13,6 @@ import os
 import re
 import stat
 
-from . import proc
-
 GIT_FILE = ".git"
 COMMAND_TYPE = "git-worktree"  # 消すコマンドの種類 (計画の R43。モジュール commands と script)
 _GITDIR_PREFIX = "gitdir: "
@@ -24,7 +21,6 @@ _BRANCH_PREFIX = "ref: refs/heads/"
 # detached HEAD のときも、この名前になる (git 2.56.1 で確認した)
 _REFTABLE_BRANCH = ".invalid"
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # SHA-1 と SHA-256 のコミットの ID
-_GITLINK_MODE = "160000"  # インデックスの gitlink (submodule の登録) のモード
 
 # 消したときの影響 (計画の R36)。コミットについての文は、ブランチの有無で変わる
 _IMPACT_REMOVED = "worktree のディレクトリと、メインのリポジトリの中の管理のファイルが消える。"
@@ -62,28 +58,14 @@ def _identity(path):
     return st.st_dev, st.st_ino
 
 
-def _populated_gitlink(path, timeout):
-    """worktree path のインデックスの gitlink (submodule の登録) のうち、そのパスに `.git` があるもの (git clone などで中身を
-    入れた submodule) があるか。`git -c core.fsmonitor=false -C <path> ls-files --stage -z` (読むだけ) で読み、timeout 秒で
-    打ち切る。`-c core.fsmonitor=false` を付ける理由は、計画の KTD12。git が失敗したか、打ち切ったか、起動できなければ None。"""
-    run = proc.run(["git", "-c", "core.fsmonitor=false", "-C", path, "ls-files", "--stage", "-z"], timeout=timeout)
-    if run["exit_code"] != 0:
-        return None
-    for entry in run["stdout"].split("\0"):
-        meta, _, name = entry.partition("\t")
-        if meta.split(" ", 1)[0] == _GITLINK_MODE and os.path.lexists(os.path.join(path, name, GIT_FILE)):
-            return True
-    return False
-
-
-def inspect(path, timeout):
+def inspect(path):
     """path が git の worktree なら {path, repo (メインのリポジトリ), branch, detached, locked, submodules}、そうでなければ
     None (計画の KTD12)。branch はブランチの名前で、detached HEAD と、ブランチを読めないとき (参照の保存形式が reftable の
     リポジトリ・管理のファイル HEAD を読めない) は None。detached は、管理のファイル HEAD がコミットの ID か。submodules は
-    submodule を含むか。管理のディレクトリにディレクトリ `modules` (worktree で submodule を初期化すると git が作る) があれば
-    真にし、無ければ、インデックスの gitlink のパスに `.git` があるかで決める (関数 _populated_gitlink。timeout はその時間の
-    上限の秒数)。確認できなければ None。git は、どちらかに当たる worktree を `git worktree remove` で消さない (git 2.56.1 で
-    確認した)。
+    submodule を含むかで、管理のディレクトリにディレクトリ `modules` (worktree で submodule を初期化すると git が作る) が
+    あれば真にする。git は、これに当たる worktree を `git worktree remove` で消さない (git 2.56.1 で確認した)。submodule の
+    パスに git clone などで中身を入れただけの worktree も git は消さないが、インデックスを読まないと分からないので、ここでは
+    確認しない (計画の KTD12)。
 
     git の worktree とするのは、次のすべてに当てはまるもの。合わないもの (`cp -r` でコピーしたもの・`git worktree move` を
     使わずに `mv` で移したもの・メインのリポジトリが無いもの) に、失敗する `git worktree remove` を作らないため。
@@ -121,19 +103,18 @@ def inspect(path, timeout):
         branch = None
     return {"path": path, "repo": repo, "branch": branch, "detached": _COMMIT_ID.fullmatch(head) is not None,
             "locked": os.path.lexists(os.path.join(admin, "locked")),
-            "submodules": os.path.isdir(os.path.join(admin, "modules")) or _populated_gitlink(path, timeout)}
+            "submodules": os.path.isdir(os.path.join(admin, "modules"))}
 
 
-def judge(path, display, code, timeout):
+def judge(path, display, code):
     """path が git の worktree なら、使われているかどうかによる判定 ({judgment, reason, impact, command, process_names})、
-    そうでなければ None (計画の R36)。display はパスを示す文字列にする関数、code は文字列をコードの形にする関数、timeout は
-    submodule を含むかを確認する git の時間の上限の秒数 (関数 inspect)。
+    そうでなければ None (計画の R36)。display はパスを示す文字列にする関数、code は文字列をコードの形にする関数。
 
     「確認が要る」にし、`git worktree remove` (`--force` を付けない) で消す。`--force` を付けなくても、git が無視するファイルは
     確認されずに消えるので、理由と影響に書く。detached HEAD の worktree を消すと、ブランチにもタグにも無いコミットは
     どこからもたどれなくなるので、ブランチの無い worktree と、ブランチを読めない worktree では、それも理由と影響に書く。
     """
-    found = inspect(path, timeout)
+    found = inspect(path)
     if found is None:
         return None
     if found["branch"] is not None:
@@ -150,8 +131,6 @@ def judge(path, display, code, timeout):
         reason += "。detached HEAD なら、ブランチにもタグにも無いコミットは、どこからもたどれなくなる"
     if found["submodules"]:
         reason += "。submodule を含むので、git が消さずに失敗する"
-    elif found["submodules"] is None:
-        reason += "。git ls-files が失敗したので、submodule を含むか (含めば、git が消さずに失敗する) を確認できない"
     if found["locked"]:
         reason += "。ロックされているので、git が消さずに失敗する"
     return {"judgment": "review", "reason": reason, "impact": _IMPACT_REMOVED + commits + _IMPACT_FAILS,
