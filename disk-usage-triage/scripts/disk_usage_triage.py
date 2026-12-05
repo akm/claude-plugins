@@ -378,7 +378,7 @@ def build_parser():
              "  replaced          親を選んだので外した子の配列。要素は {number, display, parent (選んだ親の番号)}\n"
              "  rejected          選ばなかった項目の配列。要素は {number, display, reasons (理由の配列), app_worktree (アプリの\n"
              "                    worktree とその下・.claude/worktrees・下に .claude/worktrees がある親だから選ばなかったときに\n"
-             "                    真。スキルがアプリの worktree の消し方を案内する)}\n"
+             "                    真。スキルがアプリの worktree の消し方を案内する。計画の R34)}\n"
              "  others_deletable  --all-deletable で --all が無いときの、31 番目以降 (その他の行) の「消してよい」の項目\n"
              "                    {count, bytes, size}。\n"
              "                    ほかは null\n"
