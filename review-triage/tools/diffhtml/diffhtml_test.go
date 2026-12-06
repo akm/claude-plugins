@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -287,6 +288,43 @@ func TestFillWithoutMarkersStillInsertsStyle(t *testing.T) {
 	}
 	if !strings.Contains(got, `id="rt-diff-style"`) {
 		t.Errorf("<style> が入っていない:\n%s", got)
+	}
+}
+
+// TestDiffStyleHasDarkColors は、色を指定したセレクタのすべてに、ライトとダークの両方の色の指定があることを
+// 確認する。ダークの指定は、mermaid-preview のテンプレートが <html> に付ける属性 data-theme が dark のときだけ
+// 適用されるように、:root[data-theme="dark"] を前に付けて書く。色分けにクラスを足したときに、ダークの色を書き忘れて、
+// ダークのページで文字が読めなくなることを防ぐため。
+func TestDiffStyleHasDarkColors(t *testing.T) {
+	const darkPrefix = `:root[data-theme="dark"] `
+	css := diffStyle[strings.Index(diffStyle, ">")+1 : strings.Index(diffStyle, "</style>")]
+	ruleRe := regexp.MustCompile(`([^{}]+)\{([^}]*)\}`)
+	colorRe := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|rgba?\(`)
+	light := map[string]bool{}
+	dark := map[string]bool{}
+	for _, m := range ruleRe.FindAllStringSubmatch(css, -1) {
+		if !colorRe.MatchString(m[2]) {
+			continue
+		}
+		sel := strings.TrimSpace(m[1])
+		if s, ok := strings.CutPrefix(sel, darkPrefix); ok {
+			dark[s] = true
+		} else {
+			light[sel] = true
+		}
+	}
+	if len(light) == 0 {
+		t.Fatalf("色を指定したセレクタが見つからない:\n%s", css)
+	}
+	for sel := range light {
+		if !dark[sel] {
+			t.Errorf("セレクタ %q にダークの色の指定が無い", sel)
+		}
+	}
+	for sel := range dark {
+		if !light[sel] {
+			t.Errorf("ダークの色の指定 %q に、対応するライトの色の指定が無い", sel)
+		}
 	}
 }
 
