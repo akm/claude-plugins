@@ -5,6 +5,7 @@
 - 節「下の階層を一覧にする」で、`scan` の出力の `dedicated_list` が `worktree` のとき (`.claude/worktrees` の下の階層を一覧にしようとした)。
 - 節「項目を選ぶ」で、`select add` の出力の `rejected` に、`app_worktree` が `true` の要素があるとき。
 - 節「削除のシェルスクリプトを作る」で、`script create` の出力の `excluded` に、`app_worktree` が `true` の要素があるとき。
+- 利用者が、アプリの worktree か残された worktree について依頼したとき (SKILL.md の本文の冒頭の段落)。
 - 節「削除のシェルスクリプトを作る」で、`script create` の出力の `items` に、`kind` が `git-worktree` の項目があるとき (節「git の worktree を削除のシェルスクリプトに入れたとき」だけを行う)。
 
 この文書で使う語:
@@ -22,7 +23,7 @@
 
 ## 案内する
 
-1. 1 つの会話で 2 回目の案内なら、前に示した案内のとおりであることを短く伝えて終える。利用者が量を測り直すよう依頼したときだけ、手順 2 から行う。
+1. 1 つの会話で 2 回目の案内なら、前に示した案内のとおりであることを短く伝えて終える。利用者が、量を測り直すよう依頼したときと、残された worktree を消すよう依頼したときは、手順 2 から行う。
 2. ツール `ToolSearch` で、`select:mcp__ccd_host__get_storage_usage,mcp__ccd_host__discard_kept_worktree` を 1 回で読み込む。読み込むだけでは何も消えない。どちらも見つからなければ、節「Claude Desktop のセッションでないとき」を行って終える。
 3. `mcp__ccd_host__get_storage_usage` を、引数 `refresh: true` を付けて呼び出す。付けないと、前に計算した値が返ることがあるため (計画の KTD12)。
 4. 結果の `code.worktrees` から、次の表を作って示す。量は、一覧と同じく、1 GB を 1,000,000,000 バイトとして、1 GB 以上は GB、未満は MB の小数 1 桁で示す。
@@ -32,7 +33,7 @@
    | セッションが使っているもの | `held_by_sessions_count` | `held_by_sessions_bytes` | 設定の画面で、長く使っていないセッションのものを消せる。アーカイブ後に残されたものを含む |
    | 新しいセッションのために用意してあるもの | `kept_ready_count` | `kept_ready_bytes` | アプリが再利用するか消すので、利用者が消すものではない |
    | アーカイブ後に残されたもの | `kept_dirty_count` | (結果に無い) | 節「残された worktree を消す」 |
-5. 数と量は、このコンピューターのアプリの worktree 全体のもので、選ぼうとした項目のリポジトリだけのものではないことを伝える。結果の `incomplete` が `true` なら、数字の一部しか測れていないことも伝える。
+5. 数と量は、このコンピューターのアプリの worktree 全体のものであることを伝える。項目を選ぼうとしたときは、その項目のリポジトリだけのものではないことも伝える。結果の `incomplete` が `true` なら、数字の一部しか測れていないことも伝える。
 6. 残された worktree を除いて、アプリの worktree は Claude が消さず、利用者が設定の画面で消すことを伝える。
 7. `kept_after_archive` が空でなければ、節「残された worktree を消す」を行う。
 8. 利用者が設定の画面で消したと伝えたら、もう一度 `refresh: true` で呼び出し、手順 4 の表の前と後を示す。

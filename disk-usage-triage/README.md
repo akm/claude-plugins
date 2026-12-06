@@ -172,7 +172,7 @@ asdf のデータの場所 (環境変数 `ASDF_DATA_DIR`。無ければ `~/.asdf
 
 ### worktree
 
-- アプリの worktree: 残された worktree を除いて、Claude は消しません。`.claude/worktrees` を指定したときと、アプリの worktree を含む項目を選ぼうとしたときに、Claude Desktop の MCP ツールで測ったアプリの worktree の数と量を示し、Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。`/storage` で開く) の Clean up inactive sessions で消すよう案内します。数と量は、このコンピューターのアプリの worktree 全体のものです。
+- アプリの worktree: 残された worktree を除いて、Claude は消しません。`.claude/worktrees` を指定したとき・アプリの worktree を含む項目を選ぼうとしたとき・アプリの worktree か残された worktree について依頼したとき (例: 「残された worktree を消して」) に、Claude Desktop の MCP ツールで測ったアプリの worktree の数と量を示し、Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。`/storage` で開く) の Clean up inactive sessions で消すよう案内します。数と量は、このコンピューターのアプリの worktree 全体のものです。
 - 残された worktree: Claude が、消すと失われるもの (コミットしていない変更・追跡していないファイル・ブランチにもタグにも無いコミット) を示し、消すかを質問します。消すと回答したセッションの worktree だけを、Claude Desktop が出す承認のカードを経て消します。
 - git の worktree: 一覧で「確認が要る」になります。選ぶと、削除のシェルスクリプトで `git worktree remove` (`--force` を付けない) で消します。コミットしていない変更か、追跡していないファイルがある worktree・submodule を含む worktree・ロックされた worktree は、git が消さずに失敗にします。ブランチのある worktree では、ブランチとコミットはメインのリポジトリに残ります。ブランチの無い worktree (detached HEAD) では、ブランチにもタグにも無いコミットが、消した後にどこからもたどれなくなります。
 
