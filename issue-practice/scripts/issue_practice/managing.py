@@ -1,5 +1,5 @@
 """管理 Issue (か自己管理 Issue) の計画案の解析と、計画案を GitHub に書く「示す」(plan) と「実行する」(apply)
-(計画の U3・KTD3・KTD5・KTD7・KTD8・R6・R7・R19・R26・R49)。
+(計画の U3・KTD3・KTD5・KTD7・KTD8・R6・R7・R19・R49 と #344)。
 
 計画案の書式の SSOT は、文書 `issue-practice/skills/managing-issue-plan/references/merge-plan.md` の節「管理 Issue の計画案」と
 このモジュールの定数。テスト (ファイル `issue-practice/tests/test_managing.py`) が、文書の節の表と定数が一致することを確認する。

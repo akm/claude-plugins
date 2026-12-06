@@ -1,4 +1,4 @@
-"""PR マージ計画の表の解析と、表から mermaid の gitGraph の図を作ること (計画の KTD8・R31〜R34・U3)。
+"""PR マージ計画の表の解析と、表から mermaid の gitGraph の図を作ること (計画の KTD8・R32〜R34・U3 と #344)。
 
 書式の SSOT は、文書 `issue-practice/skills/managing-issue-plan/references/merge-plan.md` とこのモジュールの定数。
 テスト (ファイル `issue-practice/tests/test_mergeplan.py`) が、文書の設定の項目と表の見出しの行が定数と一致することを確認する。

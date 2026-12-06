@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """管理 Issue の計画案の解析と、計画案を GitHub に書く「示す」(managing plan) と「実行する」(managing apply) のテスト
-(計画の U3・KTD3・KTD5・KTD7・KTD8・R6・R7・R19・R26・R49)。
+(計画の U3・KTD3・KTD5・KTD7・KTD8・R6・R7・R19・R49 と #344)。
 
 偽の gh (ファイル `issue-practice/tests/fake-gh`) で、計画する Issue・リポジトリのラベルとマイルストーン・作り済みの Issue を返す。
 """

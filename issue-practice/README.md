@@ -22,7 +22,7 @@ GitHub の Issue の使い方 (リリースの計画と記録・管理 Issue と
 | スキル | すること |
 | --- | --- |
 | [new-issue](skills/new-issue/SKILL.md) | 要望・バグ・切り出しの Issue を、決めた本文の形で作り、入れるリリース (今のリリース・次のリリース・未定) のマイルストーンと、親 Issue・blocked by を設定する |
-| [managing-issue-plan](skills/managing-issue-plan/SKILL.md) | 管理 Issue を作業 Issue に分ける計画 (クローズ条件・ブランチの構成・PR マージ計画の表と図) を計画案で調整し、承認を得てから作業 Issue を作って管理 Issue の本文に書く。PR 1 つで済む Issue は自己管理 Issue として計画する |
+| [managing-issue-plan](skills/managing-issue-plan/SKILL.md) | 管理 Issue を作業 Issue に分ける計画 (クローズ条件・ブランチの構成・PR マージ計画の表と図) を計画案で調整し、承認を得てから作業 Issue を作って管理 Issue の本文に書く。1 つのセッションで進められる Issue は自己管理 Issue として計画する |
 | [managing-issue-run](skills/managing-issue-run/SKILL.md) | 管理セッションとして、作業セッションを最初の指示を渡して起動し、報告を受けて PR マージ計画の表を書き換え、管理セッションの交代を扱う |
 | [managing-issue-close](skills/managing-issue-close/SKILL.md) | 作業 Issue・管理 Issue・自己管理 Issue を、閉じる前の検査をしてから閉じ、依存先とする Issue に片付いたことを書く |
 | [working-issue](skills/working-issue/SKILL.md) | 作業セッションとして作業 Issue を進め、PR を作り、チェックと根拠のリンクを入れて、管理セッションに報告する |
