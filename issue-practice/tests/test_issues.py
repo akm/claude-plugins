@@ -86,6 +86,12 @@ class ParseItemsTest(unittest.TestCase):
                 self.assertTrue(parsed["errors"])
                 self.assertTrue(all(e["line"] for e in parsed["errors"]), parsed["errors"])
 
+    def test_release_category(self):
+        # 行番号は計画案の 1 行目から数える。項目「分類」が 11 行目
+        parsed = issues.parse_items(draft_text(item("a", "x", category="リリース")), REPO)
+        self.assertEqual([e["line"] for e in parsed["errors"]], [11], parsed["errors"])
+        self.assertIn("release-plan", parsed["errors"][0]["message"])
+
     def test_missing_section(self):
         parsed = issues.parse_items("# 計画案: x\n\n## 元にした Issue\n\n- なし\n", REPO)
         self.assertEqual(parsed["errors"][0]["line"], None)

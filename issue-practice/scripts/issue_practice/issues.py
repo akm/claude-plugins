@@ -167,6 +167,8 @@ def parse_items(text, repo):
             out["category"] = names[value]
         else:
             error(index, f"分類: 分類の名前ではない: {value} (分類: {'・'.join(names)})")
+        if out["category"] == "release":
+            error(index, "分類: リリース Issue は、スキル release-plan が作る (この計画案からは作らない)")
         index, value = item["fields"]["親 Issue"]
         if value != NONE_VALUE:
             ref, problem = _parse_issue_ref(value, repo)
