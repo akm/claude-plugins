@@ -17,6 +17,10 @@ EXAMPLES = {
     "plan-change": {"draft": "20261114-0010-managing-issue-plan-239.md"},
     "report": {"type": "pr", "pr": "https://github.com/akm/claude-plugins/pull/271"},
     "pr-name-change": {"pr": "https://github.com/akm/claude-plugins/pull/271"},
+    "branch-name-change": {"pr": "https://github.com/akm/claude-plugins/pull/271", "planned-branch": "feat/266-issue-practice-base"},
+    "base-change": {"pr": "https://github.com/akm/claude-plugins/pull/271", "base": "main"},
+    "unplanned-pr": {"pr": "https://github.com/akm/claude-plugins/pull/272"},
+    "planned-pr-skipped": {"planned-branch": "feat/266-issue-practice-base"},
     "draft-removed": {"date": "2026-11-14", "draft": "20261114-0010-release-issue-plan-285.md"},
     "current-swap": {"date": "2026-11-14", "old": "#280"},
     "release-start": {},
@@ -73,6 +77,12 @@ class LineTest(unittest.TestCase):
             "PR ではない URL": "issue-practice: report type=pr pr=https://github.com/o/r/issues/1",
             "Issue の参照ではない": "issue-practice: dependency-resolved issue=https://github.com/o/r/issues/1",
             "計画案のファイル名ではない": "issue-practice: approval draft=plan.md",
+            "計画の表の行のブランチの形": "issue-practice: planned-pr-skipped planned-branch=feat/a..b",
+            "マージ先の形": "issue-practice: base-change pr=https://github.com/o/r/pull/1 base=-main",
+            "計画の表の行のブランチが無い": "issue-practice: branch-name-change pr=https://github.com/o/r/pull/1",
+            "マージ先が無い": "issue-practice: base-change pr=https://github.com/o/r/pull/1",
+            "計画に無い PR の URL ではない": "issue-practice: unplanned-pr pr=https://github.com/o/r/issues/1",
+            "知らない報告の種類": "issue-practice: report type=plan-change",
             "種類が無い": "issue-practice:",
             "接頭辞が無い": "session role=working session=s1",
         }
@@ -83,6 +93,23 @@ class LineTest(unittest.TestCase):
                 self.assertTrue(r["errors"])
         self.assertIn("errors", records.format_line("session", {"role": "working"}))
         self.assertIn("errors", records.format_line("close-check", {"result": "a b"}), "値に空白を入れないこと")
+
+    def test_legacy_report_type(self):
+        """既にある記録の報告の種類 split は読めるが、これから書く 1 行目には作らない。"""
+        self.assertEqual(records.LEGACY_REPORT_TYPES, {"split": "merge-plan-change"})
+        self.assertEqual(records.parse_line("issue-practice: report type=split"),
+                         {"kind": "report", "values": {"type": "split"}})
+        made = records.format_line("report", {"type": "split"})
+        self.assertIn("errors", made)
+        self.assertIn("merge-plan-change", made["errors"][0], "代わりに使う種類を示すこと")
+        self.assertEqual(records.format_line("report", {"type": "merge-plan-change"}),
+                         {"line": "issue-practice: report type=merge-plan-change"})
+        self.assertNotIn("split", records.REPORT_TYPES)
+
+    def test_planned_branch_is_not_session_branch(self):
+        """計画の表の行のブランチは、キー branch (作業するブランチ) ではなく planned-branch に書く。"""
+        r = records.parse_line("issue-practice: branch-name-change pr=https://github.com/o/r/pull/1 branch=feat/x")
+        self.assertIn("errors", r)
 
     def test_where(self):
         self.assertIn("errors", records.parse_line(records.format_line("created-from", EXAMPLES["created-from"])["line"],
@@ -168,6 +195,10 @@ class RecordsCliTest(FakeGhCase):
         self.assertEqual(code, 3, "本文の行の種類は、コメントの 1 行目としては作らないこと")
         code, out, _ = self.cli("records", "format", "created-from", "draft=20261114-0010-new-issue-1.md", "key=a", "--body-line")
         self.assertEqual(code, 0)
+        code, out, _ = self.cli("records", "format", "report", "type=split")
+        self.assertEqual(code, 3, "既にある記録だけで読む報告の種類は作らないこと")
+        code, out, _ = self.cli("records", "parse", "issue-practice: report type=split")
+        self.assertEqual((code, out["values"]), (0, {"type": "split"}), "既にある記録の split は読めること")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,10 @@ KINDS = {
     "plan-change": {"required": (), "optional": ("draft",), "where": "comment"},
     "report": {"required": ("type",), "optional": ("pr",), "where": "comment"},
     "pr-name-change": {"required": ("pr",), "optional": (), "where": "comment"},
+    "branch-name-change": {"required": ("pr", "planned-branch"), "optional": (), "where": "comment"},
+    "base-change": {"required": ("pr", "base"), "optional": (), "where": "comment"},
+    "unplanned-pr": {"required": ("pr",), "optional": (), "where": "comment"},
+    "planned-pr-skipped": {"required": ("planned-branch",), "optional": (), "where": "comment"},
     "draft-removed": {"required": ("date",), "optional": ("draft",), "where": "comment"},
     "current-swap": {"required": ("date",), "optional": ("old",), "where": "comment"},
     "release-start": {"required": (), "optional": (), "where": "comment"},
@@ -31,7 +35,10 @@ KINDS = {
 }
 
 ROLES = ("managing", "working", "self-managing")
-REPORT_TYPES = ("pr", "check", "split", "condition-change", "carve-out", "suspend")
+# これから書く報告の種類
+REPORT_TYPES = ("pr", "check", "merge-plan-change", "condition-change", "carve-out", "suspend")
+# 既にある記録を読むためだけに残す報告の種類と、同じ意味の今の種類。records format では作らない
+LEGACY_REPORT_TYPES = {"split": "merge-plan-change"}
 RESULTS = ("pass", "fail")
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -92,8 +99,10 @@ KEYS = {
     "session": _pattern(_SESSION_RE, "英数字で始まり、英数字・_・.・- が続くセッションの ID"),
     "previous": _pattern(_SESSION_RE, "英数字で始まり、英数字・_・.・- が続くセッションの ID"),
     "branch": _branch,
+    "planned-branch": _branch,
+    "base": _branch,
     "draft": _draft,
-    "type": _enum(REPORT_TYPES),
+    "type": _enum(REPORT_TYPES + tuple(LEGACY_REPORT_TYPES)),
     "pr": _pr_url,
     "date": _date,
     "old": _issue,
@@ -131,9 +140,17 @@ def _check(kind, values, where):
     return errors
 
 
+def _check_writable(kind, values):
+    """これから書く 1 行目に使えない値の誤りの配列を返す。既にある記録だけで読む報告の種類は、作らない。"""
+    old = values.get("type") if kind == "report" else None
+    if old in LEGACY_REPORT_TYPES:
+        return [f"報告の種類 {old} は、既にある記録を読むためだけに残している。これから書く報告では {LEGACY_REPORT_TYPES[old]} を使う"]
+    return []
+
+
 def format_line(kind, values, where=None):
     """1 行目を作る。values はキーと値の辞書。返り値は {"line"} か {"errors"}。キーは KINDS の順に並べる。"""
-    errors = _check(kind, values, where)
+    errors = _check(kind, values, where) or _check_writable(kind, values)
     if errors:
         return {"errors": errors}
     spec = KINDS[kind]

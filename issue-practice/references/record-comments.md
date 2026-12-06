@@ -46,6 +46,10 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 | `plan-change` | なし | `draft` | 計画・クローズ条件・PR マージ計画を変えた・既にあるリリース対象に名前を付けた (R24・R34・R41・R46)。何を変えたか・理由・決めた人は本文に書く |
 | `report` | `type` | `pr` | 作業セッションが報告する (R30)。報告の中身は本文に書く |
 | `pr-name-change` | `pr` | なし | Claude Code のセッションが、PR の題名を計画に書いた PR の名前と違う名前にした (PR を作るときと、作った後に題名を変えたとき)。PR に対応する Issue (作業 Issue・自己管理 Issue・管理 Issue・リリース Issue) に書く。計画に書いた名前・実際の題名・変えた理由は本文に書く (下の節「PR の名前を変えた理由の記録」) |
+| `branch-name-change` | `pr`・`planned-branch` | なし | Claude Code のセッションが、PR のブランチの名前を、計画の表の行にある列「ブランチ」と違う名前にした。PR に対応する Issue (作業 Issue・自己管理 Issue) に書く。実際のブランチの名前と変えた理由は本文に書く (下の節「計画と異なる PR の記録」) |
+| `base-change` | `pr`・`base` | なし | Claude Code のセッションが、PR のマージ先を、計画と違うブランチにした。PR に対応する Issue (作業 Issue・自己管理 Issue・管理 Issue) に書く。計画したマージ先・変えた理由・変更が計画したマージ先に届く方法は本文に書く (下の節「計画と異なる PR の記録」) |
+| `unplanned-pr` | `pr` | なし | Claude Code のセッションが、計画の表に行の無い PR を作った。PR に対応する Issue (作業 Issue・自己管理 Issue) に書く。根拠と経緯は本文に書く (下の節「計画と異なる PR の記録」) |
+| `planned-pr-skipped` | `planned-branch` | なし | Claude Code のセッションが、計画の表の行の PR を作らないことにした。その表の行にある列「作業 Issue」の Issue (作業 Issue・自己管理 Issue) に書く。根拠と経緯は本文に書く (下の節「計画と異なる PR の記録」) |
 | `draft-removed` | `date` | `draft` | リリース Issue の計画を承認して、題名の `[DRAFT]` を外した (R44) |
 | `current-swap` | `date` | `old` | ラベル `current` を新しいリリース計画 Issue に付け替えた (R38)。新しく作ったリリース Issue とマイルストーンは本文に書く |
 | `release-start` | なし | なし | リリースの実行を始めた (R46) |
@@ -60,15 +64,27 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 | `role` | セッションの役割。`managing` (管理セッション)・`working` (作業セッション)・`self-managing` (自己管理 Issue を進めるセッション) のどれか |
 | `session` | セッションの ID (英数字で始まり、英数字・`_`・`.`・`-` が続く文字列) |
 | `previous` | 交代する前のセッションの ID (`session` と同じ形) |
-| `branch` | ブランチの名前 (英数字で始まり、英数字・`.`・`_`・`/`・`-` が続く文字列。`..` を含まない) |
+| `branch` | セッションが作業するブランチの名前 (英数字で始まり、英数字・`.`・`_`・`/`・`-` が続く文字列。`..` を含まない) |
+| `planned-branch` | 計画の表の行にある列「ブランチ」の値。計画と異なる PR の記録が、どの表の行のものかを表す。形は `branch` と同じ |
+| `base` | PR の実際のマージ先のブランチの名前。形は `branch` と同じ |
 | `draft` | 計画案のファイル名 (形は [draft-plan.md](draft-plan.md) の節「ファイル名」) |
-| `type` | 報告の種類。`pr` (PR を作った)・`check` (チェックを入れた)・`split` (分けたい)・`condition-change` (条件を変えたい)・`carve-out` (切り出したい)・`suspend` (中断する) のどれか |
+| `type` | 報告の種類。`pr` (PR を作った)・`check` (チェックを入れた)・`merge-plan-change` (PR マージ計画を変えたい: 分ける・足す・消す・名前や順番を変える)・`condition-change` (条件を変えたい)・`carve-out` (切り出したい)・`suspend` (中断する) のどれか。既にある記録だけで使う種類は、下の節「既にある記録の報告の種類」のとおりに読む |
 | `pr` | PR の URL (`https://github.com/<owner>/<repo>/pull/<番号>`) |
 | `date` | 利用者が承認した日 (`YYYY-MM-DD`) |
 | `old` | 置き換えた古いリリース計画 Issue の参照 (`#番号` か `owner/repo#番号`) |
 | `issue` | Issue の参照 (`#番号` か `owner/repo#番号`) |
 | `result` | 確認の結果。`pass` (満たす)・`fail` (満たさない) のどちらか |
 | `key` | 計画案の中の、Issue を表すキー (英数字で始まり、英数字・`.`・`_`・`-` が続く文字列。下の節の行だけで使う) |
+
+### 既にある記録の報告の種類
+
+既にある記録の報告には、これからは書かない種類があります。読むときは、下の表の同じ意味の種類として扱います。サブコマンド `records format` は、これらの種類の 1 行目を作りません (誤りにします)。
+
+| 既にある記録の報告の種類 | 同じ意味の報告の種類 |
+| --- | --- |
+| `split` | `merge-plan-change` |
+
+- `split` (分けたい) は、1 つの作業 Issue の PR を分けたいときに使っていました。節「PR マージ計画」の表の 1 行が PR 1 つになったので (#344)、PR を分けることも PR マージ計画の変更の 1 つとして、`merge-plan-change` で報告します。
 
 ## PR の名前を変えた理由の記録
 
@@ -87,6 +103,61 @@ PR の題名を、計画に書いた PR の名前と違う名前にした。
 - 計画に書いた名前は、書き換えません。計画は実行前の案だからです。
 - 計画の表が、列が 6 つの古い形で、PR の名前が計画に無いときは、書きません。リリース Issue の項目「参照」に PR の名前の行が無いときも、書きません。
 - 検査のスクリプトは、この記録が無いことを誤りにしません。
+
+## 計画と異なる PR の記録
+
+PR マージ計画は予定です。根拠を示せば、計画と異なる PR を作ってよく、計画した PR を作らなくてもかまいません。計画と異なる PR を作った・作らなかったセッションは、PR に対応する Issue に、次の記録のコメントを書きます。前もって利用者の承認は得ません。どの場面で、計画を変えずに記録だけを書くかは、スキル working-issue の手順が決めます。
+
+PR のブランチの名前が計画と違う (`branch-name-change`):
+
+```text
+issue-practice: branch-name-change pr=https://github.com/<owner>/<repo>/pull/<番号> planned-branch=<計画の表の行にある列「ブランチ」の値>
+
+PR のブランチの名前を、計画と違う名前にした。
+
+- 実際のブランチの名前: <PR のブランチの名前>
+- 変えた理由: <理由>
+```
+
+- キー `planned-branch` には、変える前の名前 (計画の表の行にある列「ブランチ」の値) を書きます。実際のブランチの名前は PR から読めるので、1 行目には書きません。
+- 計画の表の列「ブランチ」は書き換えません。
+
+PR のマージ先が計画と違う (`base-change`):
+
+```text
+issue-practice: base-change pr=https://github.com/<owner>/<repo>/pull/<番号> base=<実際のマージ先>
+
+PR のマージ先を、計画と違うブランチにした。
+
+- 計画したマージ先: <計画の表の行にある列「マージ先」の値。管理 Issue の PR では、設定の箇条書きの「管理 Issue のブランチのマージ先」の値>
+- 変えた理由: <理由>
+- 変更が計画したマージ先に届く方法: <例: 実際のマージ先のブランチを、計画したマージ先にマージする PR がある>
+```
+
+- 変更が計画したマージ先に届いたかは、検査のスクリプトでは確認しません。squash でマージすると、コミットの履歴からは判定できないためです。
+
+計画の表に行の無い PR を作った (`unplanned-pr`):
+
+```text
+issue-practice: unplanned-pr pr=https://github.com/<owner>/<repo>/pull/<番号>
+
+計画に無い PR を作った。
+
+- 根拠: <この PR が要る理由>
+- 経緯: <いつ・何をして要るとわかったか>
+```
+
+計画の表の行の PR を作らない (`planned-pr-skipped`):
+
+```text
+issue-practice: planned-pr-skipped planned-branch=<計画の表の行にある列「ブランチ」の値>
+
+計画した PR を作らないことにした。
+
+- 計画の PR の名前 (計画時の案): <計画の表の行にある列「PR の名前 (計画時の案)」の値>
+- 根拠: <作らない理由>
+- 経緯: <いつ・何をして要らないとわかったか。その行で予定していた変更をどこで行ったか>
+```
 
 ## 作る Issue の本文の末尾の行
 

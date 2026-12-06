@@ -672,9 +672,10 @@ def build_parser():
     comment_kinds = [k for k, spec in records.KINDS.items() if spec["where"] == "comment"]
     p = _add(g, "format", cmd_records_format,
              "記録のコメントの 1 行目を作る。キーは文書 references/record-comments.md の表の順に並べる。gh は実行しない。\n"
-             "--body-line を付けると、作る Issue の本文の末尾の行 (種類 created-from) を作る",
+             "--body-line を付けると、作る Issue の本文の末尾の行 (種類 created-from) を作る。\n"
+             "既にある記録だけで使う報告の種類 (split) は作らない。代わりに merge-plan-change を使う",
              "  line    作った行。誤りがあれば null\n"
-             "  errors  知らない種類・知らないキー・必須のキーが無い・値の形の誤りの配列",
+             "  errors  知らない種類・知らないキー・必須のキーが無い・値の形の誤り・既にある記録だけで使う報告の種類の配列",
              _exit_help("作れた", "種類・キー・値が形どおりではない"))
     p.add_argument("kind", choices=list(records.KINDS), help="種類")
     p.add_argument("values", nargs="*", metavar="<キー>=<値>", help="キーと値の組")
