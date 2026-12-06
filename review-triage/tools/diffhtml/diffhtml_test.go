@@ -298,9 +298,10 @@ func TestFillWithoutMarkersStillInsertsStyle(t *testing.T) {
 // ダークのページで文字が読めなくなることを防ぐため。
 // 色を取らないプロパティを notColorProperties に一覧で持ち、一覧に無いプロパティはすべて色を取りうるものとして扱う
 // (関数 colorProperties)。色を取るプロパティや色の書き方を一覧で持つと、一覧に無い書き方 (カスタムプロパティ・
-// ベンダー接頭辞など) で書いた色が、ダークの指定が無くても検査されないため。正規表現 ruleRe は、入れ子の規則と
-// コメントを CSS のとおりには読めず、その後ろに書いた宣言を読まないことがある。diffStyle に入れ子の規則か
-// コメントを足すときは、このテストの規則の読み方も直す。
+// ベンダー接頭辞など) で書いた色が、ダークの指定が無くても検査されないため。同じセレクタの規則が複数あれば、
+// それらのプロパティを合わせて比べる。正規表現 ruleRe は、入れ子の規則とコメントを CSS のとおりには読めず、
+// その後ろに書いた宣言を読まないことがある。diffStyle に入れ子の規則かコメントを足すときは、このテストの規則の
+// 読み方も直す。
 func TestDiffStyleHasDarkColors(t *testing.T) {
 	const darkPrefix = `:root[data-theme="dark"] `
 	css := diffStyle[strings.Index(diffStyle, ">")+1 : strings.Index(diffStyle, "</style>")]
@@ -311,9 +312,15 @@ func TestDiffStyleHasDarkColors(t *testing.T) {
 		sel := strings.TrimSpace(m[1])
 		props := colorProperties(m[2])
 		if s, ok := strings.CutPrefix(sel, darkPrefix); ok {
-			dark[s] = props
+			dark[s] = append(dark[s], props...)
 		} else if len(props) > 0 {
-			light[sel] = props
+			light[sel] = append(light[sel], props...)
+		}
+	}
+	for _, byTheme := range []map[string][]string{light, dark} {
+		for sel, props := range byTheme {
+			slices.Sort(props)
+			byTheme[sel] = slices.Compact(props)
 		}
 	}
 	if len(light) == 0 {
