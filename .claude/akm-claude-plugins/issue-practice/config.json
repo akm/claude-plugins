@@ -1,0 +1,16 @@
+{
+  "issue_types": {
+    "problem": "Problem",
+    "bug": "Bug",
+    "request": "Request",
+    "question": "Question",
+    "task": "Task",
+    "deliverable": "Feature",
+    "research": "Research",
+    "maintenance": "Maintenance",
+    "fix": "Fix",
+    "release": "Release",
+    "plan": "Plan",
+    "record": "Record"
+  }
+}
