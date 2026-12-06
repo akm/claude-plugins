@@ -18,6 +18,7 @@ hook は、Claude が削除のシェルスクリプトを実行することと�
 - **選んだ項目**: 利用者が消すと選んだ項目。1 つのトリアージで、複数の一覧にまたがって 1 つにまとめます。
 - **削除のシェルスクリプト**: 選んだ項目を消すコマンドを並べたシェルスクリプト (ファイル名 `disk-usage-triage-delete.sh`)。利用者が中身を確認してから端末で実行します。
 - **アプリの worktree**: Claude Desktop が Code のセッションのために、リポジトリの下のディレクトリ `.claude/worktrees/` に作った worktree。
+- **残された worktree**: アプリの worktree のうち、セッションをアーカイブしたときに、コミットしていない変更があったために、アプリが消さずに残したもの。
 - **git の worktree**: アプリが作ったものでない git の worktree (`git worktree add` で作ったもの)。
 
 ## 使えるスキル
@@ -171,8 +172,8 @@ asdf のデータの場所 (環境変数 `ASDF_DATA_DIR`。無ければ `~/.asdf
 
 ### worktree
 
-- アプリの worktree: Claude は消しません。`.claude/worktrees` を指定したときと、アプリの worktree を含む項目を選ぼうとしたときに、Claude Desktop の MCP ツールで測ったアプリの worktree の数と量を示し、Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。`/storage` で開く) の Clean up inactive sessions で消すよう案内します。数と量は、このコンピューターのアプリの worktree 全体のものです。
-- アーカイブ後に残された worktree (セッションをアーカイブしたときに、コミットしていない変更があったために、アプリが消さずに残した worktree): Claude が、消すと失われるもの (コミットしていない変更・追跡していないファイル・ブランチにもタグにも無いコミット) を示し、消すかを質問します。消すと回答したセッションの worktree だけを、Claude Desktop が出す承認のカードを経て消します。
+- アプリの worktree: 残された worktree を除いて、Claude は消しません。`.claude/worktrees` を指定したときと、アプリの worktree を含む項目を選ぼうとしたときに、Claude Desktop の MCP ツールで測ったアプリの worktree の数と量を示し、Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。`/storage` で開く) の Clean up inactive sessions で消すよう案内します。数と量は、このコンピューターのアプリの worktree 全体のものです。
+- 残された worktree: Claude が、消すと失われるもの (コミットしていない変更・追跡していないファイル・ブランチにもタグにも無いコミット) を示し、消すかを質問します。消すと回答したセッションの worktree だけを、Claude Desktop が出す承認のカードを経て消します。
 - git の worktree: 一覧で「確認が要る」になります。選ぶと、削除のシェルスクリプトで `git worktree remove` (`--force` を付けない) で消します。コミットしていない変更か、追跡していないファイルがある worktree・submodule を含む worktree・ロックされた worktree は、git が消さずに失敗にします。ブランチのある worktree では、ブランチとコミットはメインのリポジトリに残ります。ブランチの無い worktree (detached HEAD) では、ブランチにもタグにも無いコミットが、消した後にどこからもたどれなくなります。
 
 案内の仕方は [skills/triage/references/worktree.md](skills/triage/references/worktree.md) にあります。

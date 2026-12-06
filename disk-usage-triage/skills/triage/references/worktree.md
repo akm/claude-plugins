@@ -16,7 +16,7 @@
 
 ## 守ること
 
-- アプリの worktree を、Claude は消さない。`rm`・`git worktree remove`・削除のシェルスクリプトでも消さない。消すのは利用者で、設定の画面で消す。
+- アプリの worktree を、Claude は消さない。`rm`・`git worktree remove`・削除のシェルスクリプトでも消さない。消すのは利用者で、設定の画面で消す。例外は残された worktree で、節「残された worktree を消す」の手順で、利用者の同意を得てから消す。
 - このスキルの手順では、MCP ツール `mcp__ccd_host__clean_up_worktrees` を呼び出さない。auto モードでは、承認のカードを出さずに消すことがあるため (計画の KD5)。
 - MCP ツール `mcp__ccd_host__discard_kept_worktree` は、節「残された worktree を消す」の手順で、利用者が消すと回答したセッションだけに呼び出す。
 
@@ -33,7 +33,7 @@
    | 新しいセッションのために用意してあるもの | `kept_ready_count` | `kept_ready_bytes` | アプリが再利用するか消すので、利用者が消すものではない |
    | アーカイブ後に残されたもの | `kept_dirty_count` | (結果に無い) | 節「残された worktree を消す」 |
 5. 数と量は、このコンピューターのアプリの worktree 全体のもので、選ぼうとした項目のリポジトリだけのものではないことを伝える。結果の `incomplete` が `true` なら、数字の一部しか測れていないことも伝える。
-6. アプリの worktree は Claude が消さず、利用者が設定の画面で消すことを伝える。
+6. 残された worktree を除いて、アプリの worktree は Claude が消さず、利用者が設定の画面で消すことを伝える。
 7. `kept_after_archive` が空でなければ、節「残された worktree を消す」を行う。
 8. 利用者が設定の画面で消したと伝えたら、もう一度 `refresh: true` で呼び出し、手順 4 の表の前と後を示す。
 
