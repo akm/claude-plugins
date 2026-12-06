@@ -22,8 +22,10 @@ def url(number):
     return f"https://github.com/{REPO}/issues/{number}"
 
 
-def item(key, title, parent="なし", blocked="なし", milestone="なし", labels="なし", body="## 問題\n\n困っている。"):
-    return (f"### {key}: {title}\n\n- 親 Issue: {parent}\n- 依存先の Issue: {blocked}\n- マイルストーン: {milestone}\n"
+def item(key, title, parent="なし", blocked="なし", milestone="なし", labels="なし", body="## 問題\n\n困っている。",
+         category="タスク", blocking="なし"):
+    return (f"### {key}: {title}\n\n- 分類: {category}\n- 親 Issue: {parent}\n- 依存先の Issue: {blocked}\n"
+            f"- この Issue を依存先とする Issue: {blocking}\n- マイルストーン: {milestone}\n"
             f"- ラベル: {labels}\n\n~~~markdown\n{body}\n~~~\n")
 
 
@@ -32,7 +34,7 @@ def draft_text(*items, sources="- なし"):
 
 
 THREE = [
-    item("a", "一つ目", parent="#239", blocked="#12", milestone="R5 (確認用のリリース)", labels="bug"),
+    item("a", "一つ目", parent="#239", blocked="#12", milestone="R5 (確認用のリリース)", labels="bug", category="バグ"),
     item("b", "二つ目", parent="#239", body="## 問題\n\n```sh\necho x\n```\n\n## 依存先\n\n- https://github.com/o/r/pull/7 のマージ"),
     item("c", "三つ目", labels="no-release"),
 ]
@@ -49,13 +51,30 @@ class ParseItemsTest(unittest.TestCase):
         self.assertIn("## 依存先", b["body"], "本文の中の見出しは、計画案の節の区切りとして扱わない")
         self.assertIn("```sh", b["body"])
         self.assertEqual((c["parent"], c["blocked_by"], c["milestone"], c["labels"]), (None, [], None, ["no-release"]))
+        self.assertEqual([i["category"] for i in parsed["items"]], ["bug", "task", "task"])
+        self.assertEqual([i["blocking"] for i in parsed["items"]], [[], [], []])
+
+    def test_reads_blocking(self):
+        parsed = issues.parse_items(draft_text(item("a", "x", blocked="#12", blocking="#20, o/r#21")), REPO)
+        self.assertEqual(parsed["errors"], [])
+        self.assertEqual([r["key"] for r in parsed["items"][0]["blocking"]], ["o/r#20", "o/r#21"])
 
     def test_errors_have_line_numbers(self):
+        fields = "- 分類: タスク\n- 親 Issue: なし\n- 依存先の Issue: なし\n- この Issue を依存先とする Issue: なし\n" \
+                 "- マイルストーン: なし\n- ラベル: なし\n"
         cases = {
-            "項目が足りない": "### a: x\n\n- 親 Issue: なし\n\n~~~markdown\nb\n~~~\n",
-            "項目の順序が違う": "### a: x\n\n- 依存先の Issue: なし\n- 親 Issue: なし\n- マイルストーン: なし\n- ラベル: なし\n\n~~~markdown\nb\n~~~\n",
-            "本文が閉じていない": "### a: x\n\n- 親 Issue: なし\n- 依存先の Issue: なし\n- マイルストーン: なし\n- ラベル: なし\n\n~~~markdown\nb\n",
-            "本文が無い": "### a: x\n\n- 親 Issue: なし\n- 依存先の Issue: なし\n- マイルストーン: なし\n- ラベル: なし\n",
+            "項目が足りない": "### a: x\n\n- 分類: タスク\n- 親 Issue: なし\n\n~~~markdown\nb\n~~~\n",
+            "項目の順序が違う": "### a: x\n\n- 親 Issue: なし\n- 分類: タスク\n- 依存先の Issue: なし\n"
+                                "- この Issue を依存先とする Issue: なし\n- マイルストーン: なし\n- ラベル: なし\n\n~~~markdown\nb\n~~~\n",
+            "本文が閉じていない": f"### a: x\n\n{fields}\n~~~markdown\nb\n",
+            "本文が無い": f"### a: x\n\n{fields}",
+            "0.7.0 までの形 (分類が無い)": "### a: x\n\n- 親 Issue: なし\n- 依存先の Issue: なし\n- マイルストーン: なし\n"
+                                         "- ラベル: なし\n\n~~~markdown\nb\n~~~\n",
+            "分類の名前ではない": item("a", "x", category="不具合"),
+            "分類がなし": item("a", "x", category="なし"),
+            "依存先とする Issue が PR": item("a", "x", blocking="https://github.com/o/r/pull/7"),
+            "依存先とする Issue が 2 回": item("a", "x", blocking="#20, #20"),
+            "依存先と依存先とする Issue の両方": item("a", "x", blocked="#20", blocking="#20"),
             "同じキー": item("a", "x") + item("a", "y"),
             "依存先が PR": item("a", "x", blocked="https://github.com/o/r/pull/7"),
             "マイルストーンと no-release": item("a", "x", milestone="R5 (a)", labels="no-release"),
@@ -174,7 +193,7 @@ class IssuesPlanTest(IssuesCliCase):
                 self.assertEqual(out["errors"][0]["line"], 9, "誤りに、計画案の Issue の見出しの行番号を付ける")
 
     def test_form_error_runs_no_gh(self):
-        path = self.write_draft(draft_text("### a: x\n\n- 親 Issue: なし\n"))
+        path = self.write_draft(draft_text("### a: x\n\n- 分類: タスク\n- 親 Issue: なし\n"))
         code, out, _ = self.cli("issues", "plan", path, "--repo", REPO)
         self.assertEqual(code, 3)
         self.assertTrue(out["errors"])

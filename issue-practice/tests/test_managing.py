@@ -80,7 +80,8 @@ WORK_BODY = """## 要望
 
 
 def work_item(key, title, milestone="なし", parent="#10"):
-    return (f"### {key}: {title}\n\n- 親 Issue: {parent}\n- 依存先の Issue: なし\n- マイルストーン: {milestone}\n- ラベル: なし\n\n"
+    return (f"### {key}: {title}\n\n- 分類: タスク\n- 親 Issue: {parent}\n- 依存先の Issue: なし\n"
+            f"- この Issue を依存先とする Issue: なし\n- マイルストーン: {milestone}\n- ラベル: なし\n\n"
             f"~~~markdown\n{WORK_BODY}\n~~~\n")
 
 

@@ -15,10 +15,10 @@ import json
 import os
 import re
 
-from issue_practice import bodies, draft, gh, records, refs, releaseplan
+from issue_practice import bodies, categories, draft, gh, records, refs, releaseplan
 
 SECTION_TITLE = "作る Issue"
-FIELDS = ("親 Issue", "依存先の Issue", "マイルストーン", "ラベル")
+FIELDS = ("分類", "親 Issue", "依存先の Issue", "この Issue を依存先とする Issue", "マイルストーン", "ラベル")
 NONE_VALUE = "なし"
 BODY_OPEN = "~~~markdown"
 BODY_CLOSE = "~~~"
@@ -52,20 +52,20 @@ def _split(value):
     return [v.strip() for v in value.split(",") if v.strip()]
 
 
-def _parse_issue_ref(text, repo):
+def _parse_issue_ref(text, repo, pull_hint="本文の節「依存先」だけに書く"):
     ref = refs.parse_ref(text, default_repo=repo)
     if "error" in ref:
         return None, ref["error"]
     if ref["kind"] == "pull":
-        return None, f"PR は書かない (本文の節「依存先」だけに書く): {text}"
+        return None, f"PR は書かない ({pull_hint}): {text}" if pull_hint else f"PR は書かない: {text}"
     return ref, None
 
 
-def _parse_issue_refs(field, value, repo, index, error):
+def _parse_issue_refs(field, value, repo, index, error, pull_hint):
     """項目の値の、`, ` で区切った Issue の参照を読む。読めない参照と重なる参照は error で報告し、除く。"""
     out, keys = [], set()
     for text_ref in _split(value):
-        ref, problem = _parse_issue_ref(text_ref, repo)
+        ref, problem = _parse_issue_ref(text_ref, repo, pull_hint)
         if problem:
             error(index, f"{field}: {problem}")
         elif ref["key"].lower() in keys:
@@ -79,8 +79,9 @@ def _parse_issue_refs(field, value, repo, index, error):
 def parse_items(text, repo):
     """計画案の本文から節「作る Issue」を読む。repo は #番号 の参照を解決するリポジトリ (owner/repo)。
 
-    返り値は {"items", "errors"}。items の要素は {"key", "title", "line", "parent", "blocked_by", "milestone", "labels",
-    "body"} (parent と blocked_by の要素は refs.parse_ref の結果)。errors は {"line", "message"} の配列。
+    返り値は {"items", "errors"}。items の要素は {"key", "title", "line", "category", "parent", "blocked_by", "blocking",
+    "milestone", "labels", "body"}。category は分類の識別子。parent・blocked_by・blocking の要素は refs.parse_ref の結果で、
+    blocking は、作る Issue を依存先 (blocked by) に設定する、すでにある Issue。errors は {"line", "message"} の配列。
     """
     lines = [line.rstrip("\r") for line in bodies.split_lines(text)]
     visible = bodies.outside_fences(lines)
@@ -155,10 +156,17 @@ def parse_items(text, repo):
     for item in items:
         missing = [name for name in FIELDS if name not in item["fields"]]
         if missing:
-            error(item["line"] - 1, f"Issue {item['key']} に項目が無い: {'・'.join(missing)} (値が無ければ「なし」と書く)")
+            error(item["line"] - 1, f"Issue {item['key']} に項目が無い: {'・'.join(missing)} "
+                                    f"(値が無ければ「なし」と書く。分類は必ず書く)")
             continue
-        out = {"key": item["key"], "title": item["title"], "line": item["line"], "parent": None, "blocked_by": [],
-               "milestone": None, "labels": [], "body": item["body"]}
+        out = {"key": item["key"], "title": item["title"], "line": item["line"], "category": None, "parent": None,
+               "blocked_by": [], "blocking": [], "milestone": None, "labels": [], "body": item["body"]}
+        index, value = item["fields"]["分類"]
+        names = {name: ident for ident, name in categories.CATEGORIES}
+        if value in names:
+            out["category"] = names[value]
+        else:
+            error(index, f"分類: 分類の名前ではない: {value} (分類: {'・'.join(names)})")
         index, value = item["fields"]["親 Issue"]
         if value != NONE_VALUE:
             ref, problem = _parse_issue_ref(value, repo)
@@ -168,7 +176,15 @@ def parse_items(text, repo):
                 out["parent"] = ref
         index, value = item["fields"]["依存先の Issue"]
         if value != NONE_VALUE:
-            out["blocked_by"] = _parse_issue_refs("依存先の Issue", value, repo, index, error)
+            out["blocked_by"] = _parse_issue_refs("依存先の Issue", value, repo, index, error,
+                                                  "本文の節「依存先」だけに書く")
+        index, value = item["fields"]["この Issue を依存先とする Issue"]
+        if value != NONE_VALUE:
+            out["blocking"] = _parse_issue_refs("この Issue を依存先とする Issue", value, repo, index, error, None)
+            both = {r["key"].lower() for r in out["blocked_by"]} & {r["key"].lower() for r in out["blocking"]}
+            for ref in out["blocking"]:
+                if ref["key"].lower() in both:
+                    error(index, f"{ref['key']} が、依存先の Issue とこの Issue を依存先とする Issue の両方にある")
         index, value = item["fields"]["マイルストーン"]
         if value != NONE_VALUE:
             out["milestone"] = value
