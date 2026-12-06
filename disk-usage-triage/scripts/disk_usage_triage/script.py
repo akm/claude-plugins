@@ -1,5 +1,5 @@
 """削除のシェルスクリプト (計画 docs/plans/2026-11-22-1630-feat-disk-usage-triage-plan.md の R10・R12・R15〜R17・R20・R21・
-R26・R27・R37〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD13・KTD15・KTD17)。
+R26・R27・R36〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD12・KTD13・KTD15・KTD17)。
 
 選んだ項目から削除のシェルスクリプト (ファイル `disk-usage-triage-delete.sh`) を作り、トリアージのディレクトリに書く。利用者が
 中身を確認してから端末で実行し、Claude は実行しない (計画の KD1)。ファイルの様式と削除のシェルスクリプトの振る舞いの SSOT は、
@@ -12,6 +12,8 @@ R26・R27・R37〜R44・KD1・KD13・KTD6・KTD7・KTD10・KTD13・KTD15・KTD17
   ほかの検査 (関数 lists.blockers_without_search) をもう一度行う。下を探す検査は時間がかかるので、もう一度行わない (計画の R12)。
 - 削除のシェルスクリプトは、macOS の /bin/bash (版 3.2) で動き、プラグインのファイルに依存しない (計画の R44)。
 - 出力には、利用者に実行してもらうために、削除のシェルスクリプトの絶対パスを含める (計画の KTD17)。
+- git の worktree は git worktree remove で消す。実行の直前に、rm と同じく、作った時と同じディレクトリかを確認する (計画の
+  R36・R39・KTD12)。
 - asdf の一覧の版は asdf uninstall で消し、asdf の shim を経由するツールのコマンドには、版を環境変数で指定する (計画の R43。
   決め方は、モジュール asdf の関数 pins)。
 - Docker の項目は、コンテナ → ボリューム → image → ビルドキャッシュの順に、ほかの種類の後に並べる (計画の R43)。実行の直前に、
@@ -38,12 +40,15 @@ BEFORE = "before.json"
 RESULTS = "results.tsv"
 LOG = "log.txt"
 SNAPSHOT = "snapshot"  # 作った時の選んだ項目・記録・設定のコピーを書く、トリアージのディレクトリの下のディレクトリ (計画の R10)
-# 実行する種類の順 (計画の R43)。git worktree remove は U12 で、rm と asdf の間に足す
-KINDS = ("tool", "rm", "asdf", "docker-container", "docker-volume", "docker-image", "docker-build-cache")
-DOCKER_KINDS = KINDS[3:]
-KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "asdf": "asdf uninstall", "docker-container": "docker container rm",
-               "docker-volume": "docker volume rm", "docker-image": "docker image rm",
-               "docker-build-cache": "docker buildx prune"}
+# Docker の種類。位置ではなく名前で定義する。KINDS の途中に種類を足しても、ほかの種類が入らないようにするため
+DOCKER_KINDS = ("docker-container", "docker-volume", "docker-image", "docker-build-cache")
+# 実行する種類の順 (計画の R43)。git-worktree を rm より前にするのは、メインのリポジトリとその worktree を両方選んだときに、
+# メインのリポジトリがあるうちに git worktree remove を実行するため。git が消さずに失敗した worktree は、その後の rm で
+# メインのリポジトリが消えると、git の情報を失って残る
+KINDS = ("tool", "git-worktree", "rm", "asdf") + DOCKER_KINDS
+KIND_LABELS = {"tool": "ツールのコマンド", "rm": "rm", "git-worktree": "git worktree remove", "asdf": "asdf uninstall",
+               "docker-container": "docker container rm", "docker-volume": "docker volume rm",
+               "docker-image": "docker image rm", "docker-build-cache": "docker buildx prune"}
 MAX_AGE_SECONDS = 86_400  # 作った時刻からの経過がこれを超えると、何も消さずに終了する (計画の R38)
 RESULT_LINE_KINDS = ("run-start", "item", "run-end", "interrupted")  # files.md の results.tsv の表と同じ順序
 ITEM_RESULTS = ("ok", "failed", "skipped")
@@ -127,7 +132,8 @@ def _claude_record(item_path, result, ctx):
 
 
 def _prepare(selected, ctx, listed, clock, *, search=True):
-    """選んだ項目 1 つを、削除のシェルスクリプトに入れる形にする。返り値は (項目, 入れない理由の配列)。
+    """選んだ項目 1 つを、削除のシェルスクリプトに入れる形にする。返り値は (項目, 入れない理由の配列, アプリの worktree の
+    案内の対象か)。案内の対象になるのは、選べない理由 (関数 lists.blockers) にアプリの worktree があるとき (計画の R34)。
 
     search が偽なら、選べない理由のうち、下を探す検査をしない (関数 lists.blockers_without_search)。関数 create がロックの中で
     もう一度確認するときに使う。
@@ -137,31 +143,30 @@ def _prepare(selected, ctx, listed, clock, *, search=True):
     number, item_path = selected["number"], selected["path"]
     identity, reasons = _identity(item_path)
     if reasons:
-        return None, reasons
+        return None, reasons, False
     listed_item = listed.entry(number, item_path)
     result = listed.judge(ctx, number, listed_item)
     found = (lists.blockers(item_path, result, ctx, clock) if search
              else lists.blockers_without_search(item_path, result, ctx))
-    reasons = [blocker["reason"] for blocker in found]
-    if reasons:
-        return None, reasons
+    if found:
+        return None, [blocker["reason"] for blocker in found], lists.app_worktree_blocked(found)
     command = result["command"]
     if command is None:
-        return None, ["消すコマンドが決まっていない"]
+        return None, ["消すコマンドが決まっていない"], False
     claude = _claude_record(item_path, result, ctx)
     if claude is not None:
         errors = commands.command_errors(claude["command"])
         if errors:
-            return None, [f"Claude が書いたコマンドが、今の版の検査に合わない ({'。'.join(errors)})"]
+            return None, [f"Claude が書いたコマンドが、今の版の検査に合わない ({'。'.join(errors)})"], False
     names = result["process_names"]
     # 判定表と Claude の判定の入力は形に合わない名前を受け付けないが、前の版で書いた記録にはありうる (計画の R17)
     errors = [error for error in map(judge.process_name_error, names) if error]
     if errors:
-        return None, [f"{errors[0]}。pgrep -x が名前そのものに一致せず、アプリが起動していても消すため、入れない"]
+        return None, [f"{errors[0]}。pgrep -x が名前そのものに一致せず、アプリが起動していても消すため、入れない"], False
     return {"number": number, "path": item_path, "bytes": selected["bytes"], "result": result,
             "kind": command["type"], "command": command, "claude": claude, "identity": identity,
             "measured_at": listed.get(number[0])["created_at"], "packages": list(listed_item.get("packages", [])),
-            "pins": [], "selected": selected, "docker": None}, []
+            "pins": [], "selected": selected, "docker": None}, [], False
 
 
 def _prepare_docker(selected, ctx, listed):
@@ -173,12 +178,12 @@ def _prepare_docker(selected, ctx, listed):
     result = listed.judge(ctx, number, listed_item)
     reasons = [blocker["reason"] for blocker in lists.docker_blockers(result)]
     if reasons:
-        return None, reasons
+        return None, reasons, False
     command = result["command"]
     return {"number": number, "path": None, "bytes": selected["bytes"], "result": result, "kind": command["type"],
             "command": command, "claude": None, "identity": None, "measured_at": listed.get(number[0])["created_at"],
             "packages": [], "pins": [], "selected": selected,
-            "docker": {"item": listed_item, "section": section, "label": docker.display(listed_item, section)}}, []
+            "docker": {"item": listed_item, "section": section, "label": docker.display(listed_item, section)}}, [], False
 
 
 def _display(entry):
@@ -1021,7 +1026,7 @@ def _still_valid(entry, selected, excluded):
         if not reasons and identity != entry["identity"]:
             reasons = ["作るときの確認の後に、別のディレクトリに置き換わった"]
     if reasons:
-        excluded.append({"number": entry["number"], "display": _display(entry), "reasons": reasons})
+        excluded.append(lists.rejected_item({"number": entry["number"], "display": _display(entry)}, reasons))
         return False
     return True
 
@@ -1044,9 +1049,10 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
         listed = lists.Lists(run)
         entries = []
         for item in selected:
-            entry, reasons = _prepare(item, ctx, listed, clock)
+            entry, reasons, app_worktree = _prepare(item, ctx, listed, clock)
             if reasons:
-                excluded.append({"number": item["number"], "display": _selected_display(item, listed), "reasons": reasons})
+                excluded.append(lists.rejected_item({"number": item["number"], "display": _selected_display(item, listed)},
+                                                    reasons, app_worktree))
             else:
                 entries.append(entry)
         _require_entries(entries, excluded)
@@ -1066,17 +1072,19 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             for entry in entries:
                 if not _still_valid(entry, pairs, excluded):
                     continue
-                again, reasons = _prepare(entry["selected"], ctx, listed, clock, search=False)
+                again, reasons, app_worktree = _prepare(entry["selected"], ctx, listed, clock, search=False)
                 if reasons:
-                    excluded.append({"number": entry["number"], "display": _display(entry), "reasons": reasons})
+                    excluded.append(lists.rejected_item({"number": entry["number"], "display": _display(entry)}, reasons,
+                                                        app_worktree))
                 else:
                     rechecked.append(again)
             entries = rechecked
             # 作るときの確認の後に足された項目は確認していないので入れず、選んだ項目にあるのに入れなかったことを示す
             known = {_pair(item) for item in selected}
-            excluded.extend({"number": item["number"], "display": _selected_display(item, listed),
-                             "reasons": ["作っている間に、選んだ項目に足された。入れるには、script create をもう一度実行する"]}
-                            for item in current if _pair(item) not in known)
+            excluded.extend(lists.rejected_item(
+                {"number": item["number"], "display": _selected_display(item, listed)},
+                ["作っている間に、選んだ項目に足された。入れるには、script create をもう一度実行する"])
+                for item in current if _pair(item) not in known)
             _require_entries(entries, excluded)
             # 確認し直しで Docker の項目が無くなったら、ロックの前に測った Docker.raw の du を書かない。docker_raw は、Docker の
             # 項目を入れたときだけ書く (計画の KTD11・KTD13。before.json の検査 before_errors も、そのとおりかを見る)
@@ -1087,7 +1095,7 @@ def create(run, *, now=None, today=None, clock=time.monotonic):
             moment = now or datetime.datetime.now().astimezone()
             text = render(run, entries, moment, secrets.token_hex(16))
             # 判定表と同じ判定 (判定表の行で決まった「消してよい」) の項目と、使われているかどうかで判定が決まった項目
-            # (asdf の一覧の項目) と、Docker の項目は記録しない (計画の R21)
+            # (asdf の一覧の項目と git の worktree) と、Docker の項目は記録しない (計画の R21)
             targets = [entry for entry in entries
                        if not (entry["result"]["source"] == "table" and entry["result"]["judgment"] == "deletable")
                        and entry["result"]["source"] != "usage" and entry["docker"] is None]

@@ -182,19 +182,28 @@ DOCKER_VOLUME_BATCH = 100  # docker volume rm の 1 行に並べる名前の数 
 def argv_lines(command):
     """消すコマンド (項目に使う形) を、削除のシェルスクリプトで実行する引数の配列の配列 (行ごと) にする (計画の KTD7)。
 
-    項目に使う形は、rm は {type, path}、tool は {type, args, env}、asdf は {type, tool, version}、Docker は
-    docker-container が {type, id}、docker-volume が {type, names}、docker-image が {type, refs}、docker-build-cache が
-    {type, builder} (計画の R28〜R31)。行が 2 つ以上になるのは、名前が 100 個を超える docker-volume だけ (計画の KTD11)。
+    項目に使う形は、rm は {type, path}、tool は {type, args, env}、git-worktree は {type, repo, path} (計画の R36)、asdf は
+    {type, tool, version}、Docker は docker-container が {type, id}、docker-volume が {type, names}、docker-image が
+    {type, refs}、docker-build-cache が {type, builder} (計画の R28〜R31)。行が 2 つ以上になるのは、名前が 100 個を超える
+    docker-volume だけ (計画の KTD11)。
 
-    rm は `/bin/rm -rf -- <パス>`、環境変数のあるツールのコマンドは `/usr/bin/env <名前>=<値> <コマンド>`、asdf の版は
-    `asdf uninstall <ツール> <版>` (計画の R26)。rm と env を絶対パスで呼ぶのは、PATH で別のものに置き換わると、消す対象が
-    変わるため。ツールのコマンド・asdf・docker は、利用者の asdf の shim・asdf・docker を使うために PATH で探す (計画の
-    KTD10・KTD11)。Docker のコマンドには -f・--force を付けない。使われているものは、Docker の拒否に任せる (計画の R39)。
+    rm は `/bin/rm -rf -- <パス>`、環境変数のあるツールのコマンドは `/usr/bin/env <名前>=<値> <コマンド>`、git の worktree は
+    `git -c status.showUntrackedFiles=normal -c core.fsmonitor=false -c core.hooksPath=/dev/null -C <メインのリポジトリ>
+    worktree remove <パス>` (計画の KTD12)、asdf の版は `asdf uninstall <ツール> <版>` (計画の R26)。rm と env を絶対パスで呼ぶのは、PATH で別のものに置き換わると、消す対象が変わるため。ツールのコマンド・git・asdf・
+    docker は、利用者の asdf の shim・git・asdf・docker を使うために PATH で探す (計画の KTD7・KTD10・KTD11)。git と Docker の
+    コマンドには -f・--force を付けない。コミットしていない変更か追跡していないファイルがある worktree と、使われているものは、
+    git と Docker の拒否に任せる (計画の R36・R39)。git の -c status.showUntrackedFiles=normal は、利用者の git の設定
+    status.showUntrackedFiles=no で、追跡していないファイルがある worktree を git が拒否しなくなることを防ぐ。
+    -c core.fsmonitor=false と -c core.hooksPath=/dev/null を付ける理由と、それでもメインのリポジトリの設定と hook の
+    コマンドが実行されうることは、計画の KTD12。
     ビルドキャッシュの -f は、確認を求めないための引数 (計画の R30)。
     """
     kind = command["type"]
     if kind == "rm":
         return [[*RM, command["path"]]]
+    if kind == "git-worktree":
+        return [["git", "-c", "status.showUntrackedFiles=normal", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                 "-C", command["repo"], "worktree", "remove", command["path"]]]
     if kind == "asdf":
         return [["asdf", "uninstall", command["tool"], command["version"]]]
     if kind == "docker-container":
