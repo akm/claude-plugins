@@ -94,10 +94,10 @@ def parse(text, name, repo):
     plan = mergeplan.parse("\n".join(line for _, line in merge["lines"]), allow_keys=True, offset=merge["heading_line"])
     result["merge_plan"] = plan
     errors += plan["errors"]
-    if plan["format"] == "legacy":
-        # 古い形の表は、計画を立てた後の本文を読むためだけに受け付ける。新しく書く計画には、PR の名前を書く
+    if plan["format"] in ("work", "legacy"):
+        # 表の 1 行が作業 Issue 1 つの表は、計画を立てた後の本文を読むためだけに受け付ける。新しく書く計画は、表の 1 行を PR 1 つにする
         plan["errors"].append({"line": merge["heading_line"],
-                               "message": "計画案の表は、列「" + mergeplan.HEADER[1] + "」がある形で書く (見出しの行は「| "
+                               "message": "計画案の表は、表の 1 行が PR 1 つの形で書く (見出しの行は「| "
                                           + " | ".join(mergeplan.HEADER) + " |」)"})
         errors.append(plan["errors"][-1])
     if SECTIONS[3] in titles:
@@ -110,14 +110,21 @@ def parse(text, name, repo):
         if target["kind"] == SELF_MANAGING:
             if result["items"]:
                 errors.append({"line": None, "message": "自己管理 Issue の計画案には、節「作る Issue」を書かない"})
-            if len(rows) != 1 or rows[0]["work"]["number"] != target["ref"]["number"] or plan["settings"]["config"] != "1":
-                errors.append({"line": merge["heading_line"], "message": "自己管理 Issue の PR マージ計画は、ブランチの構成 1 で、"
-                                                                      f"表の行はこの Issue (#{target['ref']['number']}) の 1 行だけ"})
-        else:
+            if plan["settings"]["config"] != "1":
+                errors.append({"line": merge["heading_line"], "message": "自己管理 Issue の PR マージ計画は、ブランチの構成 1"})
             for row in rows:
-                for item in [row["work"]] + row["requires"]:
-                    if item["key"] is not None and item["key"] not in keys:
-                        errors.append({"line": row["line"], "message": f"キー {item['key']} が、節「作る Issue」に無い"})
+                if row["work"]["number"] != target["ref"]["number"]:
+                    errors.append({"line": row["line"], "message": "自己管理 Issue の表の列「作業 Issue」は、どの行も"
+                                                                   f"この Issue (#{target['ref']['number']})"})
+        else:
+            parents = {item["key"]: item["parent"] for item in result["items"]}
+            for row in rows:
+                key = row["work"]["key"]
+                if key is not None and key not in keys:
+                    errors.append({"line": row["line"], "message": f"キー {key} が、節「作る Issue」に無い"})
+                elif key is not None and not (parents[key] and refs.same_issue(parents[key], target["ref"])):
+                    errors.append({"line": row["line"], "message": f"キー {key} の Issue の親 Issue が、管理 Issue "
+                                                                   f"(#{target['ref']['number']}) ではない (作業 Issue は管理 Issue の sub-issue)"})
                 if row["work"]["number"] == target["ref"]["number"]:
                     errors.append({"line": row["line"], "message": "管理 Issue 自身を、作業 Issue の行に書かない"})
     errors.sort(key=lambda e: (e["line"] is not None, e["line"] or 0))
@@ -215,6 +222,17 @@ def _plan(path, repo):
     if failure:
         return {**result, "status": "gh_failed", "gh_error": failure}, parsed, {}
     milestone = (meta.get("milestone") or {}).get("title")
+    numbered = [row for row in parsed["merge_plan"]["rows"] if row["work"]["number"] is not None]
+    if target["kind"] == MANAGING and numbered:
+        subs, failure = records.fetch_sub_issues(ref)
+        if failure:
+            return {**result, "status": "gh_failed", "gh_error": failure}, parsed, {}
+        sub_refs = [refs.parse_ref(sub["url"]) for sub in subs]
+        for row in numbered:
+            row_ref = refs.parse_ref(f"#{row['work']['number']}", default_repo=f"{ref['owner']}/{ref['repo']}")
+            if not any(refs.same_issue(row_ref, sub_ref) for sub_ref in sub_refs):
+                result["errors"].append({"line": row["line"], "message": f"作業 Issue #{row['work']['number']} が、管理 Issue "
+                                                                         f"{ref['key']} の sub-issue ではない"})
     for item in parsed["items"]:
         if item["milestone"] != milestone:
             result["errors"].append({"line": item["line"], "message": f"Issue {item['key']}: マイルストーン {item['milestone']!r} が、"
