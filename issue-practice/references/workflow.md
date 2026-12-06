@@ -78,14 +78,16 @@ flowchart LR
 
 | もの | 書くスキル | 中身 |
 | --- | --- | --- |
-| リリース計画 Issue | `release-plan` | 題名 `📅 リリース計画 YYYYMMDD`。本文にリリースの順番の表。有効な計画にラベル `current` を付ける |
-| リリース Issue | `release-plan` (作る)・`release-issue-plan` (計画を書く) | 題名 `[DRAFT] 🔖 リリース R<番号> (主題)`。計画を承認したら `[DRAFT]` を外す。本文に 7 つの項目 |
+| リリース計画 Issue | `release-plan` | 題名 `📅 リリース計画 YYYYMMDD`。本文にリリースの順番の表。有効な計画にラベル `current` を付ける。分類「計画」の Issue type を設定する |
+| リリース Issue | `release-plan` (作る)・`release-issue-plan` (計画を書く) | 題名 `[DRAFT] 🔖 リリース R<番号> (主題)`。計画を承認したら `[DRAFT]` を外す。本文に 7 つの項目。分類「リリース」の Issue type を設定する |
 | リリースマイルストーン | `release-plan` (作る)・`release-close` (閉じる) | 名前 `R<番号> (主題)`。リリースに含める Issue に設定する |
-| 要望・バグ・切り出しの Issue | `new-issue` | 本文に問題 (か要望) とクローズ条件。解決策は書かない |
-| 作業 Issue | `managing-issue-plan` | 管理 Issue の sub-issue。本文に共通の条件のコピーと固有の条件 |
+| 分類を決めて作る Issue (リリース Issue とリリース計画 Issue を除く。切り出しを含む) | `new-issue` | 本文は分類ごとのテンプレートの節。問題・バグ・要望は、まず問題か要望として書く (解決策は、書くなら節「解決策の案」に案として書く)。分類の Issue type を設定する |
+| 作業 Issue | `managing-issue-plan` | 管理 Issue の sub-issue。分類はタスクの一種。本文に共通の条件のコピーと固有の条件。分類の Issue type を設定する |
 | 管理 Issue の本文 | `managing-issue-plan` (書く)・`managing-issue-run` (表の列「PR の URL」) | 共通のクローズ条件と PR マージ計画 (表と図) |
 | 記録のコメント | すべてのスキル | 承認・計画の変更・報告・確認の結果などの経緯。1 行目の形は [record-comments.md](record-comments.md) |
 | クローズ条件のチェック | `working-issue`・`managing-issue-close`・`release-close` | チェックを入れた項目の末尾に根拠のリンク。書き方は [closing-conditions.md](closing-conditions.md) |
+
+Issue type は、設定ファイルに分類との対応があるときだけ設定します (書き方は [project-config.md](project-config.md))。
 
 どのスキルも、書く前に計画案のファイル (ディレクトリ `tmp/issue-practice/` の下) か会話で書き込みを示し、利用者の承認を得てから書きます。書き込みは検査のスクリプト (ファイル `issue-practice/scripts/issue_practice.py`) が行い、途中で失敗しても、同じ計画案で同じコマンドを実行すれば、残りの書き込みだけを行います。
 
