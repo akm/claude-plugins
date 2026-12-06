@@ -11,7 +11,7 @@ import unittest
 
 from fakegh_case import HERE, FakeGhCase, fixture, fixture_json
 
-from issue_practice import gh, issues  # noqa: E402
+from issue_practice import categories, gh, issues  # noqa: E402
 
 REPO = "o/r"
 LOGIN = "akm"
@@ -22,7 +22,12 @@ def url(number):
     return f"https://github.com/{REPO}/issues/{number}"
 
 
-def item(key, title, parent="なし", blocked="なし", milestone="なし", labels="なし", body="## 問題\n\n困っている。",
+TASK_BODY = "## 行う作業\n\n作業する。\n\n## 動機\n\n- #239\n\n## クローズ条件\n\n- [ ] 作業を終えている"
+BUG_BODY = ("## 今の状態\n\n1 円少ない。\n\n## 誰がどの場面で困るか\n\n経理の担当者が困る。\n\n## 根拠\n\n仕様と違う。\n\n"
+            "## 誤っているもの\n\n実装\n\n## クローズ条件\n\n- [ ] 一致している")
+
+
+def item(key, title, parent="なし", blocked="なし", milestone="なし", labels="なし", body=TASK_BODY,
          category="タスク", blocking="なし"):
     return (f"### {key}: {title}\n\n- 分類: {category}\n- 親 Issue: {parent}\n- 依存先の Issue: {blocked}\n"
             f"- この Issue を依存先とする Issue: {blocking}\n- マイルストーン: {milestone}\n"
@@ -34,8 +39,11 @@ def draft_text(*items, sources="- なし"):
 
 
 THREE = [
-    item("a", "一つ目", parent="#239", blocked="#12", milestone="R5 (確認用のリリース)", labels="bug", category="バグ"),
-    item("b", "二つ目", parent="#239", body="## 問題\n\n```sh\necho x\n```\n\n## 依存先\n\n- https://github.com/o/r/pull/7 のマージ"),
+    item("a", "一つ目", parent="#239", blocked="#12", milestone="R5 (確認用のリリース)", labels="bug", category="バグ",
+         body=BUG_BODY),
+    item("b", "二つ目", parent="#239", body="## 行う作業\n\n```sh\necho x\n```\n\n## 動機\n\n- #239\n\n"
+                                         "## 依存先\n\n- https://github.com/o/r/pull/7 のマージ\n\n"
+                                         "## クローズ条件\n\n- [ ] 作業を終えている"),
     item("c", "三つ目", labels="no-release"),
 ]
 
@@ -85,6 +93,37 @@ class ParseItemsTest(unittest.TestCase):
                 parsed = issues.parse_items(draft_text(section), REPO)
                 self.assertTrue(parsed["errors"])
                 self.assertTrue(all(e["line"] for e in parsed["errors"]), parsed["errors"])
+
+    def test_body_of_each_category(self):
+        for ident, name in categories.CATEGORIES:
+            if ident == "release":
+                continue
+            with self.subTest(name):
+                body = "\n\n".join(f"## {title}\n\n- [ ] x" if title == "クローズ条件" else f"## {title}\n\nx"
+                                   for title in categories.REQUIRED_SECTIONS[ident])
+                body += "\n\n## 書けるなら書く節ではない節\n\n検査しない。"
+                parsed = issues.parse_items(draft_text(item("a", "x", category=name, body=body)), REPO)
+                self.assertEqual(parsed["errors"], [])
+
+    def test_body_errors(self):
+        # 行番号は計画案の 1 行目から数える。item の見出しが 9 行目、本文の 1 行目が 19 行目
+        cases = {
+            "必ず書く節が無い": (item("a", "x", category="バグ", body=TASK_BODY), 9, "必ず書く節「今の状態」が本文に無い"),
+            "コードブロックの中の見出しは数えない": (
+                item("a", "x", body="## 行う作業\n\nx\n\n```\n## 動機\n```\n\n## クローズ条件\n\n- [ ] x"), 9,
+                "必ず書く節「動機」が本文に無い"),
+            "チェックボックスが無い": (item("a", "x", body="## 行う作業\n\nx\n\n## 動機\n\nx\n\n## クローズ条件\n\n決まっていない。"),
+                                       27, "節「クローズ条件」にチェックボックスが無い"),
+            "記録にクローズ条件": (item("a", "x", category="記録",
+                                       body="## 記録すること\n\nx\n\n## 経緯\n\nx\n\n## クローズ条件\n\n- [ ] x"),
+                                  27, "節「クローズ条件」を書かない"),
+        }
+        for name, (section, line, message) in cases.items():
+            with self.subTest(name):
+                parsed = issues.parse_items(draft_text(section), REPO)
+                self.assertTrue(parsed["errors"])
+                self.assertEqual({e["line"] for e in parsed["errors"]}, {line}, parsed["errors"])
+                self.assertTrue(any(message in e["message"] for e in parsed["errors"]), parsed["errors"])
 
     def test_release_category(self):
         # 行番号は計画案の 1 行目から数える。項目「分類」が 11 行目

@@ -15,7 +15,7 @@ import json
 import os
 import re
 
-from issue_practice import bodies, categories, draft, gh, records, refs, releaseplan
+from issue_practice import bodies, categories, checkboxes, draft, gh, records, refs, releaseplan
 
 SECTION_TITLE = "作る Issue"
 FIELDS = ("分類", "親 Issue", "依存先の Issue", "この Issue を依存先とする Issue", "マイルストーン", "ラベル")
@@ -76,6 +76,34 @@ def _parse_issue_refs(field, value, repo, index, error, pull_hint):
     return out
 
 
+def check_body(category, body):
+    """分類の必ず書く節の見出しと、節「クローズ条件」の有無を検査する。
+
+    返り値は (本文の中の行番号 (1 から数える。見出しが無いときは None), 理由) の配列。書けるなら書く節と、節の中の文は
+    検査しない (文書 `issue-practice/references/issue-bodies.md` の節「分類ごとの本文」)。コードブロックの中の見出しは数えない。
+    """
+    lines = bodies.split_lines(body)
+    headings = {}
+    for i in sorted(bodies.outside_fences(lines)):
+        h = bodies.heading(lines[i])
+        if h and h[0] == 2:
+            headings.setdefault(h[1], i + 1)
+    name = dict(categories.CATEGORIES)[category]
+    problems = [(None, f"分類「{name}」の必ず書く節「{title}」が本文に無い")
+                for title in categories.REQUIRED_SECTIONS[category] if title not in headings]
+    closing = checkboxes.SECTION_TITLE
+    if category in categories.WITHOUT_CLOSING:
+        if closing in headings:
+            problems.append((headings[closing], f"分類「{name}」の本文には、節「{closing}」を書かない"))
+    elif closing in headings:
+        parsed = checkboxes.parse(body)
+        if "error" in parsed:
+            problems.append((headings[closing], parsed["error"]))
+        elif not parsed["items"]:
+            problems.append((headings[closing], f"節「{closing}」にチェックボックスが無い"))
+    return problems
+
+
 def parse_items(text, repo):
     """計画案の本文から節「作る Issue」を読む。repo は #番号 の参照を解決するリポジトリ (owner/repo)。
 
@@ -112,7 +140,8 @@ def parse_items(text, repo):
             if key in seen:
                 error(i, f"キー {key} が 2 回ある (行 {seen[key]})")
             seen.setdefault(key, i + 1)
-            item = {"key": key, "title": m.group("title").strip(), "line": i + 1, "fields": {}, "body": None}
+            item = {"key": key, "title": m.group("title").strip(), "line": i + 1, "fields": {}, "body": None,
+                    "body_index": None}
             items.append(item)
             i += 1
             continue
@@ -129,6 +158,7 @@ def parse_items(text, repo):
                          f"本文の中に {BODY_CLOSE} で始まる行がある)")
                 return {"items": [], "errors": errors}
             item["body"] = "\n".join(lines[i + 1:close])
+            item["body_index"] = i + 1
             i = close + 1
             continue
         fm = _FIELD_RE.match(line)
@@ -169,6 +199,10 @@ def parse_items(text, repo):
             error(index, f"分類: 分類の名前ではない: {value} (分類: {'・'.join(names)})")
         if out["category"] == "release":
             error(index, "分類: リリース Issue は、スキル release-plan が作る (この計画案からは作らない)")
+        elif out["category"]:
+            for offset, problem in check_body(out["category"], item["body"]):
+                where = item["line"] - 1 if offset is None else item["body_index"] + offset - 1
+                error(where, f"Issue {item['key']}: {problem}")
         index, value = item["fields"]["親 Issue"]
         if value != NONE_VALUE:
             ref, problem = _parse_issue_ref(value, repo)
