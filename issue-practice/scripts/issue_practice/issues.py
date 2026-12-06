@@ -11,6 +11,7 @@ blocked by を GitHub の今の状態と比べ、足りないものだけを設�
 関数は、解析できた値の辞書か、理由を持つ辞書を返す。例外は送出しない (計画案のファイルを開けないときの OSError を除く)。
 """
 
+import json
 import os
 import re
 
@@ -246,11 +247,11 @@ def fetch_ref(ref):
     return data, failure
 
 
-RELATION_FIELDS = "number,url,state,milestone,labels,parent,blockedBy"
+RELATION_FIELDS = "number,url,state,milestone,labels,parent,blockedBy,issueType"
 
 
 def fetch_relations(url):
-    """作り済みの Issue のマイルストーン・ラベル・親 Issue・blocked by を読む。"""
+    """作り済みの Issue のマイルストーン・ラベル・親 Issue・blocked by・Issue type を読む。"""
     data, failure = _json(gh.run(["issue", "view", url, "--json", RELATION_FIELDS], expect_json=True),
                           lambda d: isinstance(d, dict) and isinstance(d.get("url"), str), "応答に url が無い")
     if failure:
@@ -260,8 +261,40 @@ def fetch_relations(url):
             "milestone": (data.get("milestone") or {}).get("title"),
             "labels": [label.get("name") for label in data.get("labels") or [] if isinstance(label, dict)],
             "parent": (data.get("parent") or {}).get("url"),
-            "blocked_by": [node.get("url") for node in blocked if isinstance(node, dict)]}, None
+            "blocked_by": [node.get("url") for node in blocked if isinstance(node, dict)],
+            "issue_type": (data.get("issueType") or {}).get("name")}, None
 
+
+# リポジトリで使える Issue type を読む GraphQL。偽の gh は操作名 RepositoryIssueTypes で識別する
+ISSUE_TYPES_QUERY = ("query RepositoryIssueTypes($owner: String!, $name: String!) {"
+                     " repository(owner: $owner, name: $name) {"
+                     " issueTypes(first: 100) { totalCount nodes { name isEnabled } } } }")
+
+
+def _issue_type_nodes(data):
+    """GraphQL の応答から Issue type の配列を取り出す。形が違うか、すべてを読めていなければ None。"""
+    try:
+        types = data["data"]["repository"]["issueTypes"]
+        nodes, total = types["nodes"], types["totalCount"]
+    except (KeyError, TypeError):
+        return None
+    return nodes if isinstance(nodes, list) and total == len(nodes) else None
+
+
+def fetch_issue_types(repo):
+    """リポジトリで使える (有効な) Issue type の名前の集合を読む。
+
+    最初の 100 件までを読む。totalCount が読めた件数と違えば、すべては読めていないので gh の失敗として扱う。
+    """
+    owner, name = repo.split("/", 1)
+    body = json.dumps({"query": ISSUE_TYPES_QUERY, "variables": {"owner": owner, "name": name}})
+    data, failure = _json(gh.run(["api", "graphql", "--input", "-"], stdin=body, expect_json=True),
+                          lambda d: _issue_type_nodes(d) is not None,
+                          "応答に repository.issueTypes が無いか、Issue type をすべては読めていない (totalCount と件数が違う)")
+    if failure:
+        return None, failure
+    return {node["name"] for node in _issue_type_nodes(data)
+            if isinstance(node, dict) and isinstance(node.get("name"), str) and node.get("isEnabled") is True}, None
 
 def observe(repo, items):
     """計画案の Issue に関わる GitHub の今の状態を読む。返り値は (状態の辞書, None) か (None, 失敗した gh の結果)。"""

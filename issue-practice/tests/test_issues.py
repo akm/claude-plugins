@@ -4,13 +4,14 @@
 偽の gh (ファイル `issue-practice/tests/fake-gh`) で、リポジトリのラベル・マイルストーン・Issue を返す。
 """
 
+import json
 import os
 import re
 import unittest
 
 from fakegh_case import HERE, FakeGhCase, fixture, fixture_json
 
-from issue_practice import issues  # noqa: E402
+from issue_practice import gh, issues  # noqa: E402
 
 REPO = "o/r"
 LOGIN = "akm"
@@ -293,6 +294,49 @@ class IssuesCreateTest(IssuesCliCase):
         self.assertFalse([a for a in self.recorded() if a[:2] == ["issue", "comment"]], "approval の記録を二重に書かない")
 
 
+class IssueTypeReadTest(FakeGhCase):
+    """リポジトリで使える Issue type と、作り済みの Issue の Issue type を読むこと。"""
+
+    def issue_types(self, stdout):
+        self.responses([{"prefix": ["api", "graphql"], "substring": "RepositoryIssueTypes", "stdout": stdout}])
+
+    def test_reads_enabled_issue_types(self):
+        self.issue_types({"fixture": "sandbox2-issue-types"})
+        names, failure = issues.fetch_issue_types("akm/issue-practice-sandbox2")
+        self.assertIsNone(failure)
+        self.assertEqual(names, {"Task", "Bug", "Feature", "Problem", "Request", "Question", "Research", "Maintenance",
+                                 "Fix", "Release", "Plan", "Record"})
+        body = json.loads(self.recorded_full()[0]["stdin"])
+        self.assertEqual(body["variables"], {"owner": "akm", "name": "issue-practice-sandbox2"})
+
+    def test_disabled_issue_type_is_not_usable(self):
+        self.issue_types({"data": {"repository": {"issueTypes": {"totalCount": 2, "nodes": [
+            {"name": "Bug", "isEnabled": True}, {"name": "Plan", "isEnabled": False}]}}}})
+        names, failure = issues.fetch_issue_types(REPO)
+        self.assertIsNone(failure)
+        self.assertEqual(names, {"Bug"})
+
+    def test_partial_list_is_failure(self):
+        self.issue_types({"data": {"repository": {"issueTypes": {"totalCount": 101, "nodes": [
+            {"name": "Bug", "isEnabled": True}]}}}})
+        names, failure = issues.fetch_issue_types(REPO)
+        self.assertIsNone(names)
+        self.assertIn("すべては読めていない", failure["json_error"])
+
+    def test_gh_failure(self):
+        os.environ["FAKE_GH_MODE"] = "network"
+        names, failure = issues.fetch_issue_types(REPO)
+        self.assertIsNone(names)
+        self.assertTrue(gh.failed(failure))
+
+    def test_relations_issue_type(self):
+        for name, expected in (("sandbox2-issue-view-type", "Request"), ("sandbox2-issue-view-no-type", None)):
+            with self.subTest(name):
+                self.responses([{"prefix": ["issue", "view"], "stdout": {"fixture": name}}])
+                relations, failure = issues.fetch_relations("https://github.com/akm/issue-practice-sandbox2/issues/3")
+                self.assertIsNone(failure)
+                self.assertEqual(relations["issue_type"], expected)
+
 class SandboxFixtureTest(unittest.TestCase):
     """確認用のリポジトリで取った固定データの形が、モジュールが読む形と合うこと。"""
 
@@ -301,8 +345,10 @@ class SandboxFixtureTest(unittest.TestCase):
 
     def test_relations_shape(self):
         data = fixture_json("sandbox-issue-view-relations")
-        self.assertEqual(issues.RELATION_FIELDS.split(","), [k for k in ("number", "url", "state", "milestone", "labels",
-                                                                          "parent", "blockedBy") if k in data])
+        # この固定データは、RELATION_FIELDS に issueType を足す前に取った。issueType の形は、クラス IssueTypeReadTest が
+        # 固定データ sandbox2-issue-view-type で確認する
+        self.assertEqual([f for f in issues.RELATION_FIELDS.split(",") if f != "issueType"],
+                         [k for k in ("number", "url", "state", "milestone", "labels", "parent", "blockedBy") if k in data])
         self.assertEqual(data["parent"]["url"], "https://github.com/akm/issue-practice-sandbox/issues/1")
         self.assertEqual([n["url"] for n in data["blockedBy"]["nodes"]], ["https://github.com/akm/issue-practice-sandbox/issues/4"])
 

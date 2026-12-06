@@ -2,11 +2,12 @@
 
 実物の `gh` の出力をコピーしたファイル。偽の `gh` (ファイル `issue-practice/tests/fake-gh`) がモードや応答の指定に従って返し、テストが `gh` の出力の形を確認するのに使う。名前は `<場合>.stdout` と `<場合>.stderr` の組で、標準出力と標準エラー出力をそのまま書いている。
 
-出所は 3 つある。
+出所は 4 つある。
 
 - **issue-dispatch からコピーしたもの**: プラグイン issue-dispatch の固定データ (ディレクトリ `issue-dispatch/tests/fixtures/gh/`) を、そのままコピーした。取った日は 2026-10-21〜22、`gh` は 2.102.0。取り方は、issue-dispatch の固定データの README にある。
 - **このプラグインで取ったもの**: 公開のリポジトリ akm/claude-plugins に対して、読むだけのコマンドで取った。書き込みはしていない。取った日は 2026-11-14、`gh` は 2.103.3。
 - **確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox (公開) で、Issue・マイルストーン・ラベルを実際に作って取った (計画の U2 の手順 1)。名前は `sandbox-` で始まる。取った日は 2026-11-14、`gh` は 2.103.3。マイルストーンと Issue の一覧の応答は、使うキーだけに切り詰めた。
+- **2 つ目の確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox2 (公開) で取った。Issue type を設定した Issue の応答は、Issue #3 に Issue type を設定して取り、取った後に外した。名前は `sandbox2-` で始まる。取った日は 2026-12-06、`gh` は 2.106.0。
 
 | 場合 | コマンド | 終了コード | 出所 |
 | --- | --- | --- | --- |
@@ -48,6 +49,9 @@
 | `sandbox-issue-edit-label-missing` | `gh issue edit 4 --add-label 無いラベル` | 1 | 確認用のリポジトリで取った |
 | `sandbox-issues-open` | `gh api 'repos/…/issues?state=open&per_page=100' --paginate --slurp` (ページの配列。キーを `html_url`・`number`・`title`・`state`・`body`・`created_at`・`updated_at`・`user.login`・`labels[].name`・`milestone` の `number` と `title`・`pull_request.html_url` に切り詰めた) | 0 | 確認用のリポジトリで取った |
 | `sandbox-issue-list-current` | `gh issue list -R akm/issue-practice-sandbox --state open --label current --json number,url,title,body,createdAt --limit 100` (文書 `issue-practice/references/release-plan-table.md` の書式で手で作ったリリース計画 Issue) | 0 | 確認用のリポジトリで取った |
+| `sandbox2-issue-types` | `gh api graphql --input -` (操作名 `RepositoryIssueTypes`。リポジトリで使える Issue type の名前と、有効かどうか) | 0 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-view-type` | `gh issue view 3 -R akm/issue-practice-sandbox2 --json number,url,issueType` (`gh issue edit 3 --type Request` の後。`issueType` は `id`・`name`・`description`・`color`) | 0 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-view-no-type` | 同じコマンドを、Issue type を設定する前に実行した (`issueType` が null) | 0 | 2 つ目の確認用のリポジトリで取った |
 
 ### 確認用のリポジトリで分かった振る舞い
 
