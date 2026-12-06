@@ -11,7 +11,7 @@ import unittest
 
 from fakegh_case import HERE, FakeGhCase, fixture, fixture_json
 
-from issue_practice import categories, gh, issues  # noqa: E402
+from issue_practice import categories, config, gh, issues  # noqa: E402
 
 REPO = "o/r"
 LOGIN = "akm"
@@ -151,11 +151,22 @@ class IssuesCliCase(FakeGhCase):
             f.write(text)
         return path
 
-    def github(self, open_issues=(), relations=None, labels=("bug", "enhancement"), extra=()):
+    def write_config(self, issue_types=None, text=None):
+        """リポジトリのルート (self.root) に設定ファイルを書く。text を渡せば、その文字列をそのまま書く。"""
+        path = config.config_path(self.root)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text if text is not None else json.dumps({"issue_types": issue_types}))
+
+    def github(self, open_issues=(), relations=None, labels=("bug", "enhancement"), extra=(), issue_types=()):
         """リポジトリの今の状態を返す応答を設定する。open_issues は作り済みの Issue (番号, キー) の配列、
-        relations は作り済みの Issue の番号から関係 (milestone・labels・parent・blockedBy) への辞書。extra は先頭に足す応答。"""
+        relations は作り済みの Issue の番号から関係 (milestone・labels・parent・blockedBy・issueType) への辞書。
+        extra は先頭に足す応答。issue_types はリポジトリで使える Issue type の名前。"""
         relations = relations or {}
         entries = list(extra)
+        entries.append({"prefix": ["api", "graphql"], "substring": "RepositoryIssueTypes", "stdout": {
+            "data": {"repository": {"issueTypes": {"totalCount": len(issue_types),
+                                                    "nodes": [{"name": n, "isEnabled": True} for n in issue_types]}}}}})
         entries += [
             {"prefix": ["label", "list"], "stdout": [{"name": n} for n in labels]},
             {"prefix": ["api", f"repos/{REPO}/milestones?state=open&per_page=100"], "stdout": [[
@@ -172,7 +183,8 @@ class IssuesCliCase(FakeGhCase):
             entries.append({"prefix": ["issue", "view", url(n)], "stdout": {
                 "number": n, "url": url(n), "state": "OPEN", "milestone": rel.get("milestone"),
                 "labels": [{"name": l} for l in rel.get("labels", [])], "parent": rel.get("parent"),
-                "blockedBy": {"nodes": [{"url": u} for u in rel.get("blockedBy", [])], "totalCount": 0}}})
+                "blockedBy": {"nodes": [{"url": u} for u in rel.get("blockedBy", [])], "totalCount": 0},
+                "issueType": {"name": rel["issueType"]} if rel.get("issueType") else None}})
         for n, state in ((239, "OPEN"), (12, "OPEN"), (13, "CLOSED")):
             entries.append({"prefix": ["issue", "view", str(n), "-R", REPO],
                             "stdout": {"number": n, "url": url(n), "state": state, "title": f"#{n}"}})
@@ -198,7 +210,7 @@ class IssuesPlanTest(IssuesCliCase):
     def test_three_items(self):
         path = self.write_draft(draft_text(*THREE))
         self.github(labels=("bug",))
-        code, out, err = self.cli("issues", "plan", path, "--repo", REPO)
+        code, out, err = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(out["errors"], [])
         self.assertEqual([i["key"] for i in out["items"]], ["a", "b", "c"])
@@ -217,7 +229,7 @@ class IssuesPlanTest(IssuesCliCase):
     def test_pull_request_dependency_is_only_in_body(self):
         path = self.write_draft(draft_text(THREE[1]))
         self.github()
-        code, out, err = self.cli("issues", "plan", path, "--repo", REPO)
+        code, out, err = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertNotIn("add-blocked-by", [a["action"] for a in out["items"][0]["actions"]],
                          "依存先が PR なら blocked by を設定しない (本文の節「依存先」だけに書く)")
@@ -233,32 +245,32 @@ class IssuesPlanTest(IssuesCliCase):
             with self.subTest(name):
                 path = self.write_draft(draft_text(section))
                 self.github()
-                code, out, _ = self.cli("issues", "plan", path, "--repo", REPO)
+                code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
                 self.assertEqual(code, 3)
                 self.assertEqual(out["errors"][0]["line"], 9, "誤りに、計画案の Issue の見出しの行番号を付ける")
 
     def test_form_error_runs_no_gh(self):
         path = self.write_draft(draft_text("### a: x\n\n- 分類: タスク\n- 親 Issue: なし\n"))
-        code, out, _ = self.cli("issues", "plan", path, "--repo", REPO)
+        code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertTrue(out["errors"])
         self.assertTrue(all(e["line"] for e in out["errors"]))
         self.assertEqual(self.recorded(), [], "計画案の形が違えば gh を実行しない")
-        code, out, _ = self.cli("issues", "create", path, "--repo", REPO)
+        code, out, _ = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertEqual(self.recorded(), [], "実行するときも、形が違えば何も作らない")
 
     def test_existing_issue_with_other_parent_is_error(self):
         path = self.write_draft(draft_text(THREE[1]))
         self.github(open_issues=[(101, "b")], relations={101: {"parent": {"url": url(300)}}})
-        code, out, _ = self.cli("issues", "plan", path, "--repo", REPO)
+        code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertIn("別の親 Issue", out["errors"][0]["message"])
 
     def test_gh_failure(self):
         path = self.write_draft(draft_text(*THREE))
         os.environ["FAKE_GH_MODE"] = "auth_expired"
-        code, out, _ = self.cli("issues", "plan", path, "--repo", REPO)
+        code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 4)
         self.assertEqual(out["gh_error"]["failure"], "auth")
 
@@ -269,7 +281,7 @@ class IssuesCreateTest(IssuesCliCase):
         path = self.write_draft(draft_text(*THREE))
         self.github(labels=("bug",), extra=[self.create_ok("一つ目", 101), self.create_ok("二つ目", 102),
                                             self.create_ok("三つ目", 103)])
-        code, out, err = self.cli("issues", "create", path, "--repo", REPO)
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(out["issues"], [{"key": "a", "url": url(101)}, {"key": "b", "url": url(102)},
                                          {"key": "c", "url": url(103)}])
@@ -292,7 +304,7 @@ class IssuesCreateTest(IssuesCliCase):
                    "once": True}
         self.github(extra=[self.create_ok("一つ目", 101), self.create_ok("二つ目", 102), failing],
                     labels=("bug", "no-release"))
-        code, out, _ = self.cli("issues", "create", path, "--repo", REPO)
+        code, out, _ = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 4)
         self.assertEqual([d["key"] for d in out["done"] if d["action"] == "create"], ["a", "b"])
         self.assertEqual(len(self.creates()), 3)
@@ -303,7 +315,7 @@ class IssuesCreateTest(IssuesCliCase):
                                      "parent": {"url": url(239)}, "blockedBy": [url(12)]},
                                102: {"parent": {"url": url(239)}}},
                     extra=[self.create_ok("三つ目", 103)], labels=("bug", "no-release"))
-        code, out, err = self.cli("issues", "create", path, "--repo", REPO)
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(len(self.creates()), 1, "やり直しでは、作り済みの 2 件を作らない")
         self.assertIn("三つ目", self.creates()[0])
@@ -315,11 +327,11 @@ class IssuesCreateTest(IssuesCliCase):
         self.github(extra=[self.create_ok("二つ目", 102),
                            {"prefix": ["issue", "edit"], "contains": ["--parent"], "exit": 1,
                             "stderr": "GraphQL: Something went wrong\n", "once": True}])
-        code, out, _ = self.cli("issues", "create", path, "--repo", REPO)
+        code, out, _ = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 4)
         os.remove(self.args_file)
         self.github(open_issues=[(102, "b")], relations={102: {}})
-        code, out, err = self.cli("issues", "create", path, "--repo", REPO)
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.creates(), [], "Issue は作らない")
         self.assertEqual(self.edits(), [["issue", "edit", url(102), "--parent", url(239)]], "親 Issue だけを設定する")
@@ -327,7 +339,7 @@ class IssuesCreateTest(IssuesCliCase):
     def test_existing_issue_gets_missing_settings(self):
         path = self.write_draft(draft_text(THREE[0]))
         self.github(open_issues=[(101, "a")], relations={101: {"labels": [], "parent": {"url": url(239)}}})
-        code, out, err = self.cli("issues", "create", path, "--repo", REPO)
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.edits(), [["issue", "edit", url(101), "--milestone", "R5 (確認用のリリース)"],
                                         ["issue", "edit", url(101), "--add-label", "bug"],
@@ -342,7 +354,7 @@ class IssuesCreateTest(IssuesCliCase):
                                {"id": 1, "html_url": url(103) + "#issuecomment-1", "created_at": "x", "updated_at": "x",
                                 "body": approval + "\n\n本文", "user": {"login": LOGIN}}]]}],
                     labels=("no-release",))
-        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--record-approval")
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root, "--record-approval")
         self.assertEqual(code, 0, err)
         comments = [r for r in self.recorded_full() if r["args"][:2] == ["issue", "comment"]]
         self.assertEqual(len(comments), 1)
@@ -353,9 +365,104 @@ class IssuesCreateTest(IssuesCliCase):
                     extra=[{"prefix": ["api", f"repos/{REPO}/issues/103/comments"], "stdout": [[
                         {"id": 1, "html_url": url(103) + "#issuecomment-1", "created_at": "x", "updated_at": "x",
                          "body": approval + "\n\n本文", "user": {"login": LOGIN}}]]}], labels=("no-release",))
-        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--record-approval")
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root, "--record-approval")
         self.assertEqual(code, 0, err)
         self.assertFalse([a for a in self.recorded() if a[:2] == ["issue", "comment"]], "approval の記録を二重に書かない")
+
+
+class IssuesIssueTypeTest(IssuesCliCase):
+    """設定ファイルから分類の Issue type を引き、作るときに設定すること (#344)。"""
+
+    def graphql_calls(self):
+        return [a for a in self.recorded() if a[:2] == ["api", "graphql"]]
+
+    def test_plan_shows_issue_type(self):
+        self.write_config({"bug": "Bug"})
+        path = self.write_draft(draft_text(*THREE))
+        self.github(labels=("bug", "no-release"), issue_types=("Bug", "Task"))
+        code, out, err = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 0, err)
+        types = {i["key"]: i["issue_type"] for i in out["items"]}
+        self.assertEqual(types["a"], {"name": "Bug", "reason": None})
+        self.assertEqual(types["b"]["name"], None)
+        self.assertIn("分類「タスク」(task) が無い", types["b"]["reason"], "対応が無ければ設定せず、理由を出す")
+        self.assertEqual([i["actions"][0]["type"] for i in out["items"]], ["Bug", None, None])
+
+    def test_unconfigured_reads_no_issue_types(self):
+        path = self.write_draft(draft_text(THREE[0]))
+        self.github()
+        code, out, err = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["items"][0]["issue_type"]["name"], None)
+        self.assertIn("設定ファイル", out["items"][0]["issue_type"]["reason"])
+        self.assertEqual(self.graphql_calls(), [], "Issue type を設定しないなら、使える Issue type を読まない")
+
+    def test_unusable_issue_type_is_error(self):
+        self.write_config({"bug": "Bug"})
+        path = self.write_draft(draft_text(THREE[0]))
+        self.github(issue_types=("Task",))
+        code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 3)
+        self.assertEqual(out["errors"][0]["line"], 9)
+        self.assertIn("Issue type 'Bug' が、リポジトリで使えない", out["errors"][0]["message"])
+
+    def test_config_error_runs_no_gh(self):
+        self.write_config(text="{")
+        path = self.write_draft(draft_text(THREE[0]))
+        for command in ("plan", "create"):
+            with self.subTest(command):
+                code, out, _ = self.cli("issues", command, path, "--repo", REPO, "--root", self.root)
+                self.assertEqual(code, 3)
+                self.assertEqual(out["errors"][0]["line"], None)
+                self.assertIn("JSON として読めない", out["errors"][0]["message"])
+                self.assertEqual(self.recorded(), [], "設定ファイルに誤りがあれば gh を実行しない")
+
+    def test_create_with_type(self):
+        self.write_config({"bug": "Bug"})
+        path = self.write_draft(draft_text(THREE[0], THREE[1]))
+        self.github(issue_types=("Bug",), extra=[self.create_ok("一つ目", 101), self.create_ok("二つ目", 102)])
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 0, err)
+        creates = self.creates()
+        self.assertEqual(creates[0][creates[0].index("--type"):][:2], ["--type", "Bug"], "作るときに --type を付ける")
+        self.assertNotIn("--type", creates[1], "対応が無い分類では --type を付けない")
+        self.assertFalse([e for e in self.edits() if "--type" in e])
+
+    def test_create_type_failure_is_gh_failure(self):
+        self.write_config({"bug": "Bug"})
+        path = self.write_draft(draft_text(THREE[0]))
+        failing = {"prefix": ["issue", "create"], "exit": 1, "stdout": {"fixture": "sandbox2-issue-create-type-missing"},
+                   "stderr": fixture("sandbox2-issue-create-type-missing", "stderr")}
+        self.github(issue_types=("Bug",), extra=[failing])
+        code, out, _ = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 4)
+        self.assertEqual(out["done"], [], "失敗した gh issue create の出力からは URL を読めないので、done に残らない")
+
+    def test_existing_issue_gets_missing_type(self):
+        self.write_config({"bug": "Bug"})
+        path = self.write_draft(draft_text(THREE[0]))
+        self.github(open_issues=[(101, "a")], issue_types=("Bug",),
+                    relations={101: {"milestone": {"title": "R5 (確認用のリリース)"}, "labels": [],
+                                     "parent": {"url": url(239)}, "blockedBy": [url(12)]}})
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.edits(), [["issue", "edit", url(101), "--add-label", "bug"],
+                                        ["issue", "edit", url(101), "--type", "Bug"]])
+
+    def test_existing_issue_type(self):
+        cases = {"同じ Issue type": ("Bug", 0), "別の Issue type": ("Task", 3)}
+        for name, (now, code_expected) in cases.items():
+            with self.subTest(name):
+                self.write_config({"bug": "Bug"})
+                path = self.write_draft(draft_text(THREE[0]))
+                self.github(open_issues=[(101, "a")], issue_types=("Bug", "Task"),
+                            relations={101: {"milestone": {"title": "R5 (確認用のリリース)"}, "labels": ["bug"],
+                                             "parent": {"url": url(239)}, "blockedBy": [url(12)], "issueType": now}})
+                code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
+                self.assertEqual(code, code_expected)
+                self.assertEqual(out["items"][0]["actions"], [], "Issue type を上書きしない")
+                if code_expected:
+                    self.assertIn("別の Issue type 'Task'", out["errors"][0]["message"])
 
 
 class IssueTypeReadTest(FakeGhCase):
@@ -415,6 +522,16 @@ class SandboxFixtureTest(unittest.TestCase):
                          [k for k in ("number", "url", "state", "milestone", "labels", "parent", "blockedBy") if k in data])
         self.assertEqual(data["parent"]["url"], "https://github.com/akm/issue-practice-sandbox/issues/1")
         self.assertEqual([n["url"] for n in data["blockedBy"]["nodes"]], ["https://github.com/akm/issue-practice-sandbox/issues/4"])
+
+    def test_issue_type_write_outputs(self):
+        sandbox2 = "https://github.com/akm/issue-practice-sandbox2/issues"
+        self.assertEqual(fixture("sandbox2-issue-create-type").strip(), f"{sandbox2}/36")
+        self.assertEqual(fixture("sandbox2-issue-create-type-missing"), "", "無い Issue type では、作った Issue の URL を出さない")
+        self.assertTrue(fixture("sandbox2-issue-create-type-missing", "stderr").startswith('type "無い名前" not found'))
+        for name in ("sandbox2-issue-edit-type", "sandbox2-issue-edit-type-replace"):
+            self.assertEqual(fixture(name).strip(), f"{sandbox2}/3", name)
+        self.assertEqual(fixture("sandbox2-issue-edit-type-missing", "stderr"),
+                         fixture("sandbox2-issue-create-type-missing", "stderr"))
 
     def test_open_issues_shape(self):
         pages = fixture_json("sandbox-issues-open")

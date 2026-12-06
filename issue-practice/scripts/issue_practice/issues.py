@@ -15,7 +15,7 @@ import json
 import os
 import re
 
-from issue_practice import bodies, categories, checkboxes, draft, gh, records, refs, releaseplan
+from issue_practice import bodies, categories, checkboxes, config, draft, gh, records, refs, releaseplan
 
 SECTION_TITLE = "作る Issue"
 FIELDS = ("分類", "親 Issue", "依存先の Issue", "この Issue を依存先とする Issue", "マイルストーン", "ラベル")
@@ -354,8 +354,12 @@ def fetch_issue_types(repo):
     return {node["name"] for node in _issue_type_nodes(data)
             if isinstance(node, dict) and isinstance(node.get("name"), str) and node.get("isEnabled") is True}, None
 
-def observe(repo, items):
-    """計画案の Issue に関わる GitHub の今の状態を読む。返り値は (状態の辞書, None) か (None, 失敗した gh の結果)。"""
+def observe(repo, items, loaded):
+    """計画案の Issue に関わる GitHub の今の状態を読む。返り値は (状態の辞書, None) か (None, 失敗した gh の結果)。
+
+    loaded は設定 (config.load の結果)。設定から Issue type を引く Issue があるときだけ、リポジトリで使える Issue type を
+    読む (状態の issue_types。読まなければ空の集合)。
+    """
     labels, failure = fetch_labels(repo)
     if failure:
         return None, failure
@@ -374,19 +378,25 @@ def observe(repo, items):
     open_issues, failure = fetch_open_issues(repo)
     if failure:
         return None, failure
+    issue_types = set()
+    if any(config.issue_type(loaded, item["category"])[0] is not None for item in items):
+        issue_types, failure = fetch_issue_types(repo)
+        if failure:
+            return None, failure
     return {"labels": labels, "milestones": {m.get("title") for m in milestones}, "referenced": referenced,
-            "open_issues": open_issues}, None
+            "open_issues": open_issues, "issue_types": issue_types}, None
 
 
 def _same_url(a, b):
     return (a or "").rstrip("/").lower() == (b or "").rstrip("/").lower()
 
 
-def build(items, state, file_name):
+def build(items, state, file_name, loaded):
     """「示す」の一覧を作る。返り値は ({"labels_to_create", "items", "errors"}, None) か (None, 失敗した gh の結果)。
 
-    items の要素は {"key", "title", "line", "issue" (作り済みなら {"number", "url"}、無ければ None), "actions"}。
-    作り済みの Issue があれば、その関係 (マイルストーン・ラベル・親 Issue・blocked by) を gh で読む。
+    items の要素は {"key", "title", "line", "issue" (作り済みなら {"number", "url"}、無ければ None), "issue_type",
+    "actions"}。issue_type は設定 loaded から引いた {"name", "reason"} で、設定しないときは name が None で reason が理由。
+    作り済みの Issue があれば、その関係 (マイルストーン・ラベル・Issue type・親 Issue・blocked by) を gh で読む。
     """
     errors, labels_to_create, out = [], [], []
 
@@ -413,9 +423,14 @@ def build(items, state, file_name):
             elif data.get("state") != "OPEN":
                 error(item, f"{role} {ref['key']} が閉じている")
             ref["url"] = data["url"]
+        type_name, type_reason = config.issue_type(loaded, item["category"])
+        if type_name is not None and type_name not in state["issue_types"]:
+            error(item, f"分類「{dict(categories.CATEGORIES)[item['category']]}」の Issue type {type_name!r} が、"
+                        f"リポジトリで使えない (無いか、有効ではない)")
         existing = [i for i in state["open_issues"]
                     if created_from(i.get("body")) == {"draft": file_name, "key": item["key"]}]
-        entry = {"key": item["key"], "title": item["title"], "line": item["line"], "issue": None, "actions": []}
+        entry = {"key": item["key"], "title": item["title"], "line": item["line"], "issue": None,
+                 "issue_type": {"name": type_name, "reason": type_reason}, "actions": []}
         out.append(entry)
         if len(existing) > 1:
             error(item, "同じ created-from の行を持つ開いた Issue が複数ある ("
@@ -425,7 +440,7 @@ def build(items, state, file_name):
         blocker_urls = [ref["url"] for ref in item["blocked_by"]]
         if not existing:
             entry["actions"].append({"action": "create", "title": item["title"], "milestone": item["milestone"],
-                                     "labels": item["labels"]})
+                                     "labels": item["labels"], "type": type_name})
             if parent_url:
                 entry["actions"].append({"action": "set-parent", "parent": parent_url})
             if blocker_urls:
@@ -444,6 +459,11 @@ def build(items, state, file_name):
         missing_labels = [l for l in item["labels"] if l.lower() not in {n.lower() for n in now["labels"]}]
         if missing_labels:
             entry["actions"].append({"action": "add-labels", "labels": missing_labels})
+        if type_name is not None and now["issue_type"] != type_name:
+            if now["issue_type"]:
+                error(item, f"作り済みの Issue に別の Issue type {now['issue_type']!r} が設定されている (上書きしない)")
+            else:
+                entry["actions"].append({"action": "set-type", "type": type_name})
         if parent_url and not _same_url(now["parent"], parent_url):
             if now["parent"]:
                 error(item, f"作り済みの Issue に別の親 Issue {now['parent']} が設定されている (上書きしない)")
@@ -455,17 +475,22 @@ def build(items, state, file_name):
     return {"labels_to_create": labels_to_create, "items": out, "errors": errors}, None
 
 
-def plan(path, repo):
-    """「示す」。返り値は {"status": "ok" | "unsatisfied" | "gh_failed", "draft", "repo", "labels_to_create", "items",
-    "errors"} (gh_failed では "gh_error" も持つ)。"""
+def plan(path, repo, root):
+    """「示す」。root はリポジトリのルートで、設定ファイルを読む。返り値は {"status": "ok" | "unsatisfied" | "gh_failed",
+    "draft", "repo", "labels_to_create", "items", "errors"} (gh_failed では "gh_error" も持つ)。
+
+    計画案の形か設定ファイルに誤りがあれば、gh を実行しない。
+    """
     parsed = read(path, repo)
-    out = {"draft": parsed["file_name"], "repo": repo, "labels_to_create": [], "items": [], "errors": parsed["errors"]}
-    if parsed["errors"]:
+    loaded = config.load(root)
+    errors = parsed["errors"] + [{"line": None, "message": e} for e in loaded.get("errors", [])]
+    out = {"draft": parsed["file_name"], "repo": repo, "labels_to_create": [], "items": [], "errors": errors}
+    if errors:
         return {**out, "status": "unsatisfied"}, parsed
-    state, failure = observe(repo, parsed["items"])
+    state, failure = observe(repo, parsed["items"], loaded)
     if failure:
         return {**out, "status": "gh_failed", "gh_error": failure}, parsed
-    built, failure = build(parsed["items"], state, parsed["file_name"])
+    built, failure = build(parsed["items"], state, parsed["file_name"], loaded)
     if failure:
         return {**out, "status": "gh_failed", "gh_error": failure}, parsed
     out.update(built)
@@ -496,13 +521,13 @@ def _record_approval(url, file_name):
     return True, None
 
 
-def create(path, repo, record_approval=False):
-    """「実行する」。「示す」と同じ一覧を作り、誤りが無ければ書き込む。
+def create(path, repo, root, record_approval=False):
+    """「実行する」。「示す」と同じ一覧を作り、誤りが無ければ書き込む。root は plan と同じ。
 
     返り値は「示す」の辞書に {"done" (行った書き込み {"key", "action", "url"} の配列), "issues" ({"key", "url"} の配列)}
     を足したもの。gh が失敗したら、そこで止めて status を gh_failed にし、それまでに行った書き込みを done に入れる。
     """
-    result, parsed = plan(path, repo)
+    result, parsed = plan(path, repo, root)
     result.update(done=[], issues=[])
     if result["status"] != "ok":
         return result
@@ -529,6 +554,10 @@ def create(path, repo, record_approval=False):
                     args += ["--milestone", item["milestone"]]
                 for label in item["labels"]:
                     args += ["--label", label]
+                if action["type"] is not None:
+                    # --type の設定に失敗すると、終了コードが 1 でも Issue は作られている (固定データの README)。そのときは
+                    # done に残らないが、やり直しで作り済みの Issue として見つかり、Issue type だけを設定する (#344)
+                    args += ["--type", action["type"]]
                 r = gh.run(args, mutation=True, stdin=issue_body(item, parsed["file_name"]))
                 if gh.failed(r):
                     return failed(r)
@@ -540,6 +569,8 @@ def create(path, repo, record_approval=False):
                 r = _edit(url, "--milestone", action["milestone"])
             elif kind == "add-labels":
                 r = _edit(url, *[flag for label in action["labels"] for flag in ("--add-label", label)])
+            elif kind == "set-type":
+                r = _edit(url, "--type", action["type"])
             elif kind == "set-parent":
                 r = _edit(url, "--parent", action["parent"])
             elif kind == "add-blocked-by":

@@ -437,7 +437,9 @@ Issue の本文は、分類ごとのテンプレートの節の見出し (レベ
 - **`issues plan` (示す)**: 計画案と GitHub の今の状態から、行う書き込みの一覧を JSON で出します。GitHub には書き込みません。スキルは、この一覧を利用者に見せて承認を得ます。
 - **`issues create` (実行する)**: 一覧の書き込みを行います。
 
-書き込みが途中で失敗したときは、同じ計画案で `issues create` をやり直せます (計画の R7・KTD5)。やり直しでは、本文の末尾に同じ `created-from` の行を持つ開いた Issue を作り済みとして扱い、作りません。作り済みの Issue についても、マイルストーン・ラベル・親 Issue・blocked by を GitHub の今の状態と比べ、足りないものだけを設定します。今の状態が計画案と違う (別のマイルストーンや別の親 Issue が設定されている) ときは、上書きせずに誤りとして返します。`gh` は、既に別の親 Issue がある Issue に親を設定すると、エラーにせずに親を置き換えるためです (確認用のリポジトリで確認した振る舞い。ファイル `issue-practice/tests/fixtures/gh/README.md`)。
+どちらのサブコマンドも、リポジトリのルートを引数 `--root` で受け取り、設定ファイルを読みます (書き方は [project-config.md](project-config.md))。作る Issue の分類に Issue type の対応があれば、`issues plan` はその Issue type を一覧に入れ、`issues create` は Issue を作るときに設定します。対応が無ければ Issue type を設定せず、設定しない理由を一覧に出します。
+
+書き込みが途中で失敗したときは、同じ計画案で `issues create` をやり直せます (計画の R7・KTD5)。やり直しでは、本文の末尾に同じ `created-from` の行を持つ開いた Issue を作り済みとして扱い、作りません。作り済みの Issue についても、マイルストーン・ラベル・Issue type・親 Issue・blocked by を GitHub の今の状態と比べ、足りないものだけを設定します。今の状態が計画案と違う (別のマイルストーン・別の Issue type・別の親 Issue が設定されている) ときは、上書きせずに誤りとして返します。`gh` は、既に別の Issue type や別の親 Issue がある Issue にそれを設定すると、エラーにせずに置き換えるためです (確認用のリポジトリで確認した振る舞い。ファイル `issue-practice/tests/fixtures/gh/README.md`)。
 
 `issues plan` は、次のときに誤りを返します。
 
@@ -445,6 +447,8 @@ Issue の本文は、分類ごとのテンプレートの節の見出し (レベ
 - マイルストーンが無いか閉じている。
 - ラベルがリポジトリに無い (下の表のラベルを除く)。
 - マイルストーンとラベル `no-release` の両方がある。
+- 分類の Issue type が、リポジトリで使えない (無いか、有効ではない)。
+- 設定ファイルに誤りがある ([project-config.md](project-config.md) の節「誤りとして扱うもの」)。このときは `gh` を実行しません。
 
 ## スキルが作るラベル
 

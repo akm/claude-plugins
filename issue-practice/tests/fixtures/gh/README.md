@@ -7,7 +7,7 @@
 - **issue-dispatch からコピーしたもの**: プラグイン issue-dispatch の固定データ (ディレクトリ `issue-dispatch/tests/fixtures/gh/`) を、そのままコピーした。取った日は 2026-10-21〜22、`gh` は 2.102.0。取り方は、issue-dispatch の固定データの README にある。
 - **このプラグインで取ったもの**: 公開のリポジトリ akm/claude-plugins に対して、読むだけのコマンドで取った。書き込みはしていない。取った日は 2026-11-14、`gh` は 2.103.3。
 - **確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox (公開) で、Issue・マイルストーン・ラベルを実際に作って取った (計画の U2 の手順 1)。名前は `sandbox-` で始まる。取った日は 2026-11-14、`gh` は 2.103.3。マイルストーンと Issue の一覧の応答は、使うキーだけに切り詰めた。
-- **2 つ目の確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox2 (公開) で取った。Issue type を設定した Issue の応答は、Issue #3 に Issue type を設定して取り、取った後に外した。名前は `sandbox2-` で始まる。取った日は 2026-12-06、`gh` は 2.106.0。
+- **2 つ目の確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox2 (公開) で取った。Issue type を設定した Issue の応答は、Issue #3 に Issue type を設定して取り、取った後に外した。Issue type を付けて Issue を作る応答は、Issue #36・#37 を作って取り、取った後に not planned で閉じた。名前は `sandbox2-` で始まる。取った日は 2026-12-06、`gh` は 2.106.0。
 
 | 場合 | コマンド | 終了コード | 出所 |
 | --- | --- | --- | --- |
@@ -52,6 +52,11 @@
 | `sandbox2-issue-types` | `gh api graphql --input -` (操作名 `RepositoryIssueTypes`。リポジトリで使える Issue type の名前と、有効かどうか) | 0 | 2 つ目の確認用のリポジトリで取った |
 | `sandbox2-issue-view-type` | `gh issue view 3 -R akm/issue-practice-sandbox2 --json number,url,issueType` (`gh issue edit 3 --type Request` の後。`issueType` は `id`・`name`・`description`・`color`) | 0 | 2 つ目の確認用のリポジトリで取った |
 | `sandbox2-issue-view-no-type` | 同じコマンドを、Issue type を設定する前に実行した (`issueType` が null) | 0 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-create-type` | `gh issue create -R akm/issue-practice-sandbox2 --type Task --title … --body …` (標準出力は作った Issue の URL) | 0 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-create-type-missing` | `gh issue create … --type 無い名前`。**終了コードは 1 だが、Issue type の無い Issue は作られた** (#37) | 1 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-edit-type` | `gh issue edit 3 -R akm/issue-practice-sandbox2 --type Request` (Issue type の無い Issue に設定する) | 0 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-edit-type-replace` | `gh issue edit 3 … --type Bug` (Issue type が Request の Issue)。エラーにならずに Bug に置き換わる | 0 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-edit-type-missing` | `gh issue edit 3 … --type 無い名前`。Issue type は変わらない | 1 | 2 つ目の確認用のリポジトリで取った |
 
 ### 確認用のリポジトリで分かった振る舞い
 
@@ -61,6 +66,8 @@
 - 同じ親に同じ sub-issue をもう一度足すと、エラーになる (`sandbox-issue-edit-add-sub-issue-duplicate`・`sandbox-issue-edit-parent-same`)。同じ blocked by をもう一度足しても、エラーになる (`sandbox-issue-edit-add-blocked-by-duplicate`)。やり直しのときは、今の状態と比べて足りないものだけを設定する。
 - `gh issue create` に `--blocked-by` を付けて、その設定が失敗すると、終了コードは 1 でも Issue は作られている (`sandbox-issue-create-blocked-by-missing`)。`--milestone` の名前が無いときや閉じているときは、Issue は作られない。そのため、Issue は親と blocked by を付けずに作り、別の `gh issue edit` で設定する。
 - `gh issue view --json subIssues` は sub-issue を最初の 100 件まで、`--json blockedBy` は blocked by の Issue を最初の 50 件まで読む。`GH_DEBUG=api` で見た GraphQL の問い合わせが `subIssues(first:100)`・`blockedBy(first:50)` だった (2026-12-06、`gh` 2.106.0、確認用のリポジトリ akm/issue-practice-sandbox2 で読むだけ)。応答の `totalCount` が読めた件数と違えば、すべては読めていないので、スクリプトは gh の失敗として扱う。
+- **既に Issue type がある Issue に `gh issue edit <Issue> --type <別の名前>` をすると、エラーにならずに Issue type が置き換わる** (`sandbox2-issue-edit-type-replace`)。作り済みの Issue に Issue type を設定する前に、`--json issueType` で今の Issue type を読み、別の Issue type があれば設定しない。
+- `gh issue create` に、リポジトリに無い名前の `--type` を付けると、終了コードは 1 でも Issue は作られている (Issue type は付かない。`sandbox2-issue-create-type-missing`)。スクリプトは、リポジトリで使える Issue type を読んで確認してから、`--type` を付けて作る。確認の後に Issue type が消された場合などに失敗したときは、やり直しで作り済みの Issue として見つけ、Issue type だけを設定する。
 - 閉じた Issue も、親 Issue にできる (`gh issue edit 4 --parent 5` で #5 が閉じていても終了コード 0)。
 - Issue を作った直後に `gh issue list --label <ラベル>` を実行すると、作った Issue が一覧に入らないことがあった (数秒後に実行し直すと入った)。
 - マイルストーンの作成・名前の変更・閉じること・一覧の取得は、`gh api` の REST の API (`repos/<owner>/<repo>/milestones`) でできる。`gh` にはマイルストーンのサブコマンドが無い。
