@@ -298,47 +298,54 @@ func TestFillWithoutMarkersStillInsertsStyle(t *testing.T) {
 // ダークのページで文字が読めなくなることを防ぐため。
 // 色を取らないプロパティを notColorProperties に一覧で持ち、一覧に無いプロパティはすべて色を取りうるものとして扱う
 // (関数 colorProperties)。色を取るプロパティや色の書き方を一覧で持つと、一覧に無い書き方 (カスタムプロパティ・
-// ベンダー接頭辞など) で書いた色が、ダークの指定が無くても検査されないため。同じセレクタの規則が複数あれば、
-// それらのプロパティを合わせて比べる。正規表現 ruleRe は、入れ子の規則とコメントを CSS のとおりには読めず、
-// その後ろに書いた宣言を読まないことがある。diffStyle に入れ子の規則かコメントを足すときは、このテストの規則の
-// 読み方も直す。
+// ベンダー接頭辞など) で書いた色が、ダークの指定が無くても検査されないため。片方のテーマの規則で色を書いた (値が
+// notColorValues に無い) プロパティは、もう片方のテーマの同じセレクタの規則でも宣言されていることを確認する。
+// もう片方の値は、transparent などの notColorValues の値でもよい。同じセレクタの規則が複数あれば、それらの
+// プロパティを合わせて比べる。正規表現 ruleRe は、入れ子の規則とコメントを CSS のとおりには読めず、その後ろに
+// 書いた宣言を読まないことがある。diffStyle に入れ子の規則かコメントを足すときは、このテストの規則の読み方も直す。
 func TestDiffStyleHasDarkColors(t *testing.T) {
 	const darkPrefix = `:root[data-theme="dark"] `
 	css := diffStyle[strings.Index(diffStyle, ">")+1 : strings.Index(diffStyle, "</style>")]
 	ruleRe := regexp.MustCompile(`([^{}]+)\{([^}]*)\}`)
-	light := map[string][]string{}
-	dark := map[string][]string{}
+	light := map[string]ruleProps{}
+	dark := map[string]ruleProps{}
 	for _, m := range ruleRe.FindAllStringSubmatch(css, -1) {
 		sel := strings.TrimSpace(m[1])
 		props := colorProperties(m[2])
 		if s, ok := strings.CutPrefix(sel, darkPrefix); ok {
-			dark[s] = append(dark[s], props...)
-		} else if len(props) > 0 {
-			light[sel] = append(light[sel], props...)
+			dark[s] = dark[s].add(props)
+		} else if len(props.declared) > 0 {
+			light[sel] = light[sel].add(props)
 		}
 	}
-	for _, byTheme := range []map[string][]string{light, dark} {
-		for sel, props := range byTheme {
-			slices.Sort(props)
-			byTheme[sel] = slices.Compact(props)
-		}
+	colored := false
+	for _, l := range light {
+		colored = colored || len(l.colored) > 0
 	}
-	if len(light) == 0 {
+	if !colored {
 		t.Fatalf("色を取りうるプロパティを書いたセレクタが見つからない:\n%s", css)
 	}
-	for sel, props := range light {
-		d, ok := dark[sel]
-		if !ok {
-			t.Errorf("セレクタ %q の、色を取りうるプロパティ %q にダークの指定が無い。色を取らないプロパティなら notColorProperties に足す", sel, props)
+	for sel, l := range light {
+		if len(l.colored) == 0 {
 			continue
 		}
-		if !slices.Equal(props, d) {
-			t.Errorf("セレクタ %q の色を取りうるプロパティが、ライト %q とダーク %q で違う", sel, props, d)
+		d, ok := dark[sel]
+		if !ok {
+			t.Errorf("セレクタ %q の、色を取りうるプロパティ %q にダークの指定が無い。色を取らないプロパティなら notColorProperties に足す", sel, l.colored)
+			continue
+		}
+		if missing := notIn(l.colored, d.declared); len(missing) > 0 {
+			t.Errorf("セレクタ %q の、ライトで色を書いたプロパティ %q が、ダークの指定に無い", sel, missing)
 		}
 	}
-	for sel := range dark {
-		if _, ok := light[sel]; !ok {
+	for sel, d := range dark {
+		l, ok := light[sel]
+		if !ok {
 			t.Errorf("ダークの指定 %q に、対応するライトの指定が無い", sel)
+			continue
+		}
+		if missing := notIn(d.colored, l.declared); len(missing) > 0 {
+			t.Errorf("セレクタ %q の、ダークで色を書いたプロパティ %q が、ライトの指定に無い", sel, missing)
 		}
 	}
 }
@@ -357,10 +364,39 @@ var notColorValues = map[string]bool{
 	"currentcolor": true, "transparent": true, "none": true,
 }
 
-// colorProperties は、規則の本体 (波括弧の中) の宣言のうち、プロパティが notColorProperties に無く、値 (!important を
-// 除いたもの) が notColorValues に無いもののプロパティの名前を、並べ替えて返す。
-func colorProperties(body string) []string {
-	var props []string
+// ruleProps は、規則で宣言したプロパティのうち notColorProperties に無いものの名前 (declared) と、そのうち値に色を
+// 書いたもの (値が notColorValues に無いもの) の名前 (colored)。どちらも並べ替えて、重複を除く。
+type ruleProps struct {
+	colored, declared []string
+}
+
+// add は、同じセレクタの別の規則のプロパティを合わせる。
+func (r ruleProps) add(o ruleProps) ruleProps {
+	return ruleProps{colored: union(r.colored, o.colored), declared: union(r.declared, o.declared)}
+}
+
+// union は、2 つの名前の配列を合わせ、並べ替えて重複を除く。
+func union(a, b []string) []string {
+	s := append(slices.Clone(a), b...)
+	slices.Sort(s)
+	return slices.Compact(s)
+}
+
+// notIn は、names のうち、in に無い名前を返す。
+func notIn(names, in []string) []string {
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(in, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// colorProperties は、規則の本体 (波括弧の中) の宣言のうち、プロパティが notColorProperties に無いものを ruleProps に
+// まとめる。値は、!important を除いてから notColorValues と比べる。
+func colorProperties(body string) ruleProps {
+	var r ruleProps
 	for _, decl := range strings.Split(body, ";") {
 		name, value, ok := strings.Cut(decl, ":")
 		if !ok {
@@ -369,13 +405,15 @@ func colorProperties(body string) []string {
 		name = strings.ToLower(strings.TrimSpace(name))
 		value = strings.ToLower(strings.TrimSpace(value))
 		value = strings.TrimSpace(strings.TrimSuffix(value, "!important"))
-		if notColorProperties[name] || notColorValues[value] {
+		if notColorProperties[name] {
 			continue
 		}
-		props = append(props, name)
+		r.declared = append(r.declared, name)
+		if !notColorValues[value] {
+			r.colored = append(r.colored, name)
+		}
 	}
-	slices.Sort(props)
-	return props
+	return ruleProps{}.add(r)
 }
 
 func TestFillReportsAllErrors(t *testing.T) {
