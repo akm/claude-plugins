@@ -11,7 +11,7 @@ import (
 // data-theme が dark のときに使う (属性の取り決めは、テンプレートの先頭のスクリプトのコメント)。属性が無い
 // ページでは、ライトの色を使う。<mark> の文字の色はブラウザが黒にするので、周りの文字の色に揃える。
 const diffStyle = `<style id="` + styleID + `">
-.rt-diff { border: 1px solid #d0d7de; border-radius: 6px; margin: 0.5rem 0; overflow: auto; }
+.rt-diff { border-width: 1px; border-style: solid; border-color: #d0d7de; border-radius: 6px; margin: 0.5rem 0; overflow: auto; }
 .rt-diff pre { margin: 0; padding: 0.5rem 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
                white-space: pre-wrap; overflow-wrap: anywhere; }
 .rt-diff span { display: block; padding: 0 0.75rem; min-height: 1.5em; }

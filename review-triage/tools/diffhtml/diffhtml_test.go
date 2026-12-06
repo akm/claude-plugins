@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -291,57 +292,56 @@ func TestFillWithoutMarkersStillInsertsStyle(t *testing.T) {
 	}
 }
 
-// TestDiffStyleHasDarkColors は、色を指定したセレクタのすべてに、ライトとダークの両方の色の指定があることを
+// TestDiffStyleHasDarkColors は、色を取りうるプロパティを書いたセレクタのすべてに、ライトとダークの両方の指定があることを
 // 確認する。ダークの指定は、mermaid-preview のテンプレートが <html> に付ける属性 data-theme が dark のときだけ
 // 適用されるように、:root[data-theme="dark"] を前に付けて書く。色分けにクラスを足したときに、ダークの色を書き忘れて、
 // ダークのページで文字が読めなくなることを防ぐため。
-// 色の指定は、値の書き方 (16 進表記・名前付きの色・hsl() など) ではなく、宣言のプロパティで判別する (関数 hasColor)。
-// 値の書き方で判別すると、判別の対象に無い書き方で書いた色が、ダークの指定が無くても検査されないため。
+// 色を取らないプロパティを notColorProperties に一覧で持ち、一覧に無いプロパティはすべて色を取りうるものとして扱う
+// (関数 colorProperties)。色を取るプロパティや色の書き方を一覧で持つと、一覧に無い書き方 (カスタムプロパティ・
+// ベンダー接頭辞など) で書いた色が、ダークの指定が無くても検査されないため。正規表現 ruleRe は、入れ子の規則と
+// コメントを CSS のとおりには読めず、その後ろに書いた宣言を読まないことがある。diffStyle に入れ子の規則か
+// コメントを足すときは、このテストの規則の読み方も直す。
 func TestDiffStyleHasDarkColors(t *testing.T) {
 	const darkPrefix = `:root[data-theme="dark"] `
 	css := diffStyle[strings.Index(diffStyle, ">")+1 : strings.Index(diffStyle, "</style>")]
-	// 規則を読む正規表現は、波括弧が入れ子になる規則 (@media など) を正しく読めない
-	if strings.Contains(css, "@") {
-		t.Fatalf("diffStyle に @ がある。@media などの入れ子の規則を足したなら、このテストの規則の読み方も直す:\n%s", css)
-	}
 	ruleRe := regexp.MustCompile(`([^{}]+)\{([^}]*)\}`)
-	light := map[string]bool{}
-	dark := map[string]bool{}
+	light := map[string][]string{}
+	dark := map[string][]string{}
 	for _, m := range ruleRe.FindAllStringSubmatch(css, -1) {
-		if !hasColor(m[2]) {
-			continue
-		}
 		sel := strings.TrimSpace(m[1])
+		props := colorProperties(m[2])
 		if s, ok := strings.CutPrefix(sel, darkPrefix); ok {
-			dark[s] = true
-		} else {
-			light[sel] = true
+			dark[s] = props
+		} else if len(props) > 0 {
+			light[sel] = props
 		}
 	}
 	if len(light) == 0 {
-		t.Fatalf("色を指定したセレクタが見つからない:\n%s", css)
+		t.Fatalf("色を取りうるプロパティを書いたセレクタが見つからない:\n%s", css)
 	}
-	for sel := range light {
-		if !dark[sel] {
-			t.Errorf("セレクタ %q にダークの色の指定が無い", sel)
+	for sel, props := range light {
+		d, ok := dark[sel]
+		if !ok {
+			t.Errorf("セレクタ %q の、色を取りうるプロパティ %q にダークの指定が無い。色を取らないプロパティなら notColorProperties に足す", sel, props)
+			continue
+		}
+		if !slices.Equal(props, d) {
+			t.Errorf("セレクタ %q の色を取りうるプロパティが、ライト %q とダーク %q で違う", sel, props, d)
 		}
 	}
 	for sel := range dark {
-		if !light[sel] {
-			t.Errorf("ダークの色の指定 %q に、対応するライトの色の指定が無い", sel)
+		if _, ok := light[sel]; !ok {
+			t.Errorf("ダークの指定 %q に、対応するライトの指定が無い", sel)
 		}
 	}
 }
 
-// colorShorthands は、名前が color ではなく、名前の末尾も -color ではないが、値に色を書けるプロパティ。
-// filter の drop-shadow() のように、色以外の値でも使うことが多い関数の中に色を書くプロパティは含めない。
-var colorShorthands = map[string]bool{
-	"background": true, "background-image": true,
-	"border": true, "border-top": true, "border-right": true, "border-bottom": true, "border-left": true,
-	"border-block": true, "border-block-start": true, "border-block-end": true,
-	"border-inline": true, "border-inline-start": true, "border-inline-end": true, "border-image": true,
-	"outline": true, "box-shadow": true, "text-shadow": true, "text-decoration": true, "text-emphasis": true,
-	"column-rule": true, "caret": true, "fill": true, "stroke": true,
+// notColorProperties は、値に色を書けないプロパティ。diffStyle が使うものだけを持つ。色を書けないプロパティを
+// diffStyle に足したら、ここにも足す。
+var notColorProperties = map[string]bool{
+	"border-radius": true, "border-width": true, "border-style": true, "margin": true, "padding": true,
+	"overflow": true, "overflow-wrap": true, "white-space": true, "font": true, "font-weight": true,
+	"display": true, "min-height": true,
 }
 
 // notColorValues は、色を取るプロパティに書いても、ライトとダークで分ける色にならない値。
@@ -350,9 +350,10 @@ var notColorValues = map[string]bool{
 	"currentcolor": true, "transparent": true, "none": true,
 }
 
-// hasColor は、規則の本体 (波括弧の中) の宣言のどれかが、色を取るプロパティに、notColorValues に無い値を
-// 書いているかを返す。
-func hasColor(body string) bool {
+// colorProperties は、規則の本体 (波括弧の中) の宣言のうち、プロパティが notColorProperties に無く、値 (!important を
+// 除いたもの) が notColorValues に無いもののプロパティの名前を、並べ替えて返す。
+func colorProperties(body string) []string {
+	var props []string
 	for _, decl := range strings.Split(body, ";") {
 		name, value, ok := strings.Cut(decl, ":")
 		if !ok {
@@ -360,12 +361,14 @@ func hasColor(body string) bool {
 		}
 		name = strings.ToLower(strings.TrimSpace(name))
 		value = strings.ToLower(strings.TrimSpace(value))
-		colorProperty := name == "color" || strings.HasSuffix(name, "-color") || colorShorthands[name]
-		if colorProperty && !notColorValues[value] {
-			return true
+		value = strings.TrimSpace(strings.TrimSuffix(value, "!important"))
+		if notColorProperties[name] || notColorValues[value] {
+			continue
 		}
+		props = append(props, name)
 	}
-	return false
+	slices.Sort(props)
+	return props
 }
 
 func TestFillReportsAllErrors(t *testing.T) {
