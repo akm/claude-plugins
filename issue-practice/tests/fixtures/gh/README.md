@@ -56,6 +56,7 @@
 - **既に別の親 Issue がある Issue に `gh issue edit <子> --parent <別の親>` か `gh issue edit <別の親> --add-sub-issue <子>` をすると、エラーにならずに親が置き換わる** (終了コード 0)。親を設定する前に、`--json parent` で今の親を読み、別の親があれば設定しない。
 - 同じ親に同じ sub-issue をもう一度足すと、エラーになる (`sandbox-issue-edit-add-sub-issue-duplicate`・`sandbox-issue-edit-parent-same`)。同じ blocked by をもう一度足しても、エラーになる (`sandbox-issue-edit-add-blocked-by-duplicate`)。やり直しのときは、今の状態と比べて足りないものだけを設定する。
 - `gh issue create` に `--blocked-by` を付けて、その設定が失敗すると、終了コードは 1 でも Issue は作られている (`sandbox-issue-create-blocked-by-missing`)。`--milestone` の名前が無いときや閉じているときは、Issue は作られない。そのため、Issue は親と blocked by を付けずに作り、別の `gh issue edit` で設定する。
+- `gh issue view --json subIssues` は sub-issue を最初の 100 件まで、`--json blockedBy` は blocked by の Issue を最初の 50 件まで読む。`GH_DEBUG=api` で見た GraphQL の問い合わせが `subIssues(first:100)`・`blockedBy(first:50)` だった (2026-12-06、`gh` 2.106.0、確認用のリポジトリ akm/issue-practice-sandbox2 で読むだけ)。応答の `totalCount` が読めた件数と違えば、すべては読めていないので、スクリプトは gh の失敗として扱う。
 - 閉じた Issue も、親 Issue にできる (`gh issue edit 4 --parent 5` で #5 が閉じていても終了コード 0)。
 - Issue を作った直後に `gh issue list --label <ラベル>` を実行すると、作った Issue が一覧に入らないことがあった (数秒後に実行し直すと入った)。
 - マイルストーンの作成・名前の変更・閉じること・一覧の取得は、`gh api` の REST の API (`repos/<owner>/<repo>/milestones`) でできる。`gh` にはマイルストーンのサブコマンドが無い。

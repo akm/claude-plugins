@@ -99,8 +99,9 @@ class FakeGitHub:
                 "milestone": {"number": milestone["number"], "title": milestone["title"], "description": milestone["description"],
                               "dueOn": None} if milestone else None,
                 "labels": [{"name": name} for name in issue["labels"]],
-                "blockedBy": {"nodes": [self._node(n) for n in issue["blocked_by"]]},
-                "blocking": {"nodes": [self._node(n) for n in issue["blocking"]]}, "parent": None}
+                "blockedBy": {"nodes": [self._node(n) for n in issue["blocked_by"]], "totalCount": len(issue["blocked_by"])},
+                "blocking": {"nodes": [self._node(n) for n in issue["blocking"]], "totalCount": len(issue["blocking"])},
+                "parent": None}
 
     def _node(self, number):
         issue = self.issues[number]

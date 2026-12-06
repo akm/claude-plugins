@@ -1,4 +1,4 @@
-"""閉じる前の検査・共通の条件のコピーの比較・依存先が片付いたことの書き込み (計画の U3・KTD9・KTD10・R19・R20・R22・R49・R50)。
+"""閉じる前の検査・共通の条件のコピーの比較・依存先が片付いたことの書き込み (計画の U3・KTD9・KTD10・R19・R20・R22・R49・R50 と #344)。
 
 検査することと見出しの SSOT は、文書 `issue-practice/references/closing-conditions.md` の節「管理 Issue の条件」と
 「閉じ方」と、このモジュールの定数。
@@ -15,7 +15,7 @@ ROLES = ("working", "managing", "self-managing")
 COMMON_HEADING = "すべての作業 Issue に共通するクローズ条件"
 COPY_HEADING_RE = re.compile(r"^共通 \((?P<ref>\S+) の「" + COMMON_HEADING + r"」からコピー\)$")
 DEPENDENCIES_SECTION = "依存先"
-META_FIELDS = "number,url,state,milestone,blocking"
+META_FIELDS = "number,url,state,milestone,blocking,blockedBy"
 PR_FIELDS = "number,url,state,mergedAt,baseRefName,isDraft"
 
 _LIST_ITEM_RE = re.compile(r"^[-*+] ")
@@ -37,7 +37,11 @@ def _need(pair):
 
 
 def fetch_meta(ref):
-    """Issue の番号・URL・状態・マイルストーン・blocking (この Issue を依存先とする Issue) を読む。"""
+    """Issue の番号・URL・状態・マイルストーン・blocking (この Issue を依存先とする Issue)・blockedBy (この Issue の依存先の
+    Issue) を読む。
+
+    gh は blockedBy を最初の 50 件まで読む。読めた件数が totalCount と違えば、すべては読めていないので、失敗として返す。
+    """
     result = gh.run(["issue", "view", str(ref["number"]), "-R", f"{ref['owner']}/{ref['repo']}", "--json", META_FIELDS],
                     expect_json=True)
     if gh.failed(result):
@@ -45,6 +49,10 @@ def fetch_meta(ref):
     data = result["json"]
     if not isinstance(data, dict) or not isinstance(data.get("url"), str):
         return None, {**result, "json_error": "応答に url が無い"}
+    blocked = data.get("blockedBy")
+    if isinstance(blocked, dict) and blocked.get("totalCount") != len(blocked.get("nodes") or []):
+        return None, {**result, "json_error": f"blocked by の Issue をすべては読めなかった (totalCount {blocked.get('totalCount')} "
+                                              f"件のうち {len(blocked.get('nodes') or [])} 件)"}
     return data, None
 
 
@@ -62,11 +70,20 @@ def pr_merged(data):
     return data.get("state") == "MERGED" and bool(data.get("mergedAt"))
 
 
-def open_blocking(meta):
-    """meta (fetch_meta の結果) の blocking のうち、開いている Issue の配列。"""
-    nodes = ((meta.get("blocking") or {}).get("nodes")) or []
+def _open_nodes(meta, field):
+    nodes = ((meta.get(field) or {}).get("nodes")) or []
     return [{"number": n.get("number"), "url": n.get("url"), "title": n.get("title"), "state": n.get("state")}
             for n in nodes if isinstance(n, dict) and n.get("state") == "OPEN"]
+
+
+def open_blocking(meta):
+    """meta (fetch_meta の結果) の blocking (この Issue を依存先とする Issue) のうち、開いている Issue の配列。"""
+    return _open_nodes(meta, "blocking")
+
+
+def open_blocked_by(meta):
+    """meta (fetch_meta の結果) の blockedBy (この Issue の依存先の Issue) のうち、開いている Issue の配列。"""
+    return _open_nodes(meta, "blockedBy")
 
 
 def _milestone(meta):
@@ -90,32 +107,80 @@ def copy_items(items):
 def _new_result(ref, role, managing_ref):
     return {"status": "ok", "issue": ref["key"], "url": None, "role": role,
             "managing": managing_ref["key"] if managing_ref else None, "satisfied": False, "unsatisfied": [],
-            "evidence": [], "pr": None, "checkboxes": None, "work_issues": [], "blocking": [], "errors": []}
+            "evidence": [], "pr": [], "checkboxes": None, "work_issues": [], "unplanned": [], "blocking": [],
+            "blocked_by": [], "errors": []}
 
 
 def _unsatisfied(result, kind, message, line=None, url=None):
     result["unsatisfied"].append({"kind": kind, "message": message, "line": line, "url": url})
 
 
-def _check_pr(result, cell, base, kind, owner, repo):
-    if not cell:
-        _unsatisfied(result, kind, "PR マージ計画の表に PR が無い" if kind == "pr" else "設定「管理 Issue の PR」に PR が無い")
-        return
-    url = mergeplan.pr_url(cell, owner, repo)
+def _pr_info(order, kind, data=None, record=None):
+    """出力の pr と managing_pr の要素。kind は planned (表の行の PR)・skipped (作らなかった PR)・unplanned (計画に無い PR)。"""
+    return {"order": order, "kind": kind, "url": data["url"] if data else None, "state": data.get("state") if data else None,
+            "merged": pr_merged(data) if data else None, "base": data.get("baseRefName") if data else None, "record": record}
+
+
+def _check_pr(result, url, base, kind, listed, order=None, label="PR "):
+    """表の行か設定「管理 Issue の PR」の PR 1 つを検査し、出力の要素を返す。
+
+    listed は PR に対応する Issue の記録の配列。PR のマージ先が base と違っても、その PR の記録のコメント base-change の
+    キー base が実際のマージ先なら満たす (#344)。
+    """
     data = _need(fetch_pr(url))
-    merged = pr_merged(data)
-    info = {"url": data["url"], "state": data.get("state"), "merged": merged, "base": data.get("baseRefName")}
-    if kind == "pr":
-        result["pr"] = info
-    else:
-        result["managing_pr"] = info
-    if not merged:
-        _unsatisfied(result, kind, f"PR がマージされていない (状態: {data.get('state')})", url=data["url"])
-    elif data.get("baseRefName") != base:
-        _unsatisfied(result, kind, f"PR のマージ先 {data.get('baseRefName')} が、PR マージ計画のマージ先 {base} と違う",
-                     url=data["url"])
-    else:
+    info = _pr_info(order, "planned", data)
+    if not info["merged"]:
+        _unsatisfied(result, kind, f"{label}がマージされていない (状態: {data.get('state')})", url=data["url"])
+        return info
+    actual = data.get("baseRefName")
+    if actual == base:
         result["evidence"].append(data["url"])
+        return info
+    change = records.last_record(listed, "base-change", pr=data["url"])
+    if change and change["values"]["base"] == actual:
+        info["record"] = change["url"]
+        result["evidence"] += [data["url"], change["url"]]
+        return info
+    _unsatisfied(result, kind, f"{label}のマージ先 {actual} が、PR マージ計画のマージ先 {base} と違い、マージ先を変えた"
+                               f"記録のコメント base-change (base={actual}) も無い", url=data["url"])
+    return info
+
+
+def _check_rows(result, rows, listed, owner, repo):
+    """PR に対応する Issue (作業 Issue か自己管理 Issue) の表の行の PR と、計画に無い PR を検査する (#344)。
+
+    rows はその Issue の表の行の配列 (0 個以上)、listed はその Issue の記録の配列。
+    - 記録のコメント planned-pr-skipped (キー planned-branch が行にある列「ブランチ」) がある行は、PR が無くても満たす
+    - それ以外の行は、PR があり、マージされている (マージ先は _check_pr)
+    - 記録のコメント unplanned-pr の PR (表の行の PR を除く) も、マージされている
+    """
+    planned = []
+    for row in rows:
+        skipped = records.last_record(listed, "planned-pr-skipped", planned_branch=row["branch"])
+        if skipped:
+            result["pr"].append(_pr_info(row["order"], "skipped", record=skipped["url"]))
+            result["evidence"].append(skipped["url"])
+            continue
+        if not row["pr"]:
+            _unsatisfied(result, "pr", f"PR マージ計画の表の順番 {row['order']} の行に PR が無い")
+            continue
+        url = mergeplan.pr_url(row["pr"], owner, repo)
+        planned.append(url)
+        result["pr"].append(_check_pr(result, url, row["base"], "pr", listed, order=row["order"],
+                                      label=f"順番 {row['order']} の PR "))
+    seen = []
+    for record in [r for r in listed if r["kind"] == "unplanned-pr"]:
+        url = record["values"]["pr"]
+        if any(records.same_pr(url, other) for other in planned + seen):
+            continue
+        seen.append(url)
+        data = _need(fetch_pr(url))
+        info = _pr_info(None, "unplanned", data, record=record["url"])
+        result["pr"].append(info)
+        if info["merged"]:
+            result["evidence"] += [data["url"], record["url"]]
+        else:
+            _unsatisfied(result, "pr", f"計画に無い PR がマージされていない (状態: {data.get('state')})", url=data["url"])
 
 
 def _check_checkboxes(result, body, exclude_common=False):
@@ -147,10 +212,6 @@ def _read_plan(result, body, name):
     return plan
 
 
-def _row_of(plan, number):
-    return next((row for row in plan["rows"] if row["work"]["number"] == number), None)
-
-
 def _check_working(result, ref, issue, meta, items, managing_ref):
     managing = _need(bodies.fetch_issue(managing_ref))
     managing_meta = _need(fetch_meta(managing_ref))
@@ -159,11 +220,9 @@ def _check_working(result, ref, issue, meta, items, managing_ref):
         if f"{ref['owner']}/{ref['repo']}".lower() != f"{managing_ref['owner']}/{managing_ref['repo']}".lower():
             result["errors"].append("作業 Issue が管理 Issue と別のリポジトリにある (PR マージ計画の表は #番号 で書くため)")
         else:
-            row = _row_of(plan, ref["number"])
-            if row is None:
-                result["errors"].append(f"管理 Issue の PR マージ計画の表に、作業 Issue #{ref['number']} の行が無い")
-            else:
-                _check_pr(result, row["pr"], row["base"], "pr", managing_ref["owner"], managing_ref["repo"])
+            rows = [row for row in plan["rows"] if row["work"]["number"] == ref["number"]]
+            listed = _need(records.list_records(ref))["records"]
+            _check_rows(result, rows, listed, managing_ref["owner"], managing_ref["repo"])
     managing_parsed = checkboxes.parse(managing["body"])
     if "error" in managing_parsed:
         result["errors"].append(f"管理 Issue のクローズ条件: {managing_parsed['error']}")
@@ -179,38 +238,47 @@ def _check_working(result, ref, issue, meta, items, managing_ref):
 
 
 def _check_managing(result, ref, issue):
+    # 作業 Issue は、管理 Issue の sub-issue のうち、記録のコメント approval があるもの (#344)。閉じた sub-issue は、
+    # 承認の記録を読まずに作業 Issue として数える (閉じた理由は問わない)
+    for sub in _need(records.read_sub_issues(ref)):
+        if sub["state"] == "OPEN" and not sub["approved"]:
+            result["unplanned"].append({"number": sub["number"], "url": sub["url"], "title": sub["title"]})
+            continue
+        result["work_issues"].append({"number": sub["number"], "url": sub["url"], "state": sub["state"]})
+        if sub["state"] != "CLOSED":
+            _unsatisfied(result, "work-issue", f"作業 Issue #{sub['number']} が閉じていない", url=sub["url"])
     plan = _read_plan(result, issue["body"], "")
     if plan is None:
         return
-    for row in plan["rows"]:
-        work_ref = refs.parse_ref(f"#{row['work']['number']}", default_repo=f"{ref['owner']}/{ref['repo']}")
-        work = _need(fetch_meta(work_ref))
-        result["work_issues"].append({"number": work.get("number"), "url": work["url"], "state": work.get("state")})
-        if work.get("state") != "CLOSED":
-            _unsatisfied(result, "work-issue", f"作業 Issue #{row['work']['number']} が閉じていない", url=work["url"])
     settings = plan["settings"]
     if settings["config"] in ("2", "3"):
         result["managing_pr"] = None
-        _check_pr(result, settings["managing_pr"], settings["managing_base"], "managing-pr", ref["owner"], ref["repo"])
+        if not settings["managing_pr"]:
+            _unsatisfied(result, "managing-pr", "設定「管理 Issue の PR」に PR が無い")
+            return
+        listed = _need(records.list_records(ref))["records"]
+        result["managing_pr"] = _check_pr(result, mergeplan.pr_url(settings["managing_pr"], ref["owner"], ref["repo"]),
+                                          settings["managing_base"], "managing-pr", listed, label="管理 Issue の PR ")
 
 
 def _check_self(result, ref, issue):
     plan = _read_plan(result, issue["body"], "")
     if plan is None:
         return
-    if len(plan["rows"]) != 1 or plan["rows"][0]["work"]["number"] != ref["number"]:
-        result["errors"].append(f"自己管理 Issue の PR マージ計画の表は、この Issue (#{ref['number']}) の 1 行だけにする")
+    if any(row["work"]["number"] != ref["number"] for row in plan["rows"]):
+        result["errors"].append(f"自己管理 Issue の PR マージ計画の表の列「作業 Issue」は、どの行もこの Issue (#{ref['number']}) にする")
         return
-    row = plan["rows"][0]
-    _check_pr(result, row["pr"], row["base"], "pr", ref["owner"], ref["repo"])
+    listed = _need(records.list_records(ref))["records"]
+    _check_rows(result, plan["rows"], listed, ref["owner"], ref["repo"])
 
 
 def check(ref, role, managing_ref=None):
     """閉じる前の検査。role は ROLES のどれか。role が working なら managing_ref (管理 Issue の参照) が要る。
 
     返り値は {"status" (ok・unsatisfied・gh_failed), "issue", "url", "role", "managing", "satisfied", "unsatisfied"
-    ({"kind", "message", "line", "url"} の配列), "evidence" (根拠の URL の配列。同じ URL は現れた順に 1 回だけ), "pr", "checkboxes", "work_issues",
-    "blocking", "errors"} (gh_failed では "gh_error" も持つ)。
+    ({"kind", "message", "line", "url"} の配列), "evidence" (根拠の URL の配列。同じ URL は現れた順に 1 回だけ), "pr" (_pr_info の
+    配列), "checkboxes", "work_issues", "unplanned" (計画に無い開いた sub-issue), "blocking", "blocked_by", "errors"}
+    (gh_failed では "gh_error" も持つ。managing で構成 2・3 なら "managing_pr" も持つ)。
     """
     result = _new_result(ref, role, managing_ref)
     try:
@@ -218,6 +286,9 @@ def check(ref, role, managing_ref=None):
         result["url"] = issue["url"]
         meta = _need(fetch_meta(ref))
         result["blocking"] = open_blocking(meta)
+        result["blocked_by"] = open_blocked_by(meta)
+        for node in result["blocked_by"]:
+            _unsatisfied(result, "blocked-by", f"依存先の Issue (blocked by) {node['url']} が閉じていない", url=node["url"])
         items = _check_checkboxes(result, issue["body"], exclude_common=(role == "managing"))
         if role == "working":
             _check_working(result, ref, issue, meta, items, managing_ref)
@@ -234,32 +305,34 @@ def check(ref, role, managing_ref=None):
 
 
 def common_copies(managing_ref):
-    """管理 Issue の共通の条件と、開いている作業 Issue (PR マージ計画の表の行) のコピーを比べる。
+    """管理 Issue の共通の条件と、開いている作業 Issue (管理 Issue の sub-issue のうち、記録のコメント approval があるもの) の
+    コピーを比べる。
 
     返り値は {"status", "issue", "url", "common" (管理 Issue の共通の項目), "outdated" ({"number", "url", "expected",
-    "actual"} の配列), "up_to_date", "skipped" (閉じた作業 Issue), "errors"}。
+    "actual"} の配列), "up_to_date", "skipped" (閉じた作業 Issue), "unplanned" (開いている、計画に無い sub-issue
+    {"number", "url", "title"} の配列。比べない), "errors"}。
     """
     result = {"status": "ok", "issue": managing_ref["key"], "url": None, "common": [], "outdated": [], "up_to_date": [],
-              "skipped": [], "errors": []}
+              "skipped": [], "unplanned": [], "errors": []}
     try:
         managing = _need(bodies.fetch_issue(managing_ref))
         result["url"] = managing["url"]
-        plan = _read_plan(result, managing["body"], "")
         parsed = checkboxes.parse(managing["body"])
         if "error" in parsed:
             result["errors"].append(parsed["error"])
-        if plan is None or "error" in parsed:
             result["status"] = "unsatisfied"
             return result
         expected = _items_text(common_items(parsed["items"]))
         result["common"] = expected
-        for row in plan["rows"]:
-            work_ref = refs.parse_ref(f"#{row['work']['number']}", default_repo=f"{managing_ref['owner']}/{managing_ref['repo']}")
-            work = _need(bodies.fetch_issue(work_ref))
-            entry = {"number": work["number"], "url": work["url"]}
-            if work["state"] != "OPEN":
+        for sub in _need(records.read_sub_issues(managing_ref)):
+            entry = {"number": sub["number"], "url": sub["url"]}
+            if sub["state"] != "OPEN":
                 result["skipped"].append(entry)
                 continue
+            if not sub["approved"]:
+                result["unplanned"].append({**entry, "title": sub["title"]})
+                continue
+            work = _need(bodies.fetch_issue(refs.parse_ref(sub["url"])))
             work_parsed = checkboxes.parse(work["body"])
             actual = [] if "error" in work_parsed else _items_text(copy_items(work_parsed["items"]))
             if actual != expected:

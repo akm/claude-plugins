@@ -75,6 +75,11 @@ class RecordCommentsDocTest(unittest.TestCase):
             with self.subTest(key=name):
                 self.assertEqual(tuple(re.findall(r"`([a-z-]+)`", values[name])), allowed, f"キー {name} の値の一覧")
 
+    def test_legacy_report_types_match_constants(self):
+        rows = table_rows(self.doc, "| 既にある記録の報告の種類 | 同じ意味の報告の種類 |")
+        documented = {re.fullmatch(r"`([a-z-]+)`", c[0]).group(1): re.fullmatch(r"`([a-z-]+)`", c[1]).group(1) for c in rows}
+        self.assertEqual(documented, records.LEGACY_REPORT_TYPES, "文書の表と records.LEGACY_REPORT_TYPES が一致すること")
+
     def test_prefix_and_body_line(self):
         self.assertIn(f"{records.PREFIX} <種類> <キー>=<値>", self.doc)
         self.assertIn(f"{records.PREFIX} created-from draft=<計画案のファイル名> key=<計画案の中のキー>", self.doc)
