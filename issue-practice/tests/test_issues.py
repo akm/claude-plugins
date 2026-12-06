@@ -11,7 +11,7 @@ import unittest
 
 from fakegh_case import HERE, FakeGhCase, fixture, fixture_json
 
-from issue_practice import categories, config, gh, issues  # noqa: E402
+from issue_practice import bodies, categories, config, gh, issues  # noqa: E402
 
 REPO = "o/r"
 LOGIN = "akm"
@@ -463,6 +463,145 @@ class IssuesIssueTypeTest(IssuesCliCase):
                 self.assertEqual(out["items"][0]["actions"], [], "Issue type を上書きしない")
                 if code_expected:
                     self.assertIn("別の Issue type 'Task'", out["errors"][0]["message"])
+
+
+DEP_BODY = "## 行う作業\n\n後で行う作業。\n\n## 動機\n\n- #239\n\n## クローズ条件\n\n- [ ] 終えている\n"
+
+
+def dep_source(number=50, body=DEP_BODY):
+    return f"- {url(number)} 本文の SHA-256: {bodies.body_sha256(body)}"
+
+
+class AddDependenciesTest(unittest.TestCase):
+    """既にある Issue の本文の節「依存先」に、作った Issue の行を足すこと (#344)。"""
+
+    def test_places(self):
+        cases = {
+            "節「依存先」の最後の項目の後": (
+                "## 行う作業\n\nx\n\n## 依存先\n\n- #12 の修正を待つ\n    - 補足\n\n## クローズ条件\n\n- [ ] y\n",
+                "## 行う作業\n\nx\n\n## 依存先\n\n- #12 の修正を待つ\n    - 補足\n- U1\n- U2\n\n## クローズ条件\n\n- [ ] y\n"),
+            "空の節「依存先」": ("## 依存先\n\n## クローズ条件\n\n- [ ] y\n",
+                                "## 依存先\n\n- U1\n- U2\n\n## クローズ条件\n\n- [ ] y\n"),
+            "節「クローズ条件」の前に作る": ("## 行う作業\n\nx\n\n## クローズ条件\n\n- [ ] y\n",
+                                            "## 行う作業\n\nx\n\n## 依存先\n\n- U1\n- U2\n\n## クローズ条件\n\n- [ ] y\n"),
+            "本文の最後に作る": ("## 記録すること\n\nx\n\n", "## 記録すること\n\nx\n\n## 依存先\n\n- U1\n- U2\n"),
+            "コードブロックの中の見出しは数えない": (
+                "```\n## 依存先\n```\n\n## クローズ条件\n\n- [ ] y\n",
+                "```\n## 依存先\n```\n\n## 依存先\n\n- U1\n- U2\n\n## クローズ条件\n\n- [ ] y\n"),
+        }
+        for name, (body, expected) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(issues.add_dependencies(body, ["U1", "U2"]), {"body": expected})
+                self.assertTrue(issues.has_dependency(expected, "U2"))
+                self.assertFalse(issues.has_dependency(body, "U2"))
+
+    def test_place_is_ambiguous(self):
+        for body in ("## 依存先\n\n- a\n\n## 依存先\n\n- b\n", "## クローズ条件\n\n- [ ] a\n\n## クローズ条件\n\n- [ ] b\n"):
+            with self.subTest(body):
+                self.assertIn("複数ある", issues.add_dependencies(body, ["U1"])["error"])
+
+
+class IssuesDependentsTest(IssuesCliCase):
+    """項目「この Issue を依存先とする Issue」に書いた既にある Issue への書き込み (#344)。"""
+
+    def existing(self, number=50, body=DEP_BODY, state="OPEN", blocked_by=(), later_body=None):
+        """既にある Issue の本文と blocked by を返す応答。later_body を渡すと、2 回目からはその本文を返す。"""
+        issue_url = f"https://github.com/{REPO}/pull/{number}" if number == 7 else url(number)
+        view = {"number": number, "url": issue_url, "state": state, "title": "既にある", "body": body, "updatedAt": "x"}
+        entries = [{"prefix": ["issue", "view", str(number), "-R", REPO, "--json", bodies.ISSUE_FIELDS], "stdout": view,
+                    "once": later_body is not None}]
+        if later_body is not None:
+            entries.append({"prefix": ["issue", "view", str(number), "-R", REPO, "--json", bodies.ISSUE_FIELDS],
+                            "stdout": {**view, "body": later_body}})
+        entries.append({"prefix": ["issue", "view", issue_url], "stdout": {
+            "number": number, "url": issue_url, "state": state, "milestone": None, "labels": [], "parent": None,
+            "blockedBy": {"nodes": [{"url": u} for u in blocked_by], "totalCount": len(blocked_by)}, "issueType": None}})
+        return entries
+
+    def two_items(self):
+        return [item("a", "一つ目", blocking="#50"), item("b", "二つ目", blocking="#50"), item("c", "三つ目")]
+
+    def body_writes(self):
+        return [r for r in self.recorded_full() if r["args"][:2] == ["issue", "edit"] and "--body-file" in r["args"]]
+
+    def test_plan_writes_each_existing_issue_once(self):
+        path = self.write_draft(draft_text(*self.two_items(), sources=dep_source()))
+        self.github(extra=self.existing())
+        code, out, err = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 0, err)
+        self.assertEqual([(d["url"], d["actions"]) for d in out["dependents"]],
+                         [(url(50), [{"action": "add-blocked-by", "keys": ["a", "b"]},
+                                     {"action": "add-dependencies", "keys": ["a", "b"]}])])
+        self.assertEqual(self.edits(), [], "示すときは書き込まない")
+
+    def test_create_writes_after_all_issues(self):
+        path = self.write_draft(draft_text(*self.two_items(), sources=dep_source()))
+        self.github(labels=("bug",), extra=self.existing() + [self.create_ok("一つ目", 101), self.create_ok("二つ目", 102),
+                                                              self.create_ok("三つ目", 103)])
+        code, out, err = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 0, err)
+        args = self.recorded()
+        last_create = max(i for i, a in enumerate(args) if a[:2] == ["issue", "create"])
+        first_write = min(i for i, a in enumerate(args) if a[:3] == ["issue", "edit", url(50)])
+        self.assertLess(last_create, first_write, "既にある Issue には、すべての Issue を作った後に書く")
+        self.assertEqual([a for a in self.edits() if a[2] == url(50) and "--body-file" not in a],
+                         [["issue", "edit", url(50), "--add-blocked-by", url(101)],
+                          ["issue", "edit", url(50), "--add-blocked-by", url(102)]])
+        writes = self.body_writes()
+        self.assertEqual(len(writes), 1, "本文は 1 回だけ書く")
+        self.assertEqual(writes[0]["stdin"], DEP_BODY.replace(
+            "## クローズ条件", f"## 依存先\n\n- {url(101)}\n- {url(102)}\n\n## クローズ条件"))
+        self.assertEqual([d["action"] for d in out["done"] if d["key"] is None],
+                         ["add-blocked-by", "add-blocked-by", "add-dependencies"])
+
+    def test_retry(self):
+        linked = issues.add_dependencies(DEP_BODY, [url(101), url(102)])["body"]
+        half = issues.add_dependencies(DEP_BODY, [url(101)])["body"]
+        cases = {
+            "すべて書き込み済み": (linked, (url(101), url(102)), 0, []),
+            "本文だけが残っている": (DEP_BODY, (url(101), url(102)), 0, [{"action": "add-dependencies", "keys": ["a", "b"]}]),
+            "blocked by だけが残っている": (linked, (url(101),), 0, [{"action": "add-blocked-by", "keys": ["b"]}]),
+            "行が一部だけある": (half, (url(101), url(102)), 3, []),
+        }
+        for name, (body, blocked_by, code_expected, actions) in cases.items():
+            with self.subTest(name):
+                path = self.write_draft(draft_text(*self.two_items(), sources=dep_source()))
+                self.github(open_issues=[(101, "a"), (102, "b"), (103, "c")],
+                            relations={101: {}, 102: {}, 103: {}}, extra=self.existing(body=body, blocked_by=blocked_by))
+                code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
+                self.assertEqual(code, code_expected, out["errors"])
+                self.assertEqual(out["dependents"][0]["actions"], actions)
+                if code_expected:
+                    self.assertIn("一部だけある", out["errors"][0]["message"])
+
+    def test_errors(self):
+        changed = DEP_BODY + "\n追記\n"
+        cases = {
+            "節「元にした Issue」に無い": (item("a", "x", blocking="#50"), "- なし", self.existing(), 9, "元にした Issue」に無い"),
+            "PR": (item("a", "x", blocking="#7"), dep_source(7), self.existing(number=7), 9, "PR"),
+            "閉じている": (item("a", "x", blocking="#50"), dep_source(), self.existing(state="CLOSED"), 9, "閉じている"),
+            "本文が変わった": (item("a", "x", blocking="#50"), dep_source(), self.existing(body=changed), 5, "変わった"),
+            "書く場所が決まらない": (item("a", "x", blocking="#50"), dep_source(body="## 依存先\n\n## 依存先\n"),
+                                     self.existing(body="## 依存先\n\n## 依存先\n"), 5, "書き込めない"),
+        }
+        for name, (section, sources, existing, line, message) in cases.items():
+            with self.subTest(name):
+                path = self.write_draft(draft_text(section, sources=sources))
+                self.github(extra=existing)
+                code, out, _ = self.cli("issues", "plan", path, "--repo", REPO, "--root", self.root)
+                self.assertEqual(code, 3)
+                self.assertEqual(out["errors"][0]["line"], line, out["errors"])
+                self.assertIn(message, out["errors"][0]["message"])
+
+    def test_body_changed_after_plan(self):
+        path = self.write_draft(draft_text(item("a", "一つ目", blocking="#50"), sources=dep_source()))
+        self.github(extra=self.existing(later_body=DEP_BODY + "\n追記\n") + [self.create_ok("一つ目", 101)])
+        code, out, _ = self.cli("issues", "create", path, "--repo", REPO, "--root", self.root)
+        self.assertEqual(code, 3)
+        self.assertIn("変わった", out["errors"][0]["message"])
+        self.assertEqual([d["action"] for d in out["done"]], ["create", "add-blocked-by"],
+                         "本文を書く直前に変わったと分かれば、本文は書かずに止める")
+        self.assertEqual(self.body_writes(), [])
 
 
 class IssueTypeReadTest(FakeGhCase):

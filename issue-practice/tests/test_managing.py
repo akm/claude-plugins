@@ -83,9 +83,9 @@ WORK_BODY = """## 行う作業
 - [ ] 自動テストが CI で成功する"""
 
 
-def work_item(key, title, milestone="なし", parent="#10"):
+def work_item(key, title, milestone="なし", parent="#10", blocking="なし"):
     return (f"### {key}: {title}\n\n- 分類: タスク\n- 親 Issue: {parent}\n- 依存先の Issue: なし\n"
-            f"- この Issue を依存先とする Issue: なし\n- マイルストーン: {milestone}\n- ラベル: なし\n\n"
+            f"- この Issue を依存先とする Issue: {blocking}\n- マイルストーン: {milestone}\n- ラベル: なし\n\n"
             f"~~~markdown\n{WORK_BODY}\n~~~\n")
 
 
@@ -147,6 +147,12 @@ class ReadTest(unittest.TestCase):
                                            closing="- [ ] 誤字が無い\n- [ ] 文書の検査が成功する"), SELF_NAME, REPO)
         self.assertEqual(parsed["errors"], [])
         self.assertEqual(parsed["items"], [])
+
+    def test_work_issue_must_not_block_target(self):
+        parsed = managing.parse(draft_text(items=[work_item("a", "一覧の絞り込み", blocking="#10"),
+                                                  work_item("b", "一覧の並べ替え")]), NAME, REPO)
+        self.assertEqual(len(parsed["errors"]), 1, parsed["errors"])
+        self.assertIn("計画する Issue (#10) を、項目「この Issue を依存先とする Issue」に書かない", parsed["errors"][0]["message"])
 
     def test_self_managing_with_zero_or_more_rows(self):
         """自己管理 Issue の表は、行が 0 個以上で、どの行の作業 Issue もその Issue 自身。"""

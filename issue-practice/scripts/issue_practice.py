@@ -921,6 +921,9 @@ def build_parser():
         "                    action は create (title・milestone・labels・type)・set-milestone (milestone)・add-labels (labels)・\n"
         "                    set-type (type)・set-parent (parent)・add-blocked-by (issues) のどれか。作り済みで足りないものが\n"
         "                    無ければ空\n"
+        "  dependents        項目「この Issue を依存先とする Issue」に書いた既にある Issue {issue, url, actions} の配列。\n"
+        "                    actions は、すべての Issue を作った後に行う書き込みで、add-blocked-by (keys。作った Issue を\n"
+        "                    blocked by に足す)・add-dependencies (keys。本文の節「依存先」に作った Issue の行を足す) のどれか\n"
         "  errors            誤り {line (計画案の行番号。行に結び付かないものは null), message} の配列\n"
         "  gh_error          gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
     p = _add(g, "plan", cmd_issues_plan,
@@ -935,14 +938,18 @@ def build_parser():
     p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     p = _add(g, "create", cmd_issues_create,
              "plan と同じ一覧を作り、誤りが無ければ書き込む (実行する)。ラベルを作り、Issue を上から順に作って、\n"
-             "マイルストーン・ラベル・Issue type・親 Issue・blocked by を設定する。途中で失敗したら、同じ計画案でやり直せる\n"
+             "マイルストーン・ラベル・Issue type・親 Issue・blocked by を設定する。すべて作った後に、既にある Issue\n"
+             "(項目「この Issue を依存先とする Issue」) の blocked by と本文の節「依存先」を書く。途中で失敗したら、同じ計画案でやり直せる\n"
              "(作り済みの Issue は作らず、足りない設定だけを行う)",
              issues_output + "\n"
              "  done              行った書き込み {key, action, url} の配列 (action は create-label・record-approval と\n"
-             "                    actions の action)。gh が失敗したときは、失敗する前までのもの\n"
+             "                    actions の action)。既にある Issue への書き込みは key が null で、url が既にある Issue\n"
+             "                    (add-blocked-by は issue に作った Issue)。gh が失敗したときと、既にある Issue の本文が\n"
+             "                    示した後に変わったと分かったときは、中断する前までのもの\n"
              "  issues            作った (か作り済みの) Issue {key, url} の配列",
              _exit_help("すべて書き込んだ",
-                        "計画案の形が違う・設定ファイルに誤りがある・GitHub の状態が計画案と合わない (何も書き込まない)",
+                        "計画案の形が違う・設定ファイルに誤りがある・GitHub の状態が計画案と合わない (何も書き込まない)。\n"
+                        "     既にある Issue の本文が示した後に変わったと、Issue を作った後に分かったときも 3 (done までは書き込んだ)",
                         "gh が失敗した (done までは書き込んだ)"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="Issue を作るリポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
@@ -1064,7 +1071,8 @@ def build_parser():
         "  target      計画する Issue {issue, url, kind (管理 Issue・自己管理 Issue)}\n"
         "  body_state  計画する Issue の本文の状態。pending (これから書く)・applied (書き込み済み)・changed (計画案を\n"
         "              作ったときから変わった)\n"
-        "  issues      作業 Issue の書き込み {labels_to_create, items} (issues plan と同じ形)。作業 Issue を作らなければ null\n"
+        "  issues      作業 Issue の書き込み {labels_to_create, items, dependents} (issues plan と同じ形)。作業 Issue を\n"
+        "              作らなければ null\n"
         "  merge_plan  {settings, rows, content}。content は本文のマーク merge-plan の中に書く中身 (作業 Issue を作る前は、\n"
         "              キーと <番号> のまま)\n"
         "  closing_conditions  本文の節「クローズ条件」に書く中身\n"

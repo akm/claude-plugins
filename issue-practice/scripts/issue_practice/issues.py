@@ -15,7 +15,7 @@ import json
 import os
 import re
 
-from issue_practice import bodies, categories, checkboxes, config, draft, gh, records, refs, releaseplan
+from issue_practice import bodies, categories, checkboxes, closecheck, config, draft, gh, records, refs, releaseplan
 
 SECTION_TITLE = "作る Issue"
 FIELDS = ("分類", "親 Issue", "依存先の Issue", "この Issue を依存先とする Issue", "マイルストーン", "ラベル")
@@ -239,14 +239,16 @@ def parse_items(text, repo):
 def read(path, repo):
     """計画案のファイルを読み、先頭の書式 (draft.parse) と節「作る Issue」を解析する。
 
-    返り値は {"file_name", "items", "errors"}。ファイルを開けなければ OSError を送出する。
+    返り値は {"file_name", "sources" (節「元にした Issue」の項目。draft.parse の sources), "items", "errors"}。
+    ファイルを開けなければ OSError を送出する。
     """
     with open(path, encoding="utf-8") as f:
         text = f.read()
     name = os.path.basename(path)
     head = draft.parse(text, name)
     parsed = parse_items(text, repo)
-    return {"file_name": name, "items": parsed["items"], "errors": head["errors"] + parsed["errors"]}
+    return {"file_name": name, "sources": head["sources"], "items": parsed["items"],
+            "errors": head["errors"] + parsed["errors"]}
 
 
 def created_from_line(file_name, key):
@@ -266,6 +268,58 @@ def created_from(body):
 
 def issue_body(item, file_name):
     return item["body"].rstrip("\n") + "\n\n" + created_from_line(file_name, item["key"]) + "\n"
+
+
+# --- 既にある Issue の節「依存先」 -----------------------------------------------------------------------------------
+
+def dependency_line(url):
+    """既にある Issue の節「依存先」に足す、作った Issue の行 (#344)。"""
+    return f"- {url}"
+
+
+def has_dependency(body, url):
+    """本文の節「依存先」に、作った Issue (url) の行 (dependency_line) があるか。"""
+    section = bodies.find_section(body, closecheck.DEPENDENCIES_SECTION)
+    if "error" in section:
+        return False
+    return any(text == dependency_line(url) for _, text in section["lines"])
+
+
+def add_dependencies(body, urls):
+    """本文の節「依存先」の最後の項目の後に、作った Issue (urls) の行を足した本文を返す (#344)。
+
+    節「依存先」が無ければ節「クローズ条件」の前に作り、節「クローズ条件」も無ければ本文の最後に空行を 1 行空けて作る。
+    返り値は {"body"} か、書く場所が決まらない (節「依存先」が複数ある・節「依存先」が無く節「クローズ条件」が複数ある)
+    ときの {"error"}。
+    """
+    added = [dependency_line(url) for url in urls]
+    lines = bodies.split_lines(body)
+    visible = bodies.outside_fences(lines)
+
+    def headings(title):
+        return [i for i in sorted(visible) if bodies.heading(lines[i]) == (2, title)]
+
+    section_title = closecheck.DEPENDENCIES_SECTION
+    found = headings(section_title)
+    if len(found) > 1:
+        return {"error": f"節「{section_title}」が複数ある (行 {', '.join(str(i + 1) for i in found)})"}
+    if found:
+        section = bodies.find_section(body, section_title)
+        start, end = section["heading_line"] - 1, section["end_line"]
+        filled = [i for i in range(start + 1, end) if lines[i].strip()]
+        if filled:
+            new_lines = lines[:filled[-1] + 1] + added + lines[filled[-1] + 1:]
+        else:
+            new_lines = lines[:start + 1] + [""] + added + [""] + lines[end:]
+        return {"body": "\n".join(new_lines)}
+    closing = headings(checkboxes.SECTION_TITLE)
+    if len(closing) > 1:
+        return {"error": f"節「{section_title}」が無く、節「{checkboxes.SECTION_TITLE}」が複数ある "
+                         f"(行 {', '.join(str(i + 1) for i in closing)})"}
+    if closing:
+        at = closing[0]
+        return {"body": "\n".join(lines[:at] + [f"## {section_title}", ""] + added + [""] + lines[at:])}
+    return {"body": body.rstrip("\r\n") + f"\n\n## {section_title}\n\n" + "\n".join(added) + "\n"}
 
 
 # --- GitHub から読む -------------------------------------------------------------------------------------------
@@ -357,6 +411,9 @@ def fetch_issue_types(repo):
 def observe(repo, items, loaded):
     """計画案の Issue に関わる GitHub の今の状態を読む。返り値は (状態の辞書, None) か (None, 失敗した gh の結果)。
 
+    項目「この Issue を依存先とする Issue」に書いた既にある Issue は、本文 (bodies.fetch_issue) と、開いた Issue なら
+    blocked by を読む (状態の dependents)。
+
     loaded は設定 (config.load の結果)。設定から Issue type を引く Issue があるときだけ、リポジトリで使える Issue type を
     読む (状態の issue_types。読まなければ空の集合)。
     """
@@ -375,6 +432,21 @@ def observe(repo, items, loaded):
             if failure:
                 return None, failure
             referenced[ref["key"].lower()] = data
+    dependents = {}
+    for item in items:
+        for ref in item["blocking"]:
+            if ref["key"].lower() in dependents:
+                continue
+            issue, failure = bodies.fetch_issue(ref)
+            if failure:
+                return None, failure
+            blocked_by = []
+            if "/pull/" not in issue["url"] and issue["state"] == "OPEN":
+                relations, failure = fetch_relations(issue["url"])
+                if failure:
+                    return None, failure
+                blocked_by = relations["blocked_by"]
+            dependents[ref["key"].lower()] = {"issue": issue, "blocked_by": blocked_by}
     open_issues, failure = fetch_open_issues(repo)
     if failure:
         return None, failure
@@ -384,19 +456,22 @@ def observe(repo, items, loaded):
         if failure:
             return None, failure
     return {"labels": labels, "milestones": {m.get("title") for m in milestones}, "referenced": referenced,
-            "open_issues": open_issues, "issue_types": issue_types}, None
+            "dependents": dependents, "open_issues": open_issues, "issue_types": issue_types}, None
 
 
 def _same_url(a, b):
     return (a or "").rstrip("/").lower() == (b or "").rstrip("/").lower()
 
 
-def build(items, state, file_name, loaded):
-    """「示す」の一覧を作る。返り値は ({"labels_to_create", "items", "errors"}, None) か (None, 失敗した gh の結果)。
+def build(items, state, file_name, loaded, sources):
+    """「示す」の一覧を作る。返り値は ({"labels_to_create", "items", "dependents", "errors"}, None) か
+    (None, 失敗した gh の結果)。
 
     items の要素は {"key", "title", "line", "issue" (作り済みなら {"number", "url"}、無ければ None), "issue_type",
     "actions"}。issue_type は設定 loaded から引いた {"name", "reason"} で、設定しないときは name が None で reason が理由。
     作り済みの Issue があれば、その関係 (マイルストーン・ラベル・Issue type・親 Issue・blocked by) を gh で読む。
+    dependents は、項目「この Issue を依存先とする Issue」に書いた既にある Issue ごとの書き込み (_dependents)。
+    sources は計画案の節「元にした Issue」の項目。
     """
     errors, labels_to_create, out = [], [], []
 
@@ -423,6 +498,15 @@ def build(items, state, file_name, loaded):
             elif data.get("state") != "OPEN":
                 error(item, f"{role} {ref['key']} が閉じている")
             ref["url"] = data["url"]
+        for ref in item["blocking"]:
+            data = state["dependents"][ref["key"].lower()]["issue"]
+            if "/pull/" in data["url"]:
+                error(item, f"この Issue を依存先とする Issue {ref['key']} は PR (blocked by は Issue どうしの関係)")
+            elif data.get("state") != "OPEN":
+                error(item, f"この Issue を依存先とする Issue {ref['key']} が閉じている")
+            elif not _source(sources, ref):
+                error(item, f"この Issue を依存先とする Issue {ref['key']} が、計画案の節「元にした Issue」に無い "
+                            "(本文の節「依存先」を書き換えるので、URL と本文の SHA-256 を書く)")
         type_name, type_reason = config.issue_type(loaded, item["category"])
         if type_name is not None and type_name not in state["issue_types"]:
             error(item, f"分類「{dict(categories.CATEGORIES)[item['category']]}」の Issue type {type_name!r} が、"
@@ -472,7 +556,54 @@ def build(items, state, file_name, loaded):
         missing_blockers = [u for u in blocker_urls if not any(_same_url(u, b) for b in now["blocked_by"])]
         if missing_blockers:
             entry["actions"].append({"action": "add-blocked-by", "issues": missing_blockers})
-    return {"labels_to_create": labels_to_create, "items": out, "errors": errors}, None
+    dependents = _dependents(items, out, state, sources, errors)
+    return {"labels_to_create": labels_to_create, "items": out, "dependents": dependents, "errors": errors}, None
+
+
+def _source(sources, ref):
+    """計画案の節「元にした Issue」の項目のうち、ref の Issue のもの。無ければ None。"""
+    return next((s for s in sources if refs.same_issue(refs.parse_ref(s["url"]), ref)), None)
+
+
+def _dependents(items, entries, state, sources, errors):
+    """既にある Issue (項目「この Issue を依存先とする Issue」に書いた Issue) ごとの書き込みを決める (#344)。
+
+    返り値は {"issue", "url", "actions"} の配列 (計画案に出てきた順)。actions は、作った Issue を blocked by に足す
+    {"action": "add-blocked-by", "keys"} と、本文の節「依存先」に作った Issue の行を足す {"action": "add-dependencies",
+    "keys"}。本文は、すべての Issue を作った後に、既にある Issue ごとに 1 回だけ書く。作った Issue の行がすべてあれば
+    書かず、1 つも無ければ本文が計画案を作ったときから変わっていないことを確認し、一部だけあれば誤りにする。
+    """
+    groups = {}
+    for item, entry in zip(items, entries):
+        for ref in item["blocking"]:
+            groups.setdefault(ref["key"].lower(), (ref, []))[1].append(entry)
+    out = []
+    for key, (ref, members) in groups.items():
+        data = state["dependents"][key]
+        issue, source = data["issue"], _source(sources, ref)
+        if "/pull/" in issue["url"] or issue["state"] != "OPEN" or source is None:
+            continue  # 誤りは build が Issue ごとに返している
+        urls = {m["key"]: m["issue"]["url"] if m["issue"] else None for m in members}
+        actions = []
+        missing = [k for k, u in urls.items() if not (u and any(_same_url(u, b) for b in data["blocked_by"]))]
+        if missing:
+            actions.append({"action": "add-blocked-by", "keys": missing})
+        present = [k for k, u in urls.items() if u and has_dependency(issue["body"], u)]
+        if not present:
+            if issue["sha256"] != source["sha256"]:
+                errors.append({"line": source["line"], "message": f"{ref['key']} の本文が、計画案を作ったときから変わった "
+                                                                  "(計画案を直す)"})
+            else:
+                placed = add_dependencies(issue["body"], [])
+                if "error" in placed:
+                    errors.append({"line": source["line"], "message": f"{ref['key']} の本文に書き込めない: {placed['error']}"})
+                else:
+                    actions.append({"action": "add-dependencies", "keys": list(urls)})
+        elif len(present) < len(urls):
+            errors.append({"line": source["line"], "message": f"{ref['key']} の節「依存先」に、作った Issue の行が一部だけある "
+                                                              f"({', '.join(present)} だけ。手で直してからやり直す)"})
+        out.append({"issue": ref["key"], "url": issue["url"], "actions": actions})
+    return out
 
 
 def plan(path, repo, root):
@@ -484,13 +615,14 @@ def plan(path, repo, root):
     parsed = read(path, repo)
     loaded = config.load(root)
     errors = parsed["errors"] + [{"line": None, "message": e} for e in loaded.get("errors", [])]
-    out = {"draft": parsed["file_name"], "repo": repo, "labels_to_create": [], "items": [], "errors": errors}
+    out = {"draft": parsed["file_name"], "repo": repo, "labels_to_create": [], "items": [], "dependents": [],
+           "errors": errors}
     if errors:
         return {**out, "status": "unsatisfied"}, parsed
     state, failure = observe(repo, parsed["items"], loaded)
     if failure:
         return {**out, "status": "gh_failed", "gh_error": failure}, parsed
-    built, failure = build(parsed["items"], state, parsed["file_name"], loaded)
+    built, failure = build(parsed["items"], state, parsed["file_name"], loaded, parsed["sources"])
     if failure:
         return {**out, "status": "gh_failed", "gh_error": failure}, parsed
     out.update(built)
@@ -526,6 +658,8 @@ def create(path, repo, root, record_approval=False):
 
     返り値は「示す」の辞書に {"done" (行った書き込み {"key", "action", "url"} の配列), "issues" ({"key", "url"} の配列)}
     を足したもの。gh が失敗したら、そこで止めて status を gh_failed にし、それまでに行った書き込みを done に入れる。
+    既にある Issue (dependents) には、すべての Issue を作った後に書く。本文を書く直前に、本文が計画案を作ったときから
+    変わったと分かれば、書かずに status を unsatisfied にし、それまでに行った書き込みを done に入れる。
     """
     result, parsed = plan(path, repo, root)
     result.update(done=[], issues=[])
@@ -588,4 +722,32 @@ def create(path, repo, root, record_approval=False):
             if wrote:
                 done.append({"key": entry["key"], "action": "record-approval", "url": url})
         result["issues"].append({"key": entry["key"], "url": url})
+    made = {i["key"]: i["url"] for i in result["issues"]}
+    for dependent in result["dependents"]:
+        for action in dependent["actions"]:
+            if action["action"] == "add-blocked-by":
+                for key in action["keys"]:
+                    r = _edit(dependent["url"], "--add-blocked-by", made[key])
+                    if gh.failed(r):
+                        return failed(r)
+                    done.append({"key": None, "action": "add-blocked-by", "url": dependent["url"], "issue": made[key]})
+                continue
+            # 本文は、示した後に変わっていないことを、書く直前にもう一度確認する (計画の KTD7)
+            source = _source(parsed["sources"], refs.parse_ref(dependent["url"]))
+            now, failure = bodies.fetch_issue(refs.parse_ref(dependent["url"]))
+            if failure:
+                return failed(failure)
+            if now["sha256"] != source["sha256"]:
+                result["errors"].append({"line": source["line"], "message": f"{dependent['issue']} の本文が、計画案を作ったときから"
+                                                                            "変わった (計画案を直す)"})
+                return {**result, "status": "unsatisfied"}
+            composed = add_dependencies(now["body"], [made[key] for key in action["keys"]])
+            if "error" in composed:
+                result["errors"].append({"line": source["line"],
+                                         "message": f"{dependent['issue']} の本文に書き込めない: {composed['error']}"})
+                return {**result, "status": "unsatisfied"}
+            r = bodies.write_body(dependent["url"], composed["body"])
+            if gh.failed(r):
+                return failed(r)
+            done.append({"key": None, "action": "add-dependencies", "url": dependent["url"]})
     return result

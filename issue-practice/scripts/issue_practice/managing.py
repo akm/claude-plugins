@@ -127,6 +127,13 @@ def parse(text, name, repo):
                                                                    f"(#{target['ref']['number']}) ではない (作業 Issue は管理 Issue の sub-issue)"})
                 if row["work"]["number"] == target["ref"]["number"]:
                     errors.append({"line": row["line"], "message": "管理 Issue 自身を、作業 Issue の行に書かない"})
+            for item in result["items"]:
+                if any(refs.same_issue(ref, target["ref"]) for ref in item["blocking"]):
+                    # 計画する Issue の本文は managing apply が書く。issues create が節「依存先」を書くと、その後の照合で
+                    # 本文が変わったと見なされる (#344)
+                    errors.append({"line": item["line"], "message": f"Issue {item['key']}: 計画する Issue "
+                                                                    f"(#{target['ref']['number']}) を、項目「この Issue を"
+                                                                    "依存先とする Issue」に書かない"})
     errors.sort(key=lambda e: (e["line"] is not None, e["line"] or 0))
     return result
 
@@ -242,7 +249,7 @@ def _plan(path, repo, root):
         shown, _ = issues.plan(path, repo, root)
         if shown["status"] == "gh_failed":
             return {**result, "status": "gh_failed", "gh_error": shown["gh_error"]}, parsed, {}
-        result["issues"] = {k: shown[k] for k in ("labels_to_create", "items")}
+        result["issues"] = {k: shown[k] for k in ("labels_to_create", "items", "dependents")}
         result["errors"] += shown["errors"]
         numbers = {i["key"]: i["issue"]["number"] for i in shown["items"] if i["issue"]}
     resolved = mergeplan.resolve(parsed["merge_plan"], numbers)

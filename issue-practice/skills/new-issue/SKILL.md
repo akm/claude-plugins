@@ -32,7 +32,7 @@ Issue の番号・URL・マイルストーンの名前は、文から読み取�
    - 何件かを作るときは、Issue ごとに入れるリリースを質問する。
 4. **計画案を書く**: 1 件でも、計画案のファイルに書く (検査のスクリプトがこのファイルを読むため)。
    1. `issue_practice.py draft path --root <ルート> --skill new-issue --target <対象>` でパスを得る。対象は、切り出しなら元の Issue の番号、それ以外は英小文字・数字・ハイフンの短い名前。終了コードが 3 で、ディレクトリが git に無視されていないとあるときは、計画案を書かずに中断し、`tmp/` を `.gitignore` に足すよう利用者に案内する (計画の R5)。
-   2. 先頭を [draft-plan.md](../../references/draft-plan.md) の形で書く。節「元にした Issue」は、切り出しのときは元の Issue の URL と、`issue_practice.py body show --issue <元の Issue>` の出力の `sha256` を書く。それ以外は `- なし`。
+   2. 先頭を [draft-plan.md](../../references/draft-plan.md) の形で書く。節「元にした Issue」には、切り出しのときの元の Issue と、項目「この Issue を依存先とする Issue」に書く Issue を、URL と `issue_practice.py body show --issue <Issue>` の出力の `sha256` で書く。どちらも無ければ `- なし`。
    3. 節「作る Issue」を [issue-bodies.md](../../references/issue-bodies.md) の書式で書く。本文は、要望とバグなら問題 (か要望)・関連するリンク・分かる範囲のクローズ条件、切り出しなら 5 つの節で書く。**解決策は書かない。** 依存先が Issue なら項目「依存先の Issue」にも書き、PR と人の判断は本文の節「依存先」だけに書く (計画の R14)。管理 Issue の sub-issue にするなら、項目「親 Issue」に管理 Issue を書く。
    4. `issue_practice.py draft parse <ファイル>` で先頭の書式を確認する。
 5. **書き込みを示す**: `issue_practice.py issues plan <ファイル> --repo <owner/repo> --root <ルート>` を実行する。終了コードが 3 なら、誤りの行番号を見て計画案を直すか、GitHub の状態 (閉じた依存先・無いマイルストーンなど) を利用者に示して質問する。
@@ -44,7 +44,7 @@ Issue の番号・URL・マイルストーンの名前は、文から読み取�
    - 終了コードが 4 なら、出力の `done` (それまでに行った書き込み) と `gh_error` を利用者に示し、やり直すかを質問する。やり直すときは、同じ計画案で同じコマンドを実行する。作り済みの Issue は作らず、足りない設定だけを行う (計画の R7)。
    - 終了コードが 3 なら、示した後に GitHub の状態が変わった。出力の `errors` を示して利用者に質問する。
 8. **元の Issue を更新する (切り出しのときだけ)**: 切り出した作業が、元の Issue のクローズ条件の項目に当たるときは、その項目の末尾に `(切り出し: <作った Issue の URL>)` を足してチェックを入れる (計画の R15)。どの項目に当たるかが分からなければ、利用者に質問する。
-   1. `issue_practice.py draft compare <ファイル>` で、元の Issue の本文が計画案を作ったときから変わっていないことを確認する。終了コードが 3 なら書き換えずに中断し、変わったことを示して利用者に質問する (計画の R6)。
+   1. `issue_practice.py draft compare <ファイル>` を実行し、出力の `results` のうち元の Issue の `changed` が false であること (本文が計画案を作ったときから変わっていないこと) を確認する。true なら書き換えずに中断し、変わったことを示して利用者に質問する (計画の R6)。項目「この Issue を依存先とする Issue」に書いた Issue は、手順 7 で本文を書き換えたので `changed` が true になり、終了コードも 3 になる。
    2. `issue_practice.py body show --issue <元の Issue>` の `content` の、その項目の行だけを書き換え、`gh issue edit <元の Issue の URL> --body-file -` で書く。ほかの行は変えない。
 9. **結果を伝える**: 作った Issue の URL (`issues create` の出力の `issues`)・設定したマイルストーン・切り出しなら元の Issue で更新した項目を、利用者に伝える。
 
