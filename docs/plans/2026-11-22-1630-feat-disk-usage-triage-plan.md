@@ -154,7 +154,7 @@ Claude Code で git worktree を使うようになり、worktree ごとに Docke
 **worktree**
 
 - R33. アプリの worktree は、Claude Desktop のセッションから使うときだけ扱う。端末の Claude Code から使うときは、扱えないことを示す。Claude Desktop のセッションかは、MCP ツール `mcp__ccd_host__get_storage_usage` と `mcp__ccd_host__discard_kept_worktree` を読み込めるかで判断する。どちらも読み込んでから呼び出すツール (Claude Code の deferred のツール) なので、スキルは、案内を始めるときに、ツール `ToolSearch` で 2 つを一度に読み込む。読み込むだけでは何も消えないため。どちらも見つからなければ (端末の Claude Code と、SSH や WSL のセッション)、アプリの worktree の量と残された worktree の削除は、Claude Desktop の Code タブのローカルのセッションからだけ扱えることを示し、アプリの worktree は Claude Desktop の設定の画面で消すことも伝える (U12 を実装する前に、2026-12-03 に利用者が決めた)。
-- R34. アプリの worktree は、Claude が消さない。MCP ツール `mcp__ccd_host__get_storage_usage` で worktree の数と量を示し、Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。`/storage` で開く) の Clean up inactive sessions を案内する。画面の名前は、U12 を実装するときに、利用者が日本語の表示で確認した。英語の表示の名前は確認していないので書かない。`get_storage_usage` の説明と結果の `notes` は Settings › System › Storage と書いているが、利用者が確認した日本語の表示では、ストレージはデスクトップアプリの下にある (2026-12-03 に利用者が決めた)。`get_storage_usage` は、引数 `refresh: true` を付けて呼ぶ (理由は KTD12)。結果の `incomplete` が `true` のときは、数字の一部しか測れていないことを示す。一覧で選ぼうとした `.claude/worktrees/` の下の項目は、選んだ項目に入れず (R12)、この案内の対象にする。
+- R34. アプリの worktree は、残された worktree (R35) を除いて、Claude が消さない。MCP ツール `mcp__ccd_host__get_storage_usage` で worktree の数と量を示し、Claude Desktop の設定の画面 (設定 › デスクトップアプリ › ストレージ。`/storage` で開く) の Clean up inactive sessions を案内する。画面の名前は、U12 を実装するときに、利用者が日本語の表示で確認した。英語の表示の名前は確認していないので書かない。`get_storage_usage` の説明と結果の `notes` は Settings › System › Storage と書いているが、利用者が確認した日本語の表示では、ストレージはデスクトップアプリの下にある (2026-12-03 に利用者が決めた)。`get_storage_usage` は、引数 `refresh: true` を付けて呼ぶ (理由は KTD12)。結果の `incomplete` が `true` のときは、数字の一部しか測れていないことを示す。一覧で選ぼうとした `.claude/worktrees/` の下の項目は、選んだ項目に入れず (R12)、この案内の対象にする。
 
   以下は、U12 を実装する前に決めた (2026-12-03 に利用者が決めた)。
 
@@ -248,7 +248,7 @@ Claude Code で git worktree を使うようになり、worktree ごとに Docke
 - KD2. **調べるのは、指定したディレクトリだけにする** (session-settled: user-directed; chosen over ホームディレクトリ全体を調べること)。Governs R1, R5。
 - KD3. **Docker の中身と Claude Desktop の worktree も対象にする** (session-settled: user-directed)。Governs R28〜R36。
 - KD4. **判定は、判定表と、決めたことの記録で行う** (session-settled: user-approved; chosen over 判定表だけで判定すること・毎回 Claude が調べること)。Governs R13, R18〜R22。
-- KD5. **アプリの worktree は Claude が消さず、設定の画面を案内する** (session-settled: user-directed; chosen over Claude が会話で同意を得てから MCP ツール `mcp__ccd_host__clean_up_worktrees` を呼び出すこと・auto モードでは呼び出しを拒否すること: このツールは auto モードでは承認のカードを出さずに消すことがあるため)。Issue #310 の要望 5 を変えた。Governs R33, R34。
+- KD5. **アプリの worktree は、残された worktree (KD6) を除いて、Claude が消さず、設定の画面を案内する** (session-settled: user-directed; chosen over Claude が会話で同意を得てから MCP ツール `mcp__ccd_host__clean_up_worktrees` を呼び出すこと・auto モードでは呼び出しを拒否すること: このツールは auto モードでは承認のカードを出さずに消すことがあるため)。Issue #310 の要望 5 を変えた。Governs R33, R34。
 - KD6. **残された worktree は、同意を得てから MCP ツール `mcp__ccd_host__discard_kept_worktree` で消す** (session-settled: user-directed)。Governs R35。
 - KD7. **アプリが作ったものでない git の worktree は、削除のシェルスクリプトで `git worktree remove` で消す** (session-settled: user-directed)。Governs R36。
 - KD8. **保護の一覧をプラグインに組み込み、記録で除けないようにする。保護の一覧の項目を含む親は選べない** (session-settled: user-approved)。Governs R12, R14。
