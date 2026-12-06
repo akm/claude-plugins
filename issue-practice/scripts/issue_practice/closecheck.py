@@ -234,32 +234,34 @@ def check(ref, role, managing_ref=None):
 
 
 def common_copies(managing_ref):
-    """管理 Issue の共通の条件と、開いている作業 Issue (PR マージ計画の表の行) のコピーを比べる。
+    """管理 Issue の共通の条件と、開いている作業 Issue (管理 Issue の sub-issue のうち、記録のコメント approval があるもの) の
+    コピーを比べる。
 
     返り値は {"status", "issue", "url", "common" (管理 Issue の共通の項目), "outdated" ({"number", "url", "expected",
-    "actual"} の配列), "up_to_date", "skipped" (閉じた作業 Issue), "errors"}。
+    "actual"} の配列), "up_to_date", "skipped" (閉じた作業 Issue), "unplanned" (開いている、計画に無い sub-issue
+    {"number", "url", "title"} の配列。比べない), "errors"}。
     """
     result = {"status": "ok", "issue": managing_ref["key"], "url": None, "common": [], "outdated": [], "up_to_date": [],
-              "skipped": [], "errors": []}
+              "skipped": [], "unplanned": [], "errors": []}
     try:
         managing = _need(bodies.fetch_issue(managing_ref))
         result["url"] = managing["url"]
-        plan = _read_plan(result, managing["body"], "")
         parsed = checkboxes.parse(managing["body"])
         if "error" in parsed:
             result["errors"].append(parsed["error"])
-        if plan is None or "error" in parsed:
             result["status"] = "unsatisfied"
             return result
         expected = _items_text(common_items(parsed["items"]))
         result["common"] = expected
-        for row in plan["rows"]:
-            work_ref = refs.parse_ref(f"#{row['work']['number']}", default_repo=f"{managing_ref['owner']}/{managing_ref['repo']}")
-            work = _need(bodies.fetch_issue(work_ref))
-            entry = {"number": work["number"], "url": work["url"]}
-            if work["state"] != "OPEN":
+        for sub in _need(records.read_sub_issues(managing_ref)):
+            entry = {"number": sub["number"], "url": sub["url"]}
+            if sub["state"] != "OPEN":
                 result["skipped"].append(entry)
                 continue
+            if not sub["approved"]:
+                result["unplanned"].append({**entry, "title": sub["title"]})
+                continue
+            work = _need(bodies.fetch_issue(refs.parse_ref(sub["url"])))
             work_parsed = checkboxes.parse(work["body"])
             actual = [] if "error" in work_parsed else _items_text(copy_items(work_parsed["items"]))
             if actual != expected:

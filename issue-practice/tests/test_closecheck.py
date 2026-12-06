@@ -10,7 +10,7 @@ import unittest
 
 from fakegh_case import FakeGhCase, fixture_json
 
-from issue_practice import bodies, closecheck, mergeplan  # noqa: E402
+from issue_practice import bodies, closecheck, mergeplan, records  # noqa: E402
 
 REPO = "o/r"
 LOGIN = "akm"
@@ -76,6 +76,23 @@ class CloseCase(FakeGhCase):
                            "milestone": {"number": 1, "title": milestone, "description": "", "dueOn": None} if milestone else None,
                            "blocking": {"nodes": [{"number": b, "url": issue_url(b), "state": s, "title": f"#{b}"}
                                                   for b, s in blocking], "totalCount": len(blocking)}}}
+
+    def sub_issues(self, n, subs):
+        """sub-issue の一覧の応答。subs は (番号, 状態) の配列。"""
+        nodes = [{"id": f"I_{m}", "number": m, "state": state, "title": f"#{m}", "url": issue_url(m)} for m, state in subs]
+        return {"prefix": ["issue", "view", str(n), "-R", REPO, "--json", records.SUB_ISSUE_FIELDS],
+                "stdout": {"number": n, "url": issue_url(n), "subIssues": {"nodes": nodes, "totalCount": len(nodes)}}}
+
+    def user(self):
+        return {"prefix": ["api", "user"], "stdout": {"login": "akm"}}
+
+    def comments(self, n, items):
+        return {"prefix": ["api", f"repos/{REPO}/issues/{n}/comments"], "stdout": [items]}
+
+    def approval(self, n, cid=1):
+        return {"id": cid, "html_url": f"{issue_url(n)}#issuecomment-{cid}", "created_at": "2026-11-14T00:00:00Z",
+                "updated_at": "2026-11-14T00:00:00Z", "user": {"login": "akm"},
+                "body": "issue-practice: approval draft=20261114-0010-managing-issue-plan-10.md\n\n承認した。"}
 
     def pr_view(self, n, state="MERGED", base="main"):
         return {"prefix": ["pr", "view", pr_url(n), "--json", closecheck.PR_FIELDS],
@@ -232,19 +249,23 @@ class CommonCopiesTest(CloseCase):
 
     def test_lists_outdated_open_work_issues(self):
         changed = COMMON.replace("自動テストが CI で成功する", "自動テストがあり、CI で成功する")
-        rows = ROWS + [("3", "#14 三つ目", "`feat/14-c`", "main", "なし", "")]
-        self.responses([self.view_body(10, managing_body(rows, common=changed)), self.view_body(12, working_body()),
+        self.responses([self.view_body(10, managing_body(ROWS, common=changed)), self.view_body(12, working_body()),
                         self.view_body(13, working_body(), state="CLOSED"),
-                        self.view_body(14, working_body().replace("自動テストが CI で成功する", "自動テストがあり、CI で成功する"))])
+                        self.view_body(14, working_body().replace("自動テストが CI で成功する", "自動テストがあり、CI で成功する")),
+                        self.sub_issues(10, [(12, "OPEN"), (13, "CLOSED"), (14, "OPEN"), (15, "OPEN")]),
+                        self.user(), self.comments(12, [self.approval(12)]), self.comments(14, [self.approval(14)]),
+                        self.comments(15, [])])
         code, out, err = self.cli("checkboxes", "common", "--issue", f"{REPO}#10")
         self.assertEqual(code, 3, err)
-        self.assertEqual([o["number"] for o in out["outdated"]], [12])
+        self.assertEqual([o["number"] for o in out["outdated"]], [12], "表に行の無い作業 Issue #14 も、sub-issue なので比べる")
         self.assertEqual(out["outdated"][0]["expected"][0], {"group": "expected", "text": "自動テストがあり、CI で成功する"})
         self.assertEqual([s["number"] for s in out["skipped"]], [13], "閉じた作業 Issue は比べない")
+        self.assertEqual([u["number"] for u in out["unplanned"]], [15], "承認の記録が無い sub-issue は比べない")
 
     def test_all_up_to_date(self):
         self.responses([self.view_body(10, managing_body(ROWS)), self.view_body(12, working_body()),
-                        self.view_body(13, working_body())])
+                        self.view_body(13, working_body()), self.sub_issues(10, [(12, "OPEN"), (13, "OPEN")]),
+                        self.user(), self.comments(12, [self.approval(12)]), self.comments(13, [self.approval(13)])])
         code, out, err = self.cli("checkboxes", "common", "--issue", f"{REPO}#10")
         self.assertEqual(code, 0, err)
         self.assertEqual(out["outdated"], [])

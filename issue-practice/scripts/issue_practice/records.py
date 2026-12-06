@@ -270,9 +270,60 @@ def list_records(ref):
     return {"login": login, **collect(comments, login)}, None
 
 
-# --- 動いている作業セッション (計画の R29・KTD17) -------------------------------------------------------------
+# --- 管理 Issue の sub-issue (#344) ----------------------------------------------------------------------------
 
-STATE_FIELDS = "number,url,state"
+SUB_ISSUE_FIELDS = "number,url,subIssues"
+
+
+def fetch_sub_issues(ref):
+    """Issue の sub-issue を読む。返り値は ([{"number", "url", "state", "title"}], None) か (None, 失敗した gh の結果)。
+
+    gh は sub-issue を最初の 100 件まで読む (`subIssues(first:100)`)。読めた件数が totalCount と違えば、すべては読めて
+    いないので、失敗として返す。
+    """
+    result = gh.run(["issue", "view", str(ref["number"]), "-R", f"{ref['owner']}/{ref['repo']}", "--json", SUB_ISSUE_FIELDS],
+                    expect_json=True)
+    if gh.failed(result):
+        return None, result
+    data = result["json"]
+    sub = data.get("subIssues") if isinstance(data, dict) else None
+    nodes = sub.get("nodes") if isinstance(sub, dict) else None
+    if not isinstance(nodes, list) or not all(isinstance(n, dict) and isinstance(n.get("url"), str) for n in nodes):
+        return None, {**result, "json_error": "応答に subIssues の nodes が無い"}
+    if sub.get("totalCount") != len(nodes):
+        return None, {**result, "json_error": f"sub-issue をすべては読めなかった (totalCount {sub.get('totalCount')} 件のうち "
+                                              f"{len(nodes)} 件)"}
+    return [{"number": n.get("number"), "url": n["url"], "state": n.get("state"), "title": n.get("title")} for n in nodes], None
+
+
+def read_sub_issues(managing_ref, closed=False):
+    """管理 Issue の sub-issue と、それぞれの記録のコメントを読む。
+
+    記録のコメント approval がある sub-issue が作業 Issue で、無い sub-issue は計画に無い sub-issue (#344)。closed が偽なら、
+    閉じた sub-issue の記録のコメントは読まない (records と approved を None にする)。
+    返り値は ([{"number", "url", "state", "title", "records", "approved"}], None) か (None, 失敗した gh の結果)。
+    """
+    subs, failure = fetch_sub_issues(managing_ref)
+    if failure:
+        return None, failure
+    login, out = None, []
+    for sub in subs:
+        entry = {**sub, "records": None, "approved": None}
+        if sub["state"] == "OPEN" or closed:
+            if login is None:
+                login, failure = gh.viewer_login()
+                if failure:
+                    return None, failure
+            comments, failure = fetch_comments(refs.parse_ref(sub["url"]))
+            if failure:
+                return None, failure
+            entry["records"] = collect(comments, login)["records"]
+            entry["approved"] = any(r["kind"] == "approval" for r in entry["records"])
+        out.append(entry)
+    return out, None
+
+
+# --- 動いている作業セッション (計画の R29・KTD17) -------------------------------------------------------------
 
 # 記録のコメント session の本文で、セッションの名前を書く行 (形は文書 references/start-instruction.md の節「起動の後の記録」)
 SESSION_NAME_RE = re.compile(r"^- (?:作業|管理)セッションの名前: (?P<name>\S.*)$", re.MULTILINE)
@@ -284,59 +335,46 @@ def session_name(body):
     return m.group("name").strip() if m else None
 
 
-def fetch_state(ref):
-    """Issue の番号・URL・状態を読む。返り値は (辞書, None) か (None, 失敗した gh の結果)。"""
-    result = gh.run(["issue", "view", str(ref["number"]), "-R", f"{ref['owner']}/{ref['repo']}", "--json", STATE_FIELDS],
-                    expect_json=True)
-    if gh.failed(result):
-        return None, result
-    data = result["json"]
-    if not isinstance(data, dict) or not isinstance(data.get("state"), str):
-        return None, {**result, "json_error": "応答に state が無い"}
-    return data, None
-
-
 def _session_entry(record):
     return {"session": record["values"]["session"], "previous": record["values"].get("previous"),
             "branch": record["values"].get("branch"), "name": session_name(record["body"]), "record_url": record["url"]}
 
 
-def active_sessions(managing_ref, work_numbers):
-    """管理 Issue の管理セッションと、作業 Issue (番号の配列) の動いている作業セッションを、記録のコメントから集める。
+def active_sessions(managing_ref):
+    """管理 Issue の管理セッションと、作業 Issue (管理 Issue の sub-issue) の動いている作業セッションを、記録のコメントから集める。
 
     作業 Issue ごとに、最後の session の記録 (role=working) を使う。閉じた作業 Issue・session の記録が無い作業 Issue・
-    最後の session の記録と同じセッションの abandon の記録がある作業 Issue は除く。
-    返り値は ({"managing", "sessions", "excluded"}, None) か (None, 失敗した gh の結果)。managing は管理 Issue の最後の
-    session の記録 (role=managing) {"session", "previous", "branch", "name", "record_url"} か None。sessions の要素は
+    最後の session の記録と同じセッションの abandon の記録がある作業 Issue は除く。開いている sub-issue のうち、記録の
+    コメント approval が無いものは、計画に無い sub-issue として unplanned に入れる (#344)。
+    返り値は ({"managing", "sessions", "excluded", "unplanned"}, None) か (None, 失敗した gh の結果)。managing は管理 Issue の
+    最後の session の記録 (role=managing) {"session", "previous", "branch", "name", "record_url"} か None。sessions の要素は
     {"number", "url", "session", "previous", "branch", "name", "record_url"}、excluded の要素は {"number", "url", "reason"}
-    (reason は closed・no-session・abandoned)。
+    (reason は closed・no-session・abandoned)、unplanned の要素は {"number", "url", "title"}。
     """
-    result = {"managing": None, "sessions": [], "excluded": []}
+    result = {"managing": None, "sessions": [], "excluded": [], "unplanned": []}
     listed, failure = list_records(managing_ref)
     if failure:
         return None, failure
     managing = [r for r in listed["records"] if r["kind"] == "session" and r["values"]["role"] == "managing"]
     if managing:
         result["managing"] = _session_entry(managing[-1])
-    repo = f"{managing_ref['owner']}/{managing_ref['repo']}"
-    for number in work_numbers:
-        ref = refs.parse_ref(f"#{number}", default_repo=repo)
-        state, failure = fetch_state(ref)
-        if failure:
-            return None, failure
-        base = {"number": number, "url": state.get("url")}
-        if state["state"] != "OPEN":
+    subs, failure = read_sub_issues(managing_ref)
+    if failure:
+        return None, failure
+    for sub in subs:
+        base = {"number": sub["number"], "url": sub["url"]}
+        if sub["state"] != "OPEN":
             result["excluded"].append({**base, "reason": "closed"})
             continue
-        listed, failure = list_records(ref)
-        if failure:
-            return None, failure
-        sessions = [r for r in listed["records"] if r["kind"] == "session" and r["values"]["role"] == "working"]
+        if not sub["approved"]:
+            result["unplanned"].append({**base, "title": sub["title"]})
+            continue
+        sessions = [r for r in sub["records"] if r["kind"] == "session" and r["values"]["role"] == "working"]
         if not sessions:
             result["excluded"].append({**base, "reason": "no-session"})
             continue
         latest = _session_entry(sessions[-1])
-        if any(r["kind"] == "abandon" and r["values"]["session"] == latest["session"] for r in listed["records"]):
+        if any(r["kind"] == "abandon" and r["values"]["session"] == latest["session"] for r in sub["records"]):
             result["excluded"].append({**base, "reason": "abandoned"})
             continue
         result["sessions"].append({**base, **latest})

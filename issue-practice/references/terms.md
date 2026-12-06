@@ -5,7 +5,7 @@
 | 語 | 意味 |
 | --- | --- |
 | 管理 Issue (managing-issue) | 管理セッションが受け持つ Issue。多くの場合、GitHub の親 Issue |
-| 作業 Issue (working-issue) | 作業セッションが受け持つ Issue。多くの場合、管理 Issue の sub-issue。子の sub-issue を持つ作業 Issue は、その子にとっての管理 Issue でもある |
+| 作業 Issue (working-issue) | 作業セッションが受け持つ Issue。管理 Issue の sub-issue のうち、計画の承認の記録 (記録のコメント `approval`) があるもの。承認の記録が無い sub-issue は、計画に無い sub-issue として報告する (#344)。子の sub-issue を持つ作業 Issue は、その子にとっての管理 Issue でもある |
 | 管理セッション | 管理 Issue の計画を立て、作業セッションを起動して記録し、確認して閉じる Claude Code のセッション |
 | 作業セッション | 作業 Issue 1 つを受け持って進め、管理セッションに報告する Claude Code のセッション |
 | 自己管理 Issue (self-managing-issue) | PR 1 つで済む Issue で、1 つのセッションが管理セッションと作業セッションの両方の役割で進めるもの。作業 Issue を持たない |

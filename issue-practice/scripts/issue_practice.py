@@ -571,14 +571,14 @@ def cmd_sessions_active(args):
     if failure:
         _emit({"issue": ref["key"], "gh_error": gh.describe_failure(failure)})
         return EXIT_EXTERNAL_FAILED
-    payload = {"issue": ref["key"], "url": issue["url"], "managing": None, "sessions": [], "excluded": [], "errors": []}
+    payload = {"issue": ref["key"], "url": issue["url"], "managing": None, "sessions": [], "excluded": [], "unplanned": [],
+               "errors": []}
     plan = mergeplan.read_region(issue["body"])
     if "error" in plan or plan["errors"]:
         payload["errors"] = [plan["error"]] if "error" in plan else _errors_text(plan["errors"])
         _emit(payload)
         return EXIT_UNSATISFIED
-    numbers = [row["work"]["number"] for row in plan["rows"] if row["work"]["number"] != ref["number"]]
-    found, failure = records.active_sessions(ref, numbers)
+    found, failure = records.active_sessions(ref)
     if failure:
         _emit({**payload, "gh_error": gh.describe_failure(failure)})
         return EXIT_EXTERNAL_FAILED
@@ -962,14 +962,16 @@ def build_parser():
     p.add_argument("--section", choices=checkboxes.SECTIONS, default=checkboxes.SECTION_TITLE,
                    help="項目のある節。完了の条件はリリース Issue の本文の項目 (checkboxes list と同じ値を渡す)")
     p = _add(g_checkboxes, "common", cmd_checkboxes_common,
-             "管理 Issue の節「すべての作業 Issue に共通するクローズ条件」の項目と、PR マージ計画の表の開いている作業 Issue の\n"
-             "共通の条件のコピーを比べる。読むだけ。項目の文と「期待する状態」「確認するポイント」の分類を、上から順に比べる",
+             "管理 Issue の節「すべての作業 Issue に共通するクローズ条件」の項目と、開いている作業 Issue (管理 Issue の sub-issue のうち、\n"
+             "記録のコメント approval があるもの) の共通の条件のコピーを比べる。読むだけ。項目の文と「期待する状態」\n"
+             "「確認するポイント」の分類を、上から順に比べる",
              "  issue・url  管理 Issue の参照と URL\n"
              "  common      管理 Issue の共通の項目 {group, text} の配列\n"
              "  outdated    コピーが古い作業 Issue {number, url, expected, actual} の配列\n"
              "  up_to_date  コピーが同じ作業 Issue {number, url} の配列\n"
              "  skipped     閉じているので比べなかった作業 Issue {number, url} の配列\n"
-             "  errors      PR マージ計画やクローズ条件の形の誤りの配列\n"
+             "  unplanned   比べなかった、開いている計画に無い sub-issue (記録のコメント approval が無いもの) {number, url, title} の配列\n"
+             "  errors      クローズ条件の形の誤りの配列\n"
              "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
              _exit_help("どの開いている作業 Issue のコピーも同じ", "コピーが古い作業 Issue がある・形の誤り", "gh が失敗した"))
     _add_issue_args(p)
@@ -1020,15 +1022,18 @@ def build_parser():
 
     g = groups.add_parser("sessions", help="記録のコメントからセッションを集める").add_subparsers(dest="command", required=True)
     p = _add(g, "active", cmd_sessions_active,
-             "管理 Issue の管理セッションと、PR マージ計画の表の作業 Issue の動いている作業セッションを、記録のコメント session\n"
-             "から集める。読むだけ。作業 Issue ごとに最後の session の記録を使い、閉じた作業 Issue・session の記録が無い\n"
-             "作業 Issue・そのセッションの abandon の記録がある作業 Issue を除く。名前は記録の本文の「- 作業セッションの名前: 」の行",
+             "管理 Issue の管理セッションと、作業 Issue (管理 Issue の sub-issue のうち、記録のコメント approval があるもの) の\n"
+             "動いている作業セッションを、記録のコメント session から集める。読むだけ。作業 Issue ごとに最後の session の記録を\n"
+             "使い、閉じた作業 Issue・session の記録が無い作業 Issue・そのセッションの abandon の記録がある作業 Issue を除く。\n"
+             "名前は記録の本文の「- 作業セッションの名前: 」の行。管理 Issue の本文に PR マージ計画が無ければ誤り",
              "  issue・url  管理 Issue の参照と URL\n"
              "  managing    管理 Issue の最後の session の記録 (role=managing) {session, previous, branch, name, record_url}。\n"
              "              無ければ null\n"
              "  sessions    動いている作業セッション {number, url, session, previous, branch, name, record_url} の配列。\n"
              "              name は記録に名前の行が無ければ null\n"
              "  excluded    除いた作業 Issue {number, url, reason (closed・no-session・abandoned)} の配列\n"
+             "  unplanned   計画に無い sub-issue (開いている sub-issue のうち、記録のコメント approval が無いもの)\n"
+             "              {number, url, title} の配列\n"
              "  errors      PR マージ計画が無い・形の誤りの配列\n"
              "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
              _exit_help("集められた", "PR マージ計画が無いか形が違う", "gh が失敗した"))
