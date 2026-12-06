@@ -7,6 +7,7 @@
 """
 
 import datetime
+import json
 import os
 import re
 import tempfile
@@ -16,7 +17,7 @@ from unittest import mock
 from fakegh_case import HERE, FakeGhCase
 from fakegithub import FakeGitHub
 
-from issue_practice import bodies, gh, releaseops, releaseplan  # noqa: E402
+from issue_practice import bodies, config, gh, releaseops, releaseplan  # noqa: E402
 
 REPO = "o/r"
 NAME = "20261114-1200-release-plan-next.md"
@@ -85,6 +86,14 @@ class ReleaseOpsCase(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
+        self.root = self._tmp.name  # リポジトリのルート。設定ファイルを書かなければ、設定ファイルが無いものとして扱う
+
+    def write_config(self, issue_types=None, text=None):
+        """リポジトリのルート (self.root) に設定ファイルを書く。text を渡せば、その文字列をそのまま書く。"""
+        path = config.config_path(self.root)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text if text is not None else json.dumps({"issue_types": issue_types}))
 
     def write_draft(self, text, name=NAME):
         path = os.path.join(self._tmp.name, name)
@@ -125,7 +134,7 @@ class FirstPlanTest(ReleaseOpsCase):
                                                 dests=dest_table(("#1", "a"), ("#2", "b"))))
 
     def test_plan_shows_steps_without_writing(self):
-        result = releaseops.plan(self.path, REPO)
+        result = releaseops.plan(self.path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         self.assertEqual(self.writes(), [], "示すときは書き込まない")
         self.assertEqual([l["name"] for l in result["labels_to_create"]], ["current"])
@@ -137,7 +146,7 @@ class FirstPlanTest(ReleaseOpsCase):
             (5, "record-current-swap")], "古い計画が無いので、手順 4 と 6 は行わない")
 
     def test_apply_writes_first_plan(self):
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         plan = self.find("^📅 リリース計画 20261114$")
         self.assertEqual(len(plan), 1)
@@ -159,7 +168,7 @@ class FirstPlanTest(ReleaseOpsCase):
         self.assertEqual(kinds, [f"issue-practice: approval draft={NAME}", "issue-practice: current-swap date=2026-11-14"])
         # やり直しても、何も書かない
         before = len(self.writes())
-        again = releaseops.apply(self.path, REPO)
+        again = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(again["status"], "ok", again["errors"])
         self.assertEqual(again["done"], [])
         self.assertEqual(len(self.writes()), before)
@@ -177,16 +186,16 @@ class FirstPlanTest(ReleaseOpsCase):
                 return len(created) == 2
             return False
         self.gh.fail_when = fail
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "gh_failed")
         self.assertEqual(result["done"][-1]["action"], "set-release-number")
         self.assertNotIn("current", sum((i["labels"] for i in self.gh.issues.values() if "リリース計画" in i["title"]), []),
                          "途中では、新しい計画に current が無い")
-        shown = releaseops.plan(self.path, REPO)
+        shown = releaseops.plan(self.path, REPO, self.root)
         self.assertEqual(shown["status"], "ok", shown["errors"])
         self.assertEqual([a["action"] for a in shown["actions"]][:2], ["create-milestone", "write-release-body"],
                          "作り済みのリリース Issue は作らず、残りから行う")
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         self.assertEqual(len(self.find("リリース計画")), 1)
         self.assertEqual(len(self.find("🔖 リリース")), 2)
@@ -212,17 +221,17 @@ class SecondPlanTest(ReleaseOpsCase):
     def test_retry_after_interruption_in_step_4(self):
         """手順 3 の後 (ラベル current が 2 つ) で中断し、やり直すと、手順 4・5・6 と取りやめだけを行う。"""
         self.gh.fail_when = lambda args: args[:2] == ["issue", "edit"] and "--remove-label" in args
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "gh_failed")
         self.assertEqual(result["done"][-1]["action"], "add-current")
         current = releaseplan.current_and_next(REPO)
         self.assertTrue(current["swapping"], "current の付いた計画が 2 つあるのは付け替えの途中")
-        shown = releaseops.plan(self.path, REPO)
+        shown = releaseops.plan(self.path, REPO, self.root)
         self.assertEqual(shown["status"], "ok", shown["errors"])
         self.assertEqual([(a["step"], a["action"]) for a in shown["actions"]], [
             (4, "remove-current"), (5, "record-current-swap"), (6, "close-old-plan"), (7, "copy-memo"),
             (7, "record-cancel"), (7, "close-cancelled-release"), (7, "close-cancelled-milestone")])
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         old = self.gh.issues[self.old]
         self.assertEqual((old["state"], old["labels"]), ("CLOSED", []))
@@ -240,25 +249,25 @@ class SecondPlanTest(ReleaseOpsCase):
         self.assertEqual(len(copied), 1)
         self.assertIn(self.gh.comments[self.r2][0]["html_url"], copied[0])
         self.assertIn("入れたいこと: 一覧の CSV 出力", copied[0])
-        self.assertEqual(releaseops.plan(self.path, REPO)["actions"], [], "書き終えた後は、行う書き込みが無い")
+        self.assertEqual(releaseops.plan(self.path, REPO, self.root)["actions"], [], "書き終えた後は、行う書き込みが無い")
 
     def test_old_plan_changed_is_unsatisfied(self):
         self.gh.issues[self.old]["body"] += "\n追記\n"
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertEqual(self.writes(), [])
 
     def test_missing_cancellation_is_unsatisfied(self):
         path = self.write_draft(draft_text([(f"#{self.r1}", "バックアップ")], current=(self.gh.url(self.old), self.old_body)),
                                 name="20261115-1300-release-plan-next.md")
-        result = releaseops.plan(path, REPO)
+        result = releaseops.plan(path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertTrue(any(f"#{self.r2}" in e["message"] for e in result["errors"]), result["errors"])
 
     def test_issue_left_in_cancelled_milestone_is_unsatisfied(self):
         path = self.write_draft(draft_text([(f"#{self.r1}", "バックアップ")], cancels=cancel_table((f"#{self.r2}", "理由", "なし")),
                                            current=(self.gh.url(self.old), self.old_body)), name="20261115-1300-release-plan-next.md")
-        result = releaseops.plan(path, REPO)
+        result = releaseops.plan(path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertTrue(any(f"#{self.wish}" in e["message"] for e in result["errors"]), result["errors"])
 
@@ -270,7 +279,7 @@ class UrgentTest(ReleaseOpsCase):
         old, body = self.current_plan([(r1, "バックアップ")])
         path = self.write_draft(draft_text([("hotfix", "急ぎの修正"), (f"#{r1}", "バックアップ")], kind="急ぎのリリースの追加",
                                            current=(self.gh.url(old), body)))
-        result = releaseops.apply(path, REPO)
+        result = releaseops.apply(path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         self.assertEqual(len(self.find("リリース計画")), 1, "新しい計画を作らない")
         hotfix = self.find("急ぎの修正")[0]
@@ -279,7 +288,7 @@ class UrgentTest(ReleaseOpsCase):
         self.assertEqual(self.gh.issues[old]["labels"], ["current"])
         kinds = [c["body"].split("\n")[0] for c in self.gh.comments[old]]
         self.assertEqual(kinds, [f"issue-practice: approval draft={NAME}", f"issue-practice: plan-change draft={NAME}"])
-        again = releaseops.apply(path, REPO)
+        again = releaseops.apply(path, REPO, self.root)
         self.assertEqual((again["status"], again["done"]), ("ok", []), again["errors"])
 
 
@@ -340,7 +349,7 @@ class AddTargetTest(ReleaseOpsCase):
         self.path = self.write_draft(add_target_text(current=(self.gh.url(self.plan), self.plan_body)), name=ADD_NAME)
 
     def test_plan_shows_labels_titles_and_milestones(self):
-        result = releaseops.plan(self.path, REPO)
+        result = releaseops.plan(self.path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         self.assertEqual(self.writes(), [], "示すときは書き込まない")
         self.assertEqual((result["kind"], result["target"], result["existing_target"]), ("リリース対象の追加", "mobile", "platform"))
@@ -364,7 +373,7 @@ class AddTargetTest(ReleaseOpsCase):
         self.assertTrue(all(a["label"] == label for a in result["actions"] if a["action"] == "add-label"))
 
     def test_apply_names_existing_target(self):
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         label = "release-target:platform"
         plan = self.gh.issues[self.plan]
@@ -387,7 +396,7 @@ class AddTargetTest(ReleaseOpsCase):
         self.assertIn(f"#{self.r1} 🔖 リリース R{self.r1} platform (バックアップ)", comments[1])
         self.assertIn(f"R{self.r2} platform (絞り込み)", comments[1])
         # やり直しても、何も書かない
-        again = releaseops.apply(self.path, REPO)
+        again = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual((again["status"], again["done"]), ("ok", []), again["errors"])
         # 名前を付けた後は、リリース対象ごとに今と次を決められ、見直しも形どおり
         decided = releaseplan.current_and_next(REPO, target="platform")
@@ -399,9 +408,9 @@ class AddTargetTest(ReleaseOpsCase):
 
     def test_first_plan_of_new_target_after_naming(self):
         """名前を付けた後に、足すリリース対象の最初の計画を、種類「新しい計画」で立てられる。"""
-        self.assertEqual(releaseops.apply(self.path, REPO)["status"], "ok")
+        self.assertEqual(releaseops.apply(self.path, REPO, self.root)["status"], "ok")
         path = self.write_draft(draft_text([("app", "アプリ")], target="mobile"), name="20261115-1400-release-plan-mobile.md")
-        result = releaseops.apply(path, REPO)
+        result = releaseops.apply(path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         plan = self.gh.issues[self.find("^📅 リリース計画 mobile 20261114$")[0]]
         self.assertEqual(sorted(plan["labels"]), ["current", "release-target:mobile"])
@@ -410,29 +419,29 @@ class AddTargetTest(ReleaseOpsCase):
         self.assertEqual(releaseops.review(REPO, target="mobile")["errors"], [])
         self.assertEqual(releaseops.review(REPO, target="platform")["errors"], [])
         # 足すリリース対象の計画があっても、名前を付ける計画案をやり直せる (足すリリース対象のものは変えない)
-        again = releaseops.plan(self.path, REPO)
+        again = releaseops.plan(self.path, REPO, self.root)
         self.assertEqual((again["status"], again["actions"]), ("ok", []), again["errors"])
 
     def test_third_target_needs_no_naming(self):
         """3 つ目のリリース対象は、種類「新しい計画」の計画案だけで足せる。"""
-        self.assertEqual(releaseops.apply(self.path, REPO)["status"], "ok")
+        self.assertEqual(releaseops.apply(self.path, REPO, self.root)["status"], "ok")
         path = self.write_draft(draft_text([("web", "ウェブ")], target="web"), name="20261115-1400-release-plan-web.md")
-        result = releaseops.apply(path, REPO)
+        result = releaseops.apply(path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         self.assertEqual(releaseplan.fetch_targets(REPO)[0], ["mobile", "platform", "web"])
 
     def test_retry_after_failure(self):
         """マイルストーンの名前を変えるところで失敗させ、同じ計画案でやり直すと、残りだけを行う。"""
         self.gh.fail_when = lambda args: args[0] == "api" and "PATCH" in args and f"milestones/{self.m2}" in args[1]
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "gh_failed")
         self.assertEqual(result["done"][-1]["action"], "rename-milestone")
-        shown = releaseops.plan(self.path, REPO)
+        shown = releaseops.plan(self.path, REPO, self.root)
         self.assertEqual(shown["status"], "ok", shown["errors"])
         self.assertEqual([(a["action"], a.get("title")) for a in shown["actions"]],
                          [("rename-milestone", f"R{self.r2} platform (絞り込み)"), ("record-plan-change", None)],
                          "名前を付け終えたものは、名前を付けたものとして扱う")
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "ok", result["errors"])
         self.assertEqual(self.gh.milestones[self.m2]["title"], f"R{self.r2} platform (絞り込み)")
         self.assertIn(f"#{self.r1} 🔖 リリース R{self.r1} platform (バックアップ)", self.gh.comments[self.plan][-1]["body"],
@@ -440,7 +449,7 @@ class AddTargetTest(ReleaseOpsCase):
 
     def test_new_target_plan_without_naming_is_unsatisfied(self):
         path = self.write_draft(draft_text([("app", "アプリ")], target="mobile"), name="20261115-1400-release-plan-mobile.md")
-        result = releaseops.plan(path, REPO)
+        result = releaseops.plan(path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertTrue(any("リリース対象の追加" in e["message"] and f"#{self.plan}" in e["message"] for e in result["errors"]),
                         result["errors"])
@@ -451,7 +460,7 @@ class AddTargetTest(ReleaseOpsCase):
         self.gh.issues[self.plan]["body"] += "\n追記\n"  # 計画案を作った後に本文が変わった
         pending = self.gh.add_issue(releaseplan.release_title(None, "番号の前"))  # 番号を書き足す前のリリース Issue
         self.gh.milestones[self.m2]["title"] = "名前の形ではない"  # マイルストーンが見つからない
-        result = releaseops.apply(self.path, REPO)
+        result = releaseops.apply(self.path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertEqual(self.writes(), [])
         messages = "\n".join(e["message"] for e in result["errors"])
@@ -461,13 +470,133 @@ class AddTargetTest(ReleaseOpsCase):
 
     def test_current_plan_mismatch(self):
         path = self.write_draft(add_target_text(), name="20261115-1400-release-plan-add-mobile.md")
-        result = releaseops.plan(path, REPO)
+        result = releaseops.plan(path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertTrue(any(f"#{self.plan}" in e["message"] for e in result["errors"]), result["errors"])
         self.current_plan([], date="20261102")
-        result = releaseops.plan(self.path, REPO)
+        result = releaseops.plan(self.path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertTrue(any("2 つある" in e["message"] for e in result["errors"]), result["errors"])
+
+
+class IssueTypeTest(ReleaseOpsCase):
+    """作るリリース計画 Issue とリリース Issue に、設定ファイルの対応で Issue type を設定する (#344)。"""
+
+    TYPES = {"plan": "Plan", "release": "Release"}
+
+    def setUp(self):
+        super().setUp()
+        self.gh.issue_types = {"Plan": True, "Release": True, "Task": True}
+        self.gh.add_issue("要望 1")  # #1
+        self.path = self.write_draft(draft_text([("a", "バックアップ"), ("b", "絞り込み")], dests=dest_table(("#1", "a"))))
+
+    def issue_type_of(self, pattern):
+        return [self.gh.issues[n]["issue_type"] for n in self.find(pattern)]
+
+    def test_sets_types_when_creating(self):
+        self.write_config(self.TYPES)
+        shown = releaseops.plan(self.path, REPO, self.root)
+        self.assertEqual(shown["status"], "ok", shown["errors"])
+        self.assertEqual(shown["issue_types"], {"plan": {"name": "Plan", "reason": None},
+                                                "release": {"name": "Release", "reason": None}})
+        self.assertEqual([(a["action"], a["type"]) for a in shown["actions"] if a["action"].startswith("create-") and "type" in a],
+                         [("create-plan", "Plan"), ("create-release", "Release"), ("create-release", "Release")])
+        result = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual(self.issue_type_of("リリース計画"), ["Plan"])
+        self.assertEqual(self.issue_type_of("🔖 リリース"), ["Release", "Release"])
+        self.assertEqual(self.gh.issues[1]["issue_type"], None, "入れ先の Issue の Issue type は変えない")
+        again = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual((again["status"], again["done"]), ("ok", []), again["errors"])
+
+    def test_without_config_creates_without_type(self):
+        result = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual({k: v["name"] for k, v in result["issue_types"].items()}, {"plan": None, "release": None})
+        self.assertIn("設定ファイル", result["issue_types"]["plan"]["reason"])
+        self.assertFalse([c for c in self.gh.calls if "--type" in c["args"] or c["args"][:2] == ["api", "graphql"]],
+                         "設定する Issue type が無ければ、--type を付けず、使える Issue type も読まない")
+        self.assertEqual(self.issue_type_of("リリース計画") + self.issue_type_of("🔖 リリース"), [None, None, None])
+
+    def test_sets_missing_type_on_created_issues(self):
+        """設定ファイルを書く前に作った Issue には、やり直しで Issue type だけを設定する。"""
+        first = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(first["status"], "ok", first["errors"])
+        self.write_config(self.TYPES)
+        shown = releaseops.plan(self.path, REPO, self.root)
+        self.assertEqual(shown["status"], "ok", shown["errors"])
+        self.assertEqual([(a["step"], a["action"], a["type"]) for a in shown["actions"]],
+                         [(1, "set-type", "Plan"), (2, "set-type", "Release"), (2, "set-type", "Release")])
+        result = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual(self.issue_type_of("リリース計画") + self.issue_type_of("🔖 リリース"), ["Plan", "Release", "Release"])
+
+    def test_retry_after_type_failed_on_create(self):
+        """--type の設定に失敗しても Issue は作られる。やり直すと、作り済みの Issue に Issue type だけを設定する。"""
+        self.write_config(self.TYPES)
+
+        def disable(args):
+            # リリース計画 Issue を作った後に、Issue type Release を使えなくする (示した後に変わった場合)
+            if args[:2] == ["issue", "create"] and "Plan" in args:
+                self.gh.issue_types["Release"] = False
+            return False
+        self.gh.fail_when = disable
+        result = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(result["status"], "gh_failed")
+        self.assertIn('type "Release" not found', result["gh_error"]["stderr_tail"])
+        self.assertEqual(self.issue_type_of("🔖 リリース"), [None], "Issue type の無いリリース Issue が作られている")
+        self.gh.fail_when = None
+        self.gh.issue_types["Release"] = True
+        shown = releaseops.plan(self.path, REPO, self.root)
+        self.assertEqual(shown["status"], "ok", shown["errors"])
+        self.assertEqual([a["action"] for a in shown["actions"]][:2], ["set-type", "set-release-number"],
+                         "作り済みのリリース Issue は作らず、Issue type を設定してから続ける")
+        result = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual(self.issue_type_of("リリース計画") + self.issue_type_of("🔖 リリース"), ["Plan", "Release", "Release"])
+
+    def test_other_type_on_created_issue_is_unsatisfied(self):
+        self.write_config(self.TYPES)
+        self.assertEqual(releaseops.apply(self.path, REPO, self.root)["status"], "ok")
+        self.write_config({"plan": "Plan", "release": "Task"})
+        before = len(self.writes())
+        result = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(result["status"], "unsatisfied")
+        with open(self.path, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        rows = [n for n, line in enumerate(lines, start=1) if line.startswith(("| 1 |", "| 2 |"))]
+        self.assertEqual([(e["line"], "別の Issue type 'Release'" in e["message"]) for e in result["errors"]],
+                         [(rows[0], True), (rows[1], True)])
+        self.assertEqual(len(self.writes()), before, "上書きしない")
+
+    def test_unusable_type_is_unsatisfied(self):
+        self.write_config({"plan": "Plan", "release": "無い名前"})
+        result = releaseops.apply(self.path, REPO, self.root)
+        self.assertEqual(result["status"], "unsatisfied")
+        self.assertEqual([e["message"] for e in result["errors"]],
+                         ["分類「リリース」の Issue type '無い名前' が、リポジトリで使えない (無いか、有効ではない)"])
+        self.assertEqual(self.writes(), [])
+
+    def test_config_error_runs_no_gh(self):
+        self.write_config(text="{")
+        for run in (releaseops.plan, releaseops.apply):
+            result = run(self.path, REPO, self.root)
+            self.assertEqual(result["status"], "unsatisfied")
+            self.assertIn("JSON として読めない", result["errors"][0]["message"])
+        self.assertEqual(self.gh.calls, [], "設定ファイルに誤りがあれば gh を実行しない")
+
+    def test_urgent_sets_release_type_only(self):
+        self.write_config(self.TYPES)
+        r1, _ = self.released("バックアップ")
+        old, body = self.current_plan([(r1, "バックアップ")])
+        path = self.write_draft(draft_text([("hotfix", "急ぎの修正"), (f"#{r1}", "バックアップ")], kind="急ぎのリリースの追加",
+                                           current=(self.gh.url(old), body)), name=NAME2)
+        result = releaseops.apply(path, REPO, self.root)
+        self.assertEqual(result["status"], "ok", result["errors"])
+        self.assertEqual(list(result["issue_types"]), ["release"], "新しい計画を作らないので、分類「計画」は引かない")
+        self.assertEqual(self.issue_type_of("急ぎの修正"), ["Release"])
+        self.assertEqual(self.gh.issues[r1]["issue_type"], None, "表の #番号 のリリース Issue の Issue type は変えない")
+        self.assertEqual(self.gh.issues[old]["issue_type"], None, "今の計画の Issue type は変えない")
 
 
 class StateErrorTest(ReleaseOpsCase):
@@ -475,7 +604,7 @@ class StateErrorTest(ReleaseOpsCase):
     def test_other_current_plan_is_unsatisfied(self):
         self.current_plan([])
         path = self.write_draft(draft_text([("a", "x")]))
-        result = releaseops.plan(path, REPO)
+        result = releaseops.plan(path, REPO, self.root)
         self.assertEqual(result["status"], "unsatisfied")
         self.assertTrue(any("ラベル current" in e["message"] for e in result["errors"]), result["errors"])
 
@@ -765,7 +894,7 @@ class CliTest(FakeGhCase):
         with open(path, "w", encoding="utf-8") as f:
             f.write(draft_text([("a", "x")], kind="大きな計画"))
         for command in ("plan", "apply"):
-            code, out, _ = self.cli("release", command, path, "--repo", REPO)
+            code, out, _ = self.cli("release", command, path, "--repo", REPO, "--root", self.root)
             self.assertEqual(code, 3)
             self.assertTrue(out["errors"])
         self.assertEqual(self.recorded(), [], "計画案の形が違えば gh を実行しない")

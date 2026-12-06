@@ -21,8 +21,8 @@
   release current --repo <owner/repo> [--target <名前>] [--carve-out]   今のリリースと次のリリースを決める
   release review --repo <owner/repo> [--target <名前>]   決めた形の崩れ・マイルストーンの無い Issue・依存先の書き損ねを見直す
   release show --issue <リリース Issue>          リリース Issue の状態 (題名・マイルストーン・記録・メモ・PR) を返す
-  release plan <ファイル> --repo <owner/repo>    リリース計画の計画案から、行う書き込みの一覧を示す (示す)
-  release apply <ファイル> --repo <owner/repo>   リリース計画の計画案を GitHub に書く (実行する)
+  release plan <ファイル> --repo <owner/repo> --root <ルート>    リリース計画の計画案から、行う書き込みの一覧を示す (示す)
+  release apply <ファイル> --repo <owner/repo> --root <ルート>   リリース計画の計画案を GitHub に書く (実行する)
   release issue-plan <ファイル>                 リリース Issue の計画案から、行う書き込みの一覧を示す (示す)
   release issue-apply <ファイル>                リリース Issue の計画案を書き、承認なら題名の [DRAFT] を外す (実行する)
   release close-plan --issue <リリース Issue>    リリース Issue を閉じる前の検査をし、行う書き込みを示す (示す)
@@ -329,14 +329,14 @@ def cmd_release_plan(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    return _emit_status(releaseops.plan(args.file, repo))
+    return _emit_status(releaseops.plan(args.file, repo, args.root))
 
 
 def cmd_release_apply(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    return _emit_status(releaseops.apply(args.file, repo))
+    return _emit_status(releaseops.apply(args.file, repo, args.root))
 
 
 def cmd_release_issue_plan(args):
@@ -817,26 +817,31 @@ def build_parser():
         "  plan         新しいリリース計画 Issue {number, url} (作り済みのとき)。無ければ null\n"
         "  current_plans  ラベル current の付いた計画の番号の配列\n"
         "  labels_to_create  作るラベル {name, color, description} の配列\n"
+        "  issue_types  作る Issue の分類の識別子 (plan はリリース計画 Issue、release はリリース Issue) から、設定ファイルで\n"
+        "               引いた {name, reason} への辞書。作る分類だけを持ち、リリース対象の追加では空。設定しないときは name が\n"
+        "               null で reason が理由。create-plan と create-release の type も、この name\n"
         "  actions      行う書き込み {step, action, ...} の配列 (済んだものは含まない)。step は計画の R38 の手順の番号\n"
         "               (0 はラベルの作成、7 は取りやめたリリース)。急ぎのリリースの追加では、1 が approval の記録、2 が\n"
         "               リリース Issue とマイルストーン、3 が表の書き換え、4 が plan-change の記録。リリース対象の追加では、\n"
         "               1 が approval の記録、2 がラベルを付けることと名前を変えること、3 が plan-change の記録。action は\n"
-        "               create-label・create-plan・record-approval・create-release・set-release-number・create-milestone・\n"
-        "               set-milestone-description・write-release-body・set-milestone・remove-milestone・add-label・\n"
-        "               write-plan-table・add-current・remove-current・record-current-swap・close-old-plan・copy-memo・\n"
-        "               record-cancel・close-cancelled-release・close-cancelled-milestone・record-plan-change・\n"
-        "               rename-issue・rename-milestone のどれか\n"
+        "               create-label・create-plan・set-type・record-approval・create-release・set-release-number・\n"
+        "               create-milestone・set-milestone-description・write-release-body・set-milestone・remove-milestone・\n"
+        "               add-label・write-plan-table・add-current・remove-current・record-current-swap・close-old-plan・\n"
+        "               copy-memo・record-cancel・close-cancelled-release・close-cancelled-milestone・record-plan-change・\n"
+        "               rename-issue・rename-milestone のどれか。set-type は、作り済みの Issue に Issue type を設定する\n"
         "  errors       誤り {line (計画案の行番号。行に結び付かないものは null), message} の配列\n"
         "  gh_error     gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
     p = _add(g, "plan", cmd_release_plan,
-             "リリース計画の計画案 (書式は文書 skills/release-plan/references/release-plan-issue.md) と GitHub の今の状態から、\n"
-             "行う書き込みの一覧を返す (示す)。GitHub には書き込まない。計画案の形が違えば gh を実行しない。\n"
+             "リリース計画の計画案 (書式は文書 skills/release-plan/references/release-plan-issue.md)・設定ファイル・GitHub の\n"
+             "今の状態から、行う書き込みの一覧を返す (示す)。GitHub には書き込まない。計画案の形か設定ファイルに誤りがあれば\n"
+             "gh を実行しない。\n"
              "途中で中断した状態 (ラベル current が 2 つ・古い計画が開いているなど) を読み、済んでいない書き込みだけを返す",
              release_output,
-             _exit_help("示せた", "計画案の形が違う・GitHub の状態が計画案と合わない (今の計画の本文が変わった・ラベル current の\n"
-                                  "     付いた計画が違うなど)", "gh が失敗した"))
+             _exit_help("示せた", "計画案の形が違う・設定ファイルに誤りがある・GitHub の状態が計画案と合わない (今の計画の\n"
+                                  "     本文が変わった・ラベル current の付いた計画が違うなど)", "gh が失敗した"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="リポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     p = _add(g, "apply", cmd_release_apply,
              "plan と同じ確認をし、誤りが無ければ書き込む (実行する)。途中で失敗したら、同じ計画案でやり直せる\n"
              "(作り済みの Issue とマイルストーンは作らず、済んでいない書き込みだけを行う)",
@@ -849,6 +854,7 @@ def build_parser():
                         "     分かったときも 3 (done までは書き込んだ)", "gh が失敗した (done までは書き込んだ)"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="リポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     issue_output = (
         "  draft       計画案のファイル名\n"
         "  issue       リリース Issue {number, url, title}\n"
