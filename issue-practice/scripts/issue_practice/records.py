@@ -235,15 +235,28 @@ def collect(comments, login):
     return {"records": records, "invalid": invalid, "skipped_other_authors": skipped}
 
 
-def _same_pr(a, b):
+def same_pr(a, b):
+    """a と b (PR の URL か参照) が同じ PR を指すか。どちらかが読めなければ偽。"""
     ra, rb = refs.parse_ref(a or ""), refs.parse_ref(b or "")
     return "error" not in ra and "error" not in rb and refs.same_issue(ra, rb)
 
 
+def last_record(listed_records, kind, pr=None, planned_branch=None):
+    """記録の配列から、種類が kind の最後の記録を返す。無ければ None。
+
+    pr を渡したら、キー pr が pr と同じ PR の記録だけを、planned_branch を渡したら、キー planned-branch が planned_branch と
+    同じ記録だけを探す。
+    """
+    found = [r for r in listed_records if r["kind"] == kind
+             and (pr is None or same_pr(r["values"].get("pr"), pr))
+             and (planned_branch is None or r["values"].get("planned-branch") == planned_branch)]
+    return found[-1] if found else None
+
+
 def planned_branch_of(listed_records, pr):
     """記録の配列から、キー pr が pr と同じ PR の、最後の branch-name-change のキー planned-branch の値を返す。無ければ None。"""
-    found = [r for r in listed_records if r["kind"] == "branch-name-change" and _same_pr(r["values"]["pr"], pr)]
-    return found[-1]["values"]["planned-branch"] if found else None
+    found = last_record(listed_records, "branch-name-change", pr=pr)
+    return found["values"]["planned-branch"] if found else None
 
 
 def fetch_comments(ref):

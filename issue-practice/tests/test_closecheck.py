@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """閉じる前の検査 (close check)・共通の条件のコピーの比較 (checkboxes common)・依存先が片付いたことの書き込み
-(dependents plan・dependents resolve) のテスト (計画の U3・KTD9・KTD10・R19・R20・R22・R49・R50)。
+(dependents plan・dependents resolve) のテスト (計画の U3・KTD9・KTD10・R19・R20・R22・R49・R50 と #344)。
 
 偽の gh (ファイル `issue-practice/tests/fake-gh`) で、管理 Issue・作業 Issue・PR を返す。
 """
@@ -37,20 +37,24 @@ COMMON = """### すべての作業 Issue に共通するクローズ条件
     - 記録先: 作業 Issue のコメント"""
 
 
-def managing_body(rows, own="- [x] 作業 Issue がすべて閉じている (根拠: https://github.com/o/r/issues/10#issuecomment-1)",
-                  settings=("ブランチの構成: 1", "PR をマージする人: 利用者"), common=COMMON):
-    # rows は列「PR の名前 (計画時の案)」を除き、列を 6 つにして書く。ここでその列を足す
-    rows = [r[:2] + (f"PR の名前 {r[0]}",) + r[2:] for r in rows]
-    text = "\n".join(f"- {s}" for s in settings) + "\n\n| " + " | ".join(mergeplan.WORK_HEADER) + " |\n" \
-        + "|" + "|".join([" --- "] * len(mergeplan.WORK_HEADER)) + "|\n" + "\n".join(f"| {' | '.join(r)} |" for r in rows) + "\n"
+def merge_plan_region(rows, settings=("ブランチの構成: 1", "PR をマージする人: 利用者"), header=mergeplan.HEADER):
+    """マーク merge-plan で囲んだ節「PR マージ計画」。rows の要素は、値を header と同じ順に並べたもの。"""
+    text = "\n".join(f"- {s}" for s in settings) + "\n\n| " + " | ".join(header) + " |\n" \
+        + "|" + "|".join([" --- "] * len(header)) + "|\n" + "".join(f"| {' | '.join(r)} |\n" for r in rows)
     content = mergeplan.render(mergeplan.parse(text))
+    return f"## PR マージ計画\n\n<!-- issue-practice:merge-plan -->\n\n{content}\n\n<!-- /issue-practice:merge-plan -->\n"
+
+
+def managing_body(rows, own="- [x] 作業 Issue がすべて閉じている (根拠: https://github.com/o/r/issues/10#issuecomment-1)",
+                  settings=("ブランチの構成: 1", "PR をマージする人: 利用者"), common=COMMON, header=mergeplan.HEADER):
     return (f"## 問題\n\n本文\n\n## クローズ条件\n\n<!-- issue-practice:closing-conditions -->\n\n"
             f"### 管理 Issue (#10) 自身のクローズ条件\n\n期待する状態:\n\n{own}\n\n{common}\n\n"
-            f"<!-- /issue-practice:closing-conditions -->\n\n## PR マージ計画\n\n<!-- issue-practice:merge-plan -->\n\n"
-            f"{content}\n\n<!-- /issue-practice:merge-plan -->\n")
+            f"<!-- /issue-practice:closing-conditions -->\n\n" + merge_plan_region(rows, settings, header))
 
 
-ROWS = [("1", "#12 一つ目", "`feat/12-a`", "main", "なし", pr_url(20)), ("2", "#13 二つ目", "`feat/13-b`", "main", "#12", "")]
+# 表の 1 行が PR 1 つの表の行 (列は mergeplan.HEADER の順)
+ROWS = [("1", "PR の名前 1", "#12 一つ目", "`feat/12-a`", "main", "なし", pr_url(20)),
+        ("2", "PR の名前 2", "#13 二つ目", "`feat/13-b`", "main", "1", "")]
 
 
 def working_body(common_items=("- [x] 自動テストが CI で成功する (根拠: https://github.com/o/r/pull/20)",
@@ -70,12 +74,14 @@ class CloseCase(FakeGhCase):
                 "stdout": {"number": n, "url": issue_url(n), "state": state, "title": f"#{n}", "body": body,
                            "updatedAt": "2026-11-14T00:00:00Z"}}
 
-    def view_meta(self, n, state="OPEN", milestone=None, blocking=()):
+    def view_meta(self, n, state="OPEN", milestone=None, blocking=(), blocked_by=()):
+        def nodes(pairs):
+            return {"nodes": [{"number": b, "url": issue_url(b), "state": s, "title": f"#{b}"} for b, s in pairs],
+                    "totalCount": len(pairs)}
         return {"prefix": ["issue", "view", str(n), "-R", REPO, "--json", closecheck.META_FIELDS],
                 "stdout": {"number": n, "url": issue_url(n), "state": state,
                            "milestone": {"number": 1, "title": milestone, "description": "", "dueOn": None} if milestone else None,
-                           "blocking": {"nodes": [{"number": b, "url": issue_url(b), "state": s, "title": f"#{b}"}
-                                                  for b, s in blocking], "totalCount": len(blocking)}}}
+                           "blocking": nodes(blocking), "blockedBy": nodes(blocked_by)}}
 
     def sub_issues(self, n, subs):
         """sub-issue の一覧の応答。subs は (番号, 状態) の配列。"""
@@ -89,10 +95,13 @@ class CloseCase(FakeGhCase):
     def comments(self, n, items):
         return {"prefix": ["api", f"repos/{REPO}/issues/{n}/comments"], "stdout": [items]}
 
-    def approval(self, n, cid=1):
+    def record(self, n, cid, line, body="理由を書いた。"):
+        """Issue #n の記録のコメント。line は 1 行目。"""
         return {"id": cid, "html_url": f"{issue_url(n)}#issuecomment-{cid}", "created_at": "2026-11-14T00:00:00Z",
-                "updated_at": "2026-11-14T00:00:00Z", "user": {"login": "akm"},
-                "body": "issue-practice: approval draft=20261114-0010-managing-issue-plan-10.md\n\n承認した。"}
+                "updated_at": "2026-11-14T00:00:00Z", "user": {"login": "akm"}, "body": f"{line}\n\n{body}"}
+
+    def approval(self, n, cid=1):
+        return self.record(n, cid, "issue-practice: approval draft=20261114-0010-managing-issue-plan-10.md", "承認した。")
 
     def pr_view(self, n, state="MERGED", base="main"):
         return {"prefix": ["pr", "view", pr_url(n), "--json", closecheck.PR_FIELDS],
@@ -100,12 +109,13 @@ class CloseCase(FakeGhCase):
                            "mergedAt": "2026-11-14T00:00:00Z" if state == "MERGED" else None}}
 
     def working(self, work_body=None, pr_state="MERGED", pr_base="main", work_milestone=None, managing_milestone=None,
-                blocking=(), managing=None):
+                blocking=(), blocked_by=(), managing=None, records=(), extra=()):
         self.responses([self.view_body(12, work_body or working_body()),
-                        self.view_meta(12, milestone=work_milestone, blocking=blocking),
+                        self.view_meta(12, milestone=work_milestone, blocking=blocking, blocked_by=blocked_by),
                         self.view_body(10, managing or managing_body(ROWS)),
                         self.view_meta(10, milestone=managing_milestone),
-                        self.pr_view(20, state=pr_state, base=pr_base)])
+                        self.user(), self.comments(12, list(records)),
+                        self.pr_view(20, state=pr_state, base=pr_base), *extra])
         return self.cli("close", "check", "--issue", f"{REPO}#12", "--role", "working", "--managing", f"{REPO}#10")
 
 
@@ -116,7 +126,7 @@ class WorkingCheckTest(CloseCase):
         self.assertEqual(code, 0, err)
         self.assertTrue(out["satisfied"])
         self.assertEqual(out["unsatisfied"], [])
-        self.assertEqual(out["pr"]["url"], pr_url(20))
+        self.assertEqual([(p["order"], p["kind"], p["url"], p["merged"]) for p in out["pr"]], [(1, "planned", pr_url(20), True)])
         self.assertIn(pr_url(20), out["evidence"])
         self.assertIn("https://github.com/o/r/issues/12#issuecomment-5", out["evidence"])
         self.assertIn("https://github.com/o/r/issues/30", out["evidence"], "切り出し済みの項目は満たすとして数える")
@@ -152,13 +162,94 @@ class WorkingCheckTest(CloseCase):
                 self.assertEqual([u["kind"] for u in out["unsatisfied"]], ["pr"])
 
     def test_no_pr_in_table(self):
-        rows = [("1", "#12 一つ目", "`feat/12-a`", "main", "なし", "")]
-        self.responses([self.view_body(12, working_body()), self.view_meta(12),
-                        self.view_body(10, managing_body(rows)), self.view_meta(10)])
-        code, out, _ = self.cli("close", "check", "--issue", f"{REPO}#12", "--role", "working", "--managing", f"{REPO}#10")
+        rows = [("1", "PR の名前 1", "#12 一つ目", "`feat/12-a`", "main", "なし", "")]
+        code, out, _ = self.working(managing=managing_body(rows))
         self.assertEqual(code, 3)
         self.assertEqual(out["unsatisfied"][0]["kind"], "pr")
         self.assertIn("PR が無い", out["unsatisfied"][0]["message"])
+
+    def test_every_row_of_the_work_issue(self):
+        """表の行が複数ある作業 Issue は、どの行の PR もマージされている (#344)。"""
+        rows = ROWS[:1] + [("2", "PR の名前 2", "#12 一つ目", "`feat/12-b`", "main", "1", pr_url(21))] + \
+            [("3", "PR の名前 3", "#13 二つ目", "`feat/13-c`", "main", "なし", pr_url(22))]
+        for state, code_expected in (("MERGED", 0), ("OPEN", 3)):
+            with self.subTest(state):
+                code, out, err = self.working(managing=managing_body(rows), extra=[self.pr_view(21, state=state)])
+                self.assertEqual(code, code_expected, err)
+                self.assertEqual([p["order"] for p in out["pr"]], [1, 2], "ほかの作業 Issue の行の PR は読まない")
+                if state == "OPEN":
+                    self.assertEqual([(u["kind"], u["url"]) for u in out["unsatisfied"]], [("pr", pr_url(21))])
+
+    def test_work_issue_without_rows(self):
+        """表に行が無い作業 Issue は、クローズ条件などだけを検査する (#344)。"""
+        code, out, err = self.working(managing=managing_body([("1", "PR の名前 1", "#13 二つ目", "`feat/13-b`", "main", "なし", "")]))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["pr"], [])
+
+    def test_planned_pr_skipped(self):
+        """記録のコメント planned-pr-skipped がある行は、PR が無くても満たす (#344)。"""
+        rows = ROWS[:1] + [("2", "PR の名前 2", "#12 一つ目", "`feat/12-b`", "main", "1", "")]
+        skipped = self.record(12, 7, "issue-practice: planned-pr-skipped planned-branch=feat/12-b")
+        code, out, err = self.working(managing=managing_body(rows), records=[skipped])
+        self.assertEqual(code, 0, err)
+        self.assertEqual([(p["order"], p["kind"], p["record"]) for p in out["pr"]],
+                         [(1, "planned", None), (2, "skipped", skipped["html_url"])])
+        self.assertIn(skipped["html_url"], out["evidence"])
+        other = self.record(12, 7, "issue-practice: planned-pr-skipped planned-branch=feat/12-c")
+        code, out, _ = self.working(managing=managing_body(rows), records=[other])
+        self.assertEqual(code, 3, "キー planned-branch が行にある列「ブランチ」と違う記録は、その行の記録として読まない")
+
+    def test_base_change(self):
+        """PR のマージ先が計画と違っても、記録のコメント base-change のキー base が実際のマージ先なら満たす (#344)。"""
+        change = self.record(12, 8, f"issue-practice: base-change pr={pr_url(20)} base=dev")
+        code, out, err = self.working(pr_base="dev", records=[change])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["pr"][0]["record"], change["html_url"])
+        self.assertIn(change["html_url"], out["evidence"])
+        other = self.record(12, 8, f"issue-practice: base-change pr={pr_url(20)} base=release")
+        code, out, _ = self.working(pr_base="dev", records=[other])
+        self.assertEqual(code, 3, "キー base が実際のマージ先と違う記録では満たさない")
+        self.assertIn("base-change", out["unsatisfied"][0]["message"])
+
+    def test_unplanned_pr(self):
+        """記録のコメント unplanned-pr の PR も、マージされている (#344)。"""
+        unplanned = self.record(12, 9, f"issue-practice: unplanned-pr pr={pr_url(23)}")
+        same_as_row = self.record(12, 10, f"issue-practice: unplanned-pr pr={pr_url(20)}")
+        for state, code_expected in (("MERGED", 0), ("OPEN", 3)):
+            with self.subTest(state):
+                code, out, err = self.working(records=[unplanned, same_as_row, unplanned],
+                                              extra=[self.pr_view(23, state=state)])
+                self.assertEqual(code, code_expected, err)
+                self.assertEqual([(p["order"], p["kind"], p["url"]) for p in out["pr"]],
+                                 [(1, "planned", pr_url(20)), (None, "unplanned", pr_url(23))],
+                                 "表の行の PR と、同じ PR の 2 つ目の記録は、計画に無い PR として 2 回読まない")
+                if state == "MERGED":
+                    self.assertIn(unplanned["html_url"], out["evidence"])
+                else:
+                    self.assertEqual([(u["kind"], u["url"]) for u in out["unsatisfied"]], [("pr", pr_url(23))])
+
+    def test_old_table_is_read(self):
+        """表の 1 行が作業 Issue 1 つの表 (列が 7 つ) も読む。"""
+        rows = [("1", "#12 一つ目", "PR の名前 1", "`feat/12-a`", "main", "なし", pr_url(20)),
+                ("2", "#13 二つ目", "PR の名前 2", "`feat/13-b`", "main", "#12", "")]
+        code, out, err = self.working(managing=managing_body(rows, header=mergeplan.WORK_HEADER))
+        self.assertEqual(code, 0, err)
+        self.assertEqual([p["url"] for p in out["pr"]], [pr_url(20)])
+
+    def test_open_blocked_by(self):
+        """依存先 (blocked by) の Issue が開いていれば満たさない (#344)。"""
+        code, out, _ = self.working(blocked_by=[(40, "OPEN"), (41, "CLOSED")])
+        self.assertEqual(code, 3)
+        self.assertEqual([(u["kind"], u["url"]) for u in out["unsatisfied"]], [("blocked-by", issue_url(40))])
+        self.assertEqual([b["number"] for b in out["blocked_by"]], [40])
+
+    def test_blocked_by_not_all_read(self):
+        meta = self.view_meta(12, blocked_by=[(40, "CLOSED")])
+        meta["stdout"]["blockedBy"]["totalCount"] = 51
+        self.responses([self.view_body(12, working_body()), meta])
+        code, out, _ = self.cli("close", "check", "--issue", f"{REPO}#12", "--role", "working", "--managing", f"{REPO}#10")
+        self.assertEqual(code, 4, "blocked by の Issue をすべては読めなければ、gh の失敗として扱う")
+        self.assertIn("totalCount", out["gh_error"]["json_error"])
 
     def test_outdated_common_copy(self):
         changed = COMMON.replace("自動テストが CI で成功する", "自動テストがあり、CI で成功する")
@@ -185,9 +276,11 @@ class WorkingCheckTest(CloseCase):
 
 class ManagingCheckTest(CloseCase):
 
-    def managing(self, body, states=("CLOSED", "CLOSED"), extra=()):
-        self.responses([self.view_body(10, body), self.view_meta(10, blocking=[(50, "OPEN")]),
-                        self.view_meta(12, state=states[0]), self.view_meta(13, state=states[1]), *extra])
+    def managing(self, body, states=("CLOSED", "CLOSED"), extra=(), records=(), blocked_by=()):
+        subs = list(zip((12, 13), states))
+        self.responses([self.view_body(10, body), self.view_meta(10, blocking=[(50, "OPEN")], blocked_by=blocked_by),
+                        self.sub_issues(10, subs), self.user(), self.comments(10, list(records)),
+                        *[self.comments(n, [self.approval(n)]) for n, _ in subs], *extra])
         return self.cli("close", "check", "--issue", f"{REPO}#10", "--role", "managing")
 
     def test_all_work_issues_closed(self):
@@ -203,13 +296,30 @@ class ManagingCheckTest(CloseCase):
         self.assertEqual(code, 3)
         self.assertEqual([(u["kind"], u["url"]) for u in out["unsatisfied"]], [("work-issue", issue_url(13))])
 
+    def test_work_issues_come_from_sub_issues(self):
+        """作業 Issue は、表ではなく管理 Issue の sub-issue から読む。承認の記録が無い開いた sub-issue は、計画に無い sub-issue
+        として出し、満たさない項目にはしない (#344)。"""
+        self.responses([self.view_body(10, managing_body(ROWS[:1])), self.view_meta(10),
+                        self.sub_issues(10, [(12, "CLOSED"), (13, "CLOSED"), (14, "OPEN"), (15, "OPEN")]), self.user(),
+                        self.comments(14, [self.approval(14)]), self.comments(15, [])])
+        code, out, _ = self.cli("close", "check", "--issue", f"{REPO}#10", "--role", "managing")
+        self.assertEqual(code, 3)
+        self.assertEqual([w["number"] for w in out["work_issues"]], [12, 13, 14], "表に行の無い #13 も作業 Issue")
+        self.assertEqual([(u["kind"], u["url"]) for u in out["unsatisfied"]], [("work-issue", issue_url(14))])
+        self.assertEqual(out["unplanned"], [{"number": 15, "url": issue_url(15), "title": "#15"}])
+
+    def test_open_blocked_by(self):
+        code, out, _ = self.managing(managing_body(ROWS), blocked_by=[(60, "OPEN")])
+        self.assertEqual(code, 3)
+        self.assertEqual([u["kind"] for u in out["unsatisfied"]], ["blocked-by"])
+
     def test_own_condition_unchecked(self):
         code, out, _ = self.managing(managing_body(ROWS, own="- [ ] 作業 Issue がすべて閉じている"))
         self.assertEqual(code, 3)
         self.assertEqual([u["kind"] for u in out["unsatisfied"]], ["checkbox"])
 
     def test_config_2_needs_merged_managing_pr(self):
-        rows = [(r[0], r[1], r[2], "feat/10-list", r[4], r[5]) for r in ROWS]
+        rows = [r[:4] + ("feat/10-list",) + r[5:] for r in ROWS]
         settings = ("ブランチの構成: 2", "PR をマージする人: 利用者", "管理 Issue のブランチ: feat/10-list",
                     "管理 Issue のブランチのマージ先: main", "管理 Issue の PR の名前 (計画時の案): 一覧の機能")
         code, out, _ = self.managing(managing_body(rows, settings=settings + ("管理 Issue の PR: なし",)))
@@ -224,25 +334,50 @@ class ManagingCheckTest(CloseCase):
         code, out, err = self.managing(managing_body(rows, settings=settings + (f"管理 Issue の PR: {pr_url(25)}",)),
                                        extra=[self.pr_view(25)])
         self.assertEqual(code, 0, err)
+        self.assertEqual((out["managing_pr"]["url"], out["managing_pr"]["merged"]), (pr_url(25), True))
+
+    def test_config_2_managing_pr_base_change(self):
+        rows = [r[:4] + ("feat/10-list",) + r[5:] for r in ROWS]
+        settings = ("ブランチの構成: 2", "PR をマージする人: 利用者", "管理 Issue のブランチ: feat/10-list",
+                    "管理 Issue のブランチのマージ先: main", "管理 Issue の PR の名前 (計画時の案): 一覧の機能",
+                    f"管理 Issue の PR: {pr_url(25)}")
+        change = self.record(10, 3, f"issue-practice: base-change pr={pr_url(25)} base=release")
+        for listed, code_expected in (([], 3), ([change], 0)):
+            with self.subTest(len(listed)):
+                code, out, err = self.managing(managing_body(rows, settings=settings), records=listed,
+                                               extra=[self.pr_view(25, base="release")])
+                self.assertEqual(code, code_expected, err)
 
 
 class SelfManagingCheckTest(CloseCase):
 
-    def test_self_managing(self):
-        rows = [("1", "#12 自分", "`fix/12-a`", "main", "なし", pr_url(20))]
+    def self_managing(self, rows, records=(), extra=()):
         body = working_body().replace("### 共通 (#10 の「すべての作業 Issue に共通するクローズ条件」からコピー)", "### 条件") \
-            + "\n## PR マージ計画\n\n" + managing_body(rows).split("## PR マージ計画\n\n")[1]
-        self.responses([self.view_body(12, body), self.view_meta(12), self.pr_view(20)])
-        code, out, err = self.cli("close", "check", "--issue", f"{REPO}#12", "--role", "self-managing")
+            + "\n" + merge_plan_region(rows)
+        self.responses([self.view_body(12, body), self.view_meta(12), self.user(), self.comments(12, list(records)),
+                        self.pr_view(20), *extra])
+        return self.cli("close", "check", "--issue", f"{REPO}#12", "--role", "self-managing")
+
+    def test_self_managing(self):
+        code, out, err = self.self_managing([("1", "PR の名前 1", "#12 自分", "`fix/12-a`", "main", "なし", pr_url(20))])
         self.assertEqual(code, 0, err)
-        self.assertEqual(out["pr"]["url"], pr_url(20))
+        self.assertEqual([p["url"] for p in out["pr"]], [pr_url(20)])
+
+    def test_self_managing_zero_or_more_rows(self):
+        """自己管理 Issue の表の行は 0 個以上で、どの行の PR もマージされている (#344)。"""
+        code, out, err = self.self_managing([])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["pr"], [])
+        rows = [("1", "PR の名前 1", "#12 自分", "`fix/12-a`", "main", "なし", pr_url(20)),
+                ("2", "PR の名前 2", "#12 自分", "`fix/12-b`", "main", "1", pr_url(21))]
+        code, out, _ = self.self_managing(rows, extra=[self.pr_view(21, state="OPEN")])
+        self.assertEqual(code, 3)
+        self.assertEqual([(u["kind"], u["url"]) for u in out["unsatisfied"]], [("pr", pr_url(21))])
 
     def test_self_managing_row_must_be_itself(self):
-        rows = [("1", "#99 別の Issue", "`fix/99-a`", "main", "なし", pr_url(20))]
-        body = working_body() + "\n## PR マージ計画\n\n" + managing_body(rows).split("## PR マージ計画\n\n")[1]
-        self.responses([self.view_body(12, body), self.view_meta(12), self.pr_view(20)])
-        code, out, _ = self.cli("close", "check", "--issue", f"{REPO}#12", "--role", "self-managing")
+        code, out, _ = self.self_managing([("1", "PR の名前 1", "#99 別の Issue", "`fix/99-a`", "main", "なし", pr_url(20))])
         self.assertEqual(code, 3)
+        self.assertTrue(out["errors"])
 
 
 class CommonCopiesTest(CloseCase):
@@ -362,6 +497,11 @@ class FixtureShapeTest(unittest.TestCase):
     def test_blocking(self):
         data = fixture_json("sandbox-issue-view-blocking")
         self.assertEqual([n["number"] for n in closecheck.open_blocking(data)], [2])
+
+    def test_blocked_by(self):
+        data = fixture_json("sandbox-issue-view-blocked-by")
+        self.assertEqual([n["number"] for n in closecheck.open_blocked_by(data)], [4])
+        self.assertEqual(data["blockedBy"]["totalCount"], len(data["blockedBy"]["nodes"]))
 
 
 if __name__ == "__main__":
