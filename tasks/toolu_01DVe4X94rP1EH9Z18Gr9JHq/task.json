@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01DVe4X94rP1EH9Z18Gr9JHq",
+  "agent_id": "a945fa72c9612eb69",
+  "subagent_type": "general-purpose",
+  "task_description": "承認済みの分類の定義を集める",
+  "token_usage": {
+    "input_tokens": 74,
+    "cache_creation_tokens": 484705,
+    "cache_read_tokens": 6343337,
+    "output_tokens": 83727,
+    "api_call_count": 37
+  },
+  "started_at": "2026-12-06T20:50:17.796201+09:00",
+  "completed_at": "2026-12-06T21:07:18.624149+09:00"
+}

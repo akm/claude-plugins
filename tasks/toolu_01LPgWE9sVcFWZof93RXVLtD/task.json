@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01LPgWE9sVcFWZof93RXVLtD",
+  "agent_id": "a2a273e4dca2110c8",
+  "subagent_type": "Explore",
+  "task_description": "Map PR-centric merge plan impact",
+  "token_usage": {
+    "input_tokens": 74,
+    "cache_creation_tokens": 229746,
+    "cache_read_tokens": 5370239,
+    "output_tokens": 27450,
+    "api_call_count": 37
+  },
+  "started_at": "2026-12-06T11:38:50.565061+09:00",
+  "completed_at": "2026-12-06T11:43:07.666842+09:00"
+}
