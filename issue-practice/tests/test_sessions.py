@@ -33,8 +33,8 @@ def working_record(n, cid, session, name, previous=None):
 
 def managing_body():
     rows = [(str(i + 1), f"#{n}", f"PR {n}", f"`feat/{n}-x`", "main", "なし", "") for i, n in enumerate((12, 13, 14, 15, 16))]
-    text = "- ブランチの構成: 1\n- PR をマージする人: 利用者\n\n| " + " | ".join(mergeplan.HEADER) + " |\n" \
-        + "|" + "|".join([" --- "] * len(mergeplan.HEADER)) + "|\n" + "\n".join(f"| {' | '.join(r)} |" for r in rows) + "\n"
+    text = "- ブランチの構成: 1\n- PR をマージする人: 利用者\n\n| " + " | ".join(mergeplan.WORK_HEADER) + " |\n" \
+        + "|" + "|".join([" --- "] * len(mergeplan.WORK_HEADER)) + "|\n" + "\n".join(f"| {' | '.join(r)} |" for r in rows) + "\n"
     content = mergeplan.render(mergeplan.parse(text))
     return f"## PR マージ計画\n\n<!-- issue-practice:merge-plan -->\n\n{content}\n\n<!-- /issue-practice:merge-plan -->\n"
 

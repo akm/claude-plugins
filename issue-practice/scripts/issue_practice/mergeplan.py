@@ -7,8 +7,11 @@
 計画案の表 (allow_keys=True) では、作業 Issue を計画案の節「作る Issue」のキーで書け、列「ブランチ」に `<番号>` を書ける。
 作業 Issue を作った後に、関数 resolve でキーを番号に置き換える。
 
-表は 2 つの形を読む。今の形 (HEADER) は、列「PR の名前 (計画時の案)」を持つ。列が 6 つの古い形 (LEGACY_HEADER) は、
-PR の名前を書く列が無い。新しく書く計画は今の形で書き、古い形の表は、読んだ形のまま書く (列を足さない)。
+表は 3 つの形を読む。表の行が PR 1 つの形 (HEADER、形の名前は pr) は、1 つの作業 Issue に 0 個以上の行を持ち、
+列「先にマージが要る PR」に前の行の順番を書く (#344)。表の行が作業 Issue 1 つの形 (WORK_HEADER、形の名前は work) と、
+列が 6 つの古い形 (LEGACY_HEADER、形の名前は legacy) は、各行を「その作業 Issue の PR 1 つ」として読み、
+列「先にマージが要る作業 Issue」を「その作業 Issue の行」と読み替える。新しく書く計画は形 pr で書き、
+ほかの形の表は、読んだ形のまま書く (列を足さない)。
 
 関数は、解析できた値の辞書か、理由を持つ辞書を返す。例外は送出しない。
 """
@@ -21,9 +24,10 @@ from issue_practice import bodies, refs
 REGION = "merge-plan"
 SETTINGS = ("ブランチの構成", "PR をマージする人", "管理 Issue のブランチ", "管理 Issue のブランチのマージ先", "管理 Issue の PR",
             "管理 Issue の PR の名前 (計画時の案)")
-HEADER = ("順番", "作業 Issue", "PR の名前 (計画時の案)", "ブランチ", "マージ先", "先にマージが要る作業 Issue", "PR の URL")
+HEADER = ("順番", "PR の名前 (計画時の案)", "作業 Issue", "ブランチ", "マージ先", "先にマージが要る PR", "PR の URL")
+WORK_HEADER = ("順番", "作業 Issue", "PR の名前 (計画時の案)", "ブランチ", "マージ先", "先にマージが要る作業 Issue", "PR の URL")
 LEGACY_HEADER = ("順", "作業 Issue", "ブランチ", "マージ先", "先にマージが要る作業 Issue", "PR")
-FORMATS = {"current": HEADER, "legacy": LEGACY_HEADER}
+FORMATS = {"pr": HEADER, "work": WORK_HEADER, "legacy": LEGACY_HEADER}
 CONFIGS = ("1", "2", "3")
 MERGERS = ("利用者", "管理セッション")
 NONE_VALUE = "なし"
@@ -162,15 +166,28 @@ def _parse_requires(cell, allow_keys):
     return items
 
 
+def _parse_orders(cell):
+    """列「先にマージが要る PR」の順番の配列か、None (形が違う)。"""
+    if cell == NONE_VALUE:
+        return []
+    orders = []
+    for text in [t.strip() for t in cell.split(",")]:
+        if not _ORDER_RE.match(text):
+            return None
+        orders.append(int(text))
+    return orders
+
+
 def parse(text, allow_keys=False, offset=0):
     """PR マージ計画 (設定の箇条書きと表) を読む。text はマークの中身か、計画案の節「PR マージ計画」の中身。
 
     allow_keys が真なら計画案の表として読み、作業 Issue をキーで書くことと、列「ブランチ」の `<番号>` を許す。
     offset は行番号に足す数 (本文の中の範囲を読むときに、本文の行番号で誤りを返すため)。
-    返り値は {"settings", "prefix" (表の前の行の配列), "format" ("current" か "legacy"。表が読めなければ None), "rows",
-    "errors"}。rows の要素は {"order", "work" ({"number", "key", "description"}), "pr_name" (今の形では列の文字列、古い形では
-    None), "branch", "base", "requires" ([{"number", "key"}]), "pr" (列の文字列か None), "line"}。
-    errors は {"line", "message"} の配列。
+    返り値は {"settings", "prefix" (表の前の行の配列), "format" ("pr"・"work"・"legacy" のどれか。表が読めなければ None), "rows",
+    "errors"}。rows の要素は {"order", "work" ({"number", "key", "description"}), "pr_name" (形 pr と work では列の文字列、
+    形 legacy では None), "branch", "base", "requires", "after", "pr" (列の文字列か None), "line"}。requires は書いたままの
+    値で、形 pr では順番の配列、形 work と legacy では作業 Issue の配列 ([{"number", "key"}])。after は、先にマージが要る
+    行の順番の配列 (どの形でも同じ意味)。errors は {"line", "message"} の配列。
     """
     lines = bodies.split_lines(text)
     visible = bodies.outside_fences(lines)
@@ -205,15 +222,15 @@ def parse(text, allow_keys=False, offset=0):
         return result
     result["format"] = fmt
     header = FORMATS[fmt]
-    order_name, pr_column = header[0], header[-1]
-    if fmt == "current" and settings["config"] in ("2", "3") and not settings["managing_pr_name"]:
+    order_name, pr_column, requires_name = header[0], header[-1], header[-2]
+    if fmt != "legacy" and settings["config"] in ("2", "3") and not settings["managing_pr_name"]:
         errors.append({"line": setting_lines.get(SETTINGS[5]),
                        "message": f"ブランチの構成 {settings['config']} では、設定「{SETTINGS[5]}」が要る"})
     if len(table) < 2 or len(_cells(lines[table[1]])) != len(header) \
             or not all(_DELIMITER_RE.match(c) for c in _cells(lines[table[1]])):
         errors.append({"line": header_line + 1, "message": "表の見出しの行の次が、区切りの行ではない"})
         return result
-    rows, seen_work, seen_branch = [], {}, {}
+    rows, seen_work, seen_branch, seen_order = [], {}, {}, set()
     for i in table[2:]:
         number = i + 1 + offset
 
@@ -224,7 +241,9 @@ def parse(text, allow_keys=False, offset=0):
         if len(cells) != len(header):
             error(f"列の数が {len(header)} ではない")
             continue
-        if fmt == "current":
+        if fmt == "pr":
+            order, pr_name, work_cell, branch_cell, base_cell, requires_cell, pr_cell = cells
+        elif fmt == "work":
             order, work_cell, pr_name, branch_cell, base_cell, requires_cell, pr_cell = cells
         else:
             order, work_cell, branch_cell, base_cell, requires_cell, pr_cell = cells
@@ -237,8 +256,8 @@ def parse(text, allow_keys=False, offset=0):
             error(f"列「作業 Issue」が #<番号> の形ではない: {work_cell!r}" if not allow_keys else
                   f"列「作業 Issue」が #<番号> か、節「作る Issue」のキーではない: {work_cell!r}")
             continue
-        if fmt == "current" and not pr_name:
-            error(f"列「{header[2]}」が空")
+        if fmt != "legacy" and not pr_name:
+            error("列「PR の名前 (計画時の案)」が空")
             continue
         branch = _branch_name(branch_cell, allow_placeholder=allow_keys)
         if branch is None:
@@ -248,32 +267,50 @@ def parse(text, allow_keys=False, offset=0):
         if base is None:
             error(f"列「マージ先」がブランチの名前ではない: {base_cell!r}")
             continue
-        requires = _parse_requires(requires_cell, allow_keys)
-        if requires is None:
-            error(f"列「先にマージが要る作業 Issue」が {NONE_VALUE} か、#<番号> を , で区切ったものではない: {requires_cell!r}")
-            continue
+        if fmt == "pr":
+            requires = _parse_orders(requires_cell)
+            if requires is None:
+                error(f"列「{requires_name}」が {NONE_VALUE} か、順番を , で区切ったものではない: {requires_cell!r}")
+                continue
+        else:
+            requires = _parse_requires(requires_cell, allow_keys)
+            if requires is None:
+                error(f"列「{requires_name}」が {NONE_VALUE} か、#<番号> を , で区切ったものではない: {requires_cell!r}")
+                continue
         if pr_cell:
             ref = refs.parse_ref(pr_cell)
             if "error" in ref or ref["kind"] == "issue" or not (pr_cell.startswith("#") or pr_cell.startswith("https://")):
                 error(f"列「{pr_column}」が PR の URL か #<番号> ではない: {pr_cell!r}")
                 continue
         ident = _identity(work)
-        if ident in seen_work:
-            error(f"作業 Issue {_label(work)} が 2 回ある (行 {seen_work[ident]})")
+        if fmt != "pr" and ident in seen_work:
+            error(f"作業 Issue {_label(work)} が 2 回ある (行 {seen_work[ident][0]})")
             continue
         if branch in seen_branch:
             error(f"ブランチ {branch} が 2 回ある (行 {seen_branch[branch]})")
             continue
-        for req in requires:
-            if _identity(req) not in seen_work:
-                error(f"先にマージが要る作業 Issue {_label(req)} が、この行より前の行に無い")
-        seen_work[ident] = number
+        after = []
+        if fmt == "pr":
+            if len(set(requires)) != len(requires):
+                error(f"列「{requires_name}」に同じ順番が 2 回ある: {requires_cell!r}")
+            for req in requires:
+                if req not in seen_order:
+                    error(f"先にマージが要る PR の順番 {req} が、この行より前の行に無い")
+            after = list(requires)
+        else:
+            for req in requires:
+                if _identity(req) not in seen_work:
+                    error(f"先にマージが要る作業 Issue {_label(req)} が、この行より前の行に無い")
+                else:
+                    after.append(seen_work[_identity(req)][1])
+        seen_work.setdefault(ident, (number, int(order)))
         seen_branch[branch] = number
+        seen_order.add(int(order))
         rows.append({"order": int(order), "work": work, "pr_name": pr_name, "branch": branch, "base": base, "requires": requires,
-                     "pr": pr_cell or None, "line": number})
+                     "after": after, "pr": pr_cell or None, "line": number})
     result["rows"] = rows
-    if not rows and not errors:
-        errors.append({"line": header_line, "message": "表に行が無い"})
+    if not rows and not errors and fmt != "pr":
+        errors.append({"line": header_line, "message": "表に行が無い (行が 0 個の表は、表の行が PR 1 つの形で書く)"})
     for expected, row in enumerate(rows, start=1):
         if row["order"] != expected:
             errors.append({"line": row["line"], "message": f"列「{order_name}」が 1 から始まる連番になっていない ({expected} のところが {row['order']})"})
@@ -319,13 +356,34 @@ def resolve(plan, numbers):
         row["work"] = resolved_item(row["work"], row["line"])
         if row["work"]["number"] is not None:
             row["branch"] = row["branch"].replace(NUMBER_PLACEHOLDER, str(row["work"]["number"]))
-        row["requires"] = [resolved_item(req, row["line"]) for req in row["requires"]]
+        if resolved["format"] != "pr":
+            row["requires"] = [resolved_item(req, row["line"]) for req in row["requires"]]
     return resolved
 
 
+def _commit_ids(plan):
+    """行の順番からコミットの ID への辞書。形 pr では `<作業 Issue の番号>-<その作業 Issue の中での順番>`、ほかの形では
+    作業 Issue の番号 (計画案のキーのままなら、番号の代わりにキー)。"""
+    ids, counts = {}, {}
+    for row in plan["rows"]:
+        label = _label(row["work"]).lstrip("#")
+        if plan.get("format") == "pr":
+            counts[label] = counts.get(label, 0) + 1
+            ids[row["order"]] = f"{label}-{counts[label]}"
+        else:
+            ids[row["order"]] = label
+    return ids
+
+
 def graph(plan):
-    """表から mermaid の gitGraph を作る。plan は誤りの無いもの。返り値は図の文字列 (最後に改行を付ける)。"""
+    """表から mermaid の gitGraph を作る。plan は誤りの無いもの。返り値は図の文字列 (最後に改行を付ける)。
+
+    表に行が無ければ図を作らず、None を返す。
+    """
     settings, rows = plan["settings"], plan["rows"]
+    if not rows:
+        return None
+    commit_ids = _commit_ids(plan)
     out = ["gitGraph"]
 
     def emit(line):
@@ -344,20 +402,20 @@ def graph(plan):
 
     def create(row):
         emit(f"branch {row['branch']}")
-        emit(f'commit id: "{_label(row["work"]).lstrip("#")}"')
+        emit(f'commit id: "{commit_ids[row["order"]]}"')
         emit(f"checkout {target}")
-        created.add(_identity(row["work"]))
+        created.add(row["order"])
 
     for row in rows:
-        if not row["requires"]:
+        if not row["after"]:
             create(row)
     for row in rows:
-        if _identity(row["work"]) not in created:
+        if row["order"] not in created:
             create(row)
         emit(f"merge {row['branch']}")
-        merged.add(_identity(row["work"]))
+        merged.add(row["order"])
         for other in rows:
-            if _identity(other["work"]) not in created and all(_identity(r) in merged for r in other["requires"]):
+            if other["order"] not in created and all(order in merged for order in other["after"]):
                 create(other)
     if settings["config"] in ("2", "3"):
         emit(f"checkout {default}")
@@ -367,9 +425,13 @@ def graph(plan):
 
 def _row_line(row, fmt):
     work = _label(row["work"]) + (f" {row['work']['description']}" if row["work"]["description"] else "")
+    if fmt == "pr":
+        requires = ", ".join(str(order) for order in row["requires"]) or NONE_VALUE
+        cells = [str(row["order"]), row["pr_name"], work, f"`{row['branch']}`", row["base"], requires, row["pr"] or ""]
+        return "|" + "|".join(f" {c} " if c else " " for c in cells) + "|"
     requires = ", ".join(_label(r) for r in row["requires"]) or NONE_VALUE
     cells = [str(row["order"]), work, f"`{row['branch']}`", row["base"], requires, row["pr"] or ""]
-    if fmt == "current":
+    if fmt == "work":
         cells.insert(2, row["pr_name"])
     return "|" + "|".join(f" {c} " if c else " " for c in cells) + "|"
 
@@ -377,9 +439,9 @@ def _row_line(row, fmt):
 def render(plan):
     """マークの中身 (設定の箇条書き・表・図) を作る。設定の箇条書きは、読んだときの表の前の行をそのまま使う。
 
-    表は、読んだときの形 (plan["format"]) で書く。古い形の表に、列「PR の名前 (計画時の案)」を足さない。
+    表は、読んだときの形 (plan["format"]) で書く。形 work と legacy の表を、形 pr に変えない。表に行が無ければ、図を書かない。
     """
-    fmt = plan.get("format") or "current"
+    fmt = plan.get("format") or "pr"
     header = FORMATS[fmt]
     table = ["| " + " | ".join(header) + " |", "|" + "|".join([" --- "] * len(header)) + "|"]
     table += [_row_line(row, fmt) for row in plan["rows"]]
@@ -387,7 +449,9 @@ def render(plan):
     if plan["prefix"]:
         parts.append("\n".join(plan["prefix"]))
     parts.append("\n".join(table))
-    parts.append("```mermaid\n" + graph(plan) + "```")
+    drawn = graph(plan)
+    if drawn is not None:
+        parts.append("```mermaid\n" + drawn + "```")
     return "\n\n".join(parts)
 
 
@@ -403,18 +467,34 @@ def extract_graph(text):
     return None
 
 
-def set_pr(plan, number, pr):
-    """作業 Issue (番号) の行で、列「PR の URL」(古い形の表では列「PR」) を pr にした plan を返す。返り値は {"plan", "previous"} か {"error"}。"""
+def set_pr(plan, number, pr, head=None, planned_branch=None):
+    """表の行にある列「PR の URL」(形 legacy の表では列「PR」) を pr にした plan を返す。返り値は {"plan", "previous", "row"} か {"error"}。
+
+    形 pr の表では、PR のブランチの名前 head と列「ブランチ」が同じ行に書く。同じ行が無ければ、作業 Issue の記録のコメント
+    branch-name-change のキー planned-branch の値 (planned_branch) と列「ブランチ」が同じ行に書く。どちらも無ければ誤り。
+    その行の作業 Issue が number と違っても誤り。形 work と legacy の表では、作業 Issue (number) の行に書く
+    (head と planned_branch は使わない)。row は書いた行の順番。
+    """
     ref = refs.parse_ref(pr)
     if "error" in ref or ref["kind"] != "pull":
         return {"error": f"PR の URL ではない: {pr!r}"}
     changed = copy.deepcopy(plan)
-    for row in changed["rows"]:
-        if row["work"]["number"] == number:
-            previous = row["pr"]
-            row["pr"] = pr
-            return {"plan": changed, "previous": previous}
-    return {"error": f"作業 Issue #{number} の行が、PR マージ計画の表に無い"}
+    if plan.get("format") == "pr":
+        by_branch = {row["branch"]: row for row in changed["rows"]}
+        row = by_branch.get(head) or (by_branch.get(planned_branch) if planned_branch else None)
+        if row is None:
+            names = ", ".join(n for n in (head, planned_branch) if n) or "(不明)"
+            return {"error": f"PR のブランチ ({names}) の行が、PR マージ計画の表に無い。ブランチの名前を計画と違う名前にしたときは、"
+                             "作業 Issue に記録のコメント branch-name-change を書く"}
+        if row["work"]["number"] != number:
+            return {"error": f"PR のブランチ {row['branch']} の行の作業 Issue は {_label(row['work'])} で、#{number} ではない"}
+    else:
+        row = next((r for r in changed["rows"] if r["work"]["number"] == number), None)
+        if row is None:
+            return {"error": f"作業 Issue #{number} の行が、PR マージ計画の表に無い"}
+    previous = row["pr"]
+    row["pr"] = pr
+    return {"plan": changed, "previous": previous, "row": row["order"]}
 
 
 def set_managing_pr(plan, pr):
@@ -468,6 +548,8 @@ def rows_output(plan, owner, repo):
                     "work": {"number": work["number"], "key": work["key"], "description": work["description"],
                              "url": f"https://github.com/{owner}/{repo}/issues/{work['number']}" if work["number"] else None},
                     "pr_name": row["pr_name"], "branch": row["branch"], "base": row["base"],
-                    "requires": [r["number"] if r["number"] is not None else r["key"] for r in row["requires"]],
+                    "requires": list(row["requires"]) if plan.get("format") == "pr" else
+                    [r["number"] if r["number"] is not None else r["key"] for r in row["requires"]],
+                    "after": list(row["after"]),
                     "pr": row["pr"], "pr_url": pr_url(row["pr"], owner, repo), "line": row["line"]})
     return out

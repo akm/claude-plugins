@@ -235,6 +235,17 @@ def collect(comments, login):
     return {"records": records, "invalid": invalid, "skipped_other_authors": skipped}
 
 
+def _same_pr(a, b):
+    ra, rb = refs.parse_ref(a or ""), refs.parse_ref(b or "")
+    return "error" not in ra and "error" not in rb and refs.same_issue(ra, rb)
+
+
+def planned_branch_of(listed_records, pr):
+    """記録の配列から、キー pr が pr と同じ PR の、最後の branch-name-change のキー planned-branch の値を返す。無ければ None。"""
+    found = [r for r in listed_records if r["kind"] == "branch-name-change" and _same_pr(r["values"]["pr"], pr)]
+    return found[-1]["values"]["planned-branch"] if found else None
+
+
 def fetch_comments(ref):
     """Issue (か PR) のコメントを、投稿の順に全部読む。返り値は (コメントの配列, None) か (None, 失敗した gh の結果)。"""
     result = gh.run(["api", f"repos/{ref['owner']}/{ref['repo']}/issues/{ref['number']}/comments", "--paginate", "--slurp"],

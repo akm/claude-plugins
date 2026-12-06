@@ -15,7 +15,8 @@ from issue_practice import bodies, mergeplan  # noqa: E402
 
 REPO = "o/r"
 BODY_239 = fixture_json("issue-view-239")["body"]
-HEADER_LINE = "| 順番 | 作業 Issue | PR の名前 (計画時の案) | ブランチ | マージ先 | 先にマージが要る作業 Issue | PR の URL |"
+HEADER_LINE = "| 順番 | PR の名前 (計画時の案) | 作業 Issue | ブランチ | マージ先 | 先にマージが要る PR | PR の URL |"
+WORK_HEADER_LINE = "| 順番 | 作業 Issue | PR の名前 (計画時の案) | ブランチ | マージ先 | 先にマージが要る作業 Issue | PR の URL |"
 DELIMITER = "| --- | --- | --- | --- | --- | --- | --- |"
 LEGACY_HEADER_LINE = "| 順 | 作業 Issue | ブランチ | マージ先 | 先にマージが要る作業 Issue | PR |"
 LEGACY_DELIMITER = "| --- | --- | --- | --- | --- | --- |"
@@ -26,14 +27,25 @@ def pr_name(order):
 
 
 def table(*rows, legacy=False):
-    """rows は列「PR の名前 (計画時の案)」を除き、列を 6 つにして書く。今の形の表では、列「PR の名前 (計画時の案)」を足す。"""
+    """表の行が作業 Issue 1 つの形 (work) か、列が 6 つの古い形 (legacy) の表。rows は列「PR の名前 (計画時の案)」を除き、
+    列を 6 つにして書く。形 work の表では、列「PR の名前 (計画時の案)」を足す。"""
     if legacy:
         return "\n".join([LEGACY_HEADER_LINE, LEGACY_DELIMITER] + [f"| {' | '.join(r)} |" for r in rows])
-    return "\n".join([HEADER_LINE, DELIMITER] + [f"| {' | '.join(r[:2] + (pr_name(r[0]),) + r[2:])} |" for r in rows])
+    return "\n".join([WORK_HEADER_LINE, DELIMITER] + [f"| {' | '.join(r[:2] + (pr_name(r[0]),) + r[2:])} |" for r in rows])
 
 
 def plan_text(*rows, settings=("ブランチの構成: 1", "PR をマージする人: 利用者"), legacy=False):
     return "\n".join(f"- {s}" for s in settings) + "\n\n" + table(*rows, legacy=legacy) + "\n"
+
+
+def pr_table(*rows):
+    """表の行が PR 1 つの形 (pr) の表。rows は列「PR の名前 (計画時の案)」を除き、順番・作業 Issue・ブランチ・マージ先・
+    先にマージが要る PR・PR の URL の 6 つを書く。列「PR の名前 (計画時の案)」は、順番から作る。"""
+    return "\n".join([HEADER_LINE, DELIMITER] + [f"| {' | '.join((r[0], pr_name(r[0])) + r[1:])} |" for r in rows])
+
+
+def pr_plan_text(*rows, settings=("ブランチの構成: 1", "PR をマージする人: 利用者")):
+    return "\n".join(f"- {s}" for s in settings) + "\n\n" + pr_table(*rows) + "\n"
 
 
 THREE_ROWS = (
@@ -45,6 +57,13 @@ THREE_ROWS = (
 MANAGED_ROWS = (
     ("1", "#12 一覧の絞り込み", "`feat/12-filter`", "feat/10-list", "なし", ""),
     ("2", "#13 一覧の並べ替え", "`feat/13-sort`", "feat/10-list", "#12", ""),
+)
+
+# 表の行が PR 1 つの形。#12 に PR が 2 つ、#13 に PR が 1 つある
+PR_ROWS = (
+    ("1", "#12 一覧の絞り込み", "`refactor/12-query`", "main", "なし", ""),
+    ("2", "#12 一覧の絞り込み", "`feat/12-filter`", "main", "1", ""),
+    ("3", "#13 一覧の並べ替え", "`feat/13-sort`", "main", "なし", ""),
 )
 
 
@@ -70,10 +89,64 @@ class ParseTest(unittest.TestCase):
         self.assertTrue(any(line.startswith("- 計画:") for line in plan["prefix"]),
                         "設定の表に無い項目 (計画へのリンク) は、読まずに残す")
 
-    def test_current_format(self):
+    def test_pr_format(self):
+        plan = mergeplan.parse(pr_plan_text(*PR_ROWS))
+        self.assertEqual(plan["errors"], [])
+        self.assertEqual(plan["format"], "pr")
+        self.assertEqual([r["work"]["number"] for r in plan["rows"]], [12, 12, 13], "1 つの作業 Issue に行を複数書ける")
+        self.assertEqual([r["pr_name"] for r in plan["rows"]], [pr_name("1"), pr_name("2"), pr_name("3")])
+        self.assertEqual([r["requires"] for r in plan["rows"]], [[], [1], []])
+        self.assertEqual([r["after"] for r in plan["rows"]], [[], [1], []])
+        two = mergeplan.parse(pr_plan_text(*PR_ROWS, ("4", "#14 文書", "docs/14-guide", "main", "2, 3", "")))
+        self.assertEqual(two["errors"], [])
+        self.assertEqual(two["rows"][3]["requires"], [2, 3])
+        managed = mergeplan.parse(pr_plan_text(*(r[:3] + ("feat/10-list",) + r[4:] for r in PR_ROWS), settings=managed_settings("3")))
+        self.assertEqual(managed["errors"], [])
+
+    def test_pr_format_without_rows(self):
+        """表の行が PR 1 つの形では、見出しだけの表 (計画の時点で予定している PR が無い) を誤りにしない。"""
+        plan = mergeplan.parse(pr_plan_text())
+        self.assertEqual((plan["errors"], plan["format"], plan["rows"]), ([], "pr", []))
+        self.assertEqual(mergeplan.parse(pr_plan_text(settings=managed_settings("2")))["errors"], [])
+        self.assertIsNone(mergeplan.graph(plan), "表に行が無ければ図を作らない")
+        content = mergeplan.render(plan)
+        self.assertNotIn("```mermaid", content)
+        self.assertIn(HEADER_LINE, content)
+        self.assertEqual(mergeplan.render(mergeplan.parse(content)), content)
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                self.assertTrue(mergeplan.parse(plan_text(legacy=legacy))["errors"], "ほかの形では行が 0 個の表を誤りにする")
+
+    def test_pr_format_errors(self):
+        cases = {
+            "後の行の順番": pr_plan_text(("1", "#12", "a", "main", "2", ""), ("2", "#13", "b", "main", "なし", "")),
+            "無い順番": pr_plan_text(("1", "#12", "a", "main", "なし", ""), ("2", "#13", "b", "main", "5", "")),
+            "自分の順番": pr_plan_text(("1", "#12", "a", "main", "1", "")),
+            "作業 Issue の番号で書く": pr_plan_text(("1", "#12", "a", "main", "なし", ""), ("2", "#13", "b", "main", "#12", "")),
+            "同じ順番が 2 回": pr_plan_text(("1", "#12", "a", "main", "なし", ""), ("2", "#13", "b", "main", "1, 1", "")),
+            "同じブランチ": pr_plan_text(("1", "#12", "a", "main", "なし", ""), ("2", "#12", "a", "main", "なし", "")),
+            "順番が連番ではない": pr_plan_text(("1", "#12", "a", "main", "なし", ""), ("3", "#12", "b", "main", "なし", "")),
+            "PR の名前が空": pr_plan_text(("1", "#12", "a", "main", "なし", "")).replace(pr_name("1"), ""),
+            "構成 1 でマージ先がそろわない": pr_plan_text(("1", "#12", "a", "main", "なし", ""), ("2", "#12", "b", "dev", "なし", "")),
+            "構成 2 に管理 Issue の PR の名前が無い": pr_plan_text(("1", "#12", "a", "feat/10-list", "なし", ""),
+                                                      settings=managed_settings("2")[:5]),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertTrue(mergeplan.parse(text)["errors"], name)
+
+    def test_old_formats_read_as_one_pr_per_work_issue(self):
+        """形 work と legacy の表は、列「先にマージが要る作業 Issue」を、その作業 Issue の行の順番として読む。"""
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                plan = mergeplan.parse(plan_text(*THREE_ROWS, ("4", "#15", "e", "main", "#13, #14", ""), legacy=legacy))
+                self.assertEqual(plan["errors"], [])
+                self.assertEqual([r["after"] for r in plan["rows"]], [[], [1], [], [2, 3]])
+
+    def test_work_format(self):
         plan = mergeplan.parse(plan_text(*THREE_ROWS))
         self.assertEqual(plan["errors"], [])
-        self.assertEqual(plan["format"], "current")
+        self.assertEqual(plan["format"], "work")
         self.assertEqual([r["pr_name"] for r in plan["rows"]], [pr_name("1"), pr_name("2"), pr_name("3")])
         managed = mergeplan.parse(plan_text(*MANAGED_ROWS, settings=managed_settings("3")))
         self.assertEqual(managed["errors"], [])
@@ -129,6 +202,15 @@ class ParseTest(unittest.TestCase):
                 plan = mergeplan.parse(text)
                 self.assertTrue(plan["errors"], name)
 
+    def test_keys_in_pr_format_draft(self):
+        plan = mergeplan.parse(pr_plan_text(("1", "a 一覧", "`feat/<番号>-a`", "main", "なし", ""),
+                                            ("2", "a 一覧", "`feat/<番号>-b`", "main", "1", "")), allow_keys=True)
+        self.assertEqual(plan["errors"], [])
+        resolved = mergeplan.resolve(plan, {"a": 31})
+        self.assertEqual(resolved["errors"], [])
+        self.assertEqual([(r["work"]["number"], r["branch"], r["requires"]) for r in resolved["rows"]],
+                         [(31, "feat/31-a", []), (31, "feat/31-b", [1])])
+
     def test_keys_in_draft(self):
         plan = mergeplan.parse(plan_text(("1", "a 一覧", "`feat/<番号>-a`", "main", "なし", ""),
                                          ("2", "#20 既にある", "feat/20-b", "main", "a", "")), allow_keys=True)
@@ -170,6 +252,26 @@ class GraphTest(unittest.TestCase):
             "  merge docs/14-guide",
         ]) + "\n", "先にマージが要る作業 Issue が無い行は最初に分かれ、依存する行は依存先のマージの後に分かれる")
 
+    def test_pr_format_commit_ids(self):
+        """形 pr の図は、PR ごとにブランチとコミットを作り、コミットの ID は `<作業 Issue の番号>-<その作業 Issue の中での順番>`。"""
+        plan = mergeplan.parse(pr_plan_text(*PR_ROWS))
+        self.assertEqual(mergeplan.graph(plan), "\n".join([
+            "gitGraph",
+            '  commit id: "main"',
+            "  branch refactor/12-query",
+            '  commit id: "12-1"',
+            "  checkout main",
+            "  branch feat/13-sort",
+            '  commit id: "13-1"',
+            "  checkout main",
+            "  merge refactor/12-query",
+            "  branch feat/12-filter",
+            '  commit id: "12-2"',
+            "  checkout main",
+            "  merge feat/12-filter",
+            "  merge feat/13-sort",
+        ]) + "\n")
+
     def test_config_2_goes_through_managing_branch(self):
         plan = mergeplan.parse(plan_text(*MANAGED_ROWS, settings=managed_settings("2")))
         self.assertEqual(plan["errors"], [])
@@ -204,13 +306,21 @@ class GraphTest(unittest.TestCase):
         self.assertIn("- 計画: [docs/plans/", content)
         self.assertIn(LEGACY_HEADER_LINE, content, "古い表は、読んだ形のまま書く")
         self.assertNotIn(HEADER_LINE, content)
+        self.assertNotIn(WORK_HEADER_LINE, content)
         self.assertIn("| 2 | #267 Issue を作る (U2) | `feat/267-new-issue` | main | #266 | |", content)
         self.assertEqual(mergeplan.extract_graph(content), mergeplan.graph(plan))
         self.assertEqual(mergeplan.render(mergeplan.parse(content)), content, "書いた中身を読んで書き直しても変わらない")
 
-    def test_render_current_format(self):
-        content = mergeplan.render(mergeplan.parse(plan_text(*THREE_ROWS)))
+    def test_render_pr_format(self):
+        content = mergeplan.render(mergeplan.parse(pr_plan_text(*PR_ROWS)))
         self.assertIn(HEADER_LINE, content)
+        self.assertIn(f"| 2 | {pr_name('2')} | #12 一覧の絞り込み | `feat/12-filter` | main | 1 | |", content)
+        self.assertEqual(mergeplan.render(mergeplan.parse(content)), content, "書いた中身を読んでもう一度書いても変わらない")
+
+    def test_render_work_format(self):
+        content = mergeplan.render(mergeplan.parse(plan_text(*THREE_ROWS)))
+        self.assertIn(WORK_HEADER_LINE, content)
+        self.assertNotIn(HEADER_LINE, content, "形 work の表を、形 pr に変えない")
         self.assertIn(f"| 2 | #13 一覧の並べ替え | {pr_name('2')} | `feat/13-sort` | main | #12 | |", content)
         self.assertEqual(mergeplan.render(mergeplan.parse(content)), content, "書いた中身を読んでもう一度書いても変わらない")
 
@@ -220,6 +330,19 @@ class GraphTest(unittest.TestCase):
         self.assertEqual((changed["previous"], changed["plan"]["rows"][1]["pr"]), (None, "https://github.com/o/r/pull/20"))
         self.assertIn("error", mergeplan.set_pr(plan, 99, "https://github.com/o/r/pull/20"))
         self.assertIn("error", mergeplan.set_pr(plan, 13, "https://github.com/o/r/issues/20"))
+
+    def test_set_pr_pr_format(self):
+        """形 pr の表では、PR のブランチの名前で行を決め、無ければ記録のコメント branch-name-change の planned-branch で決める。"""
+        plan = mergeplan.parse(pr_plan_text(*PR_ROWS))
+        url = "https://github.com/o/r/pull/20"
+        changed = mergeplan.set_pr(plan, 12, url, head="feat/12-filter")
+        self.assertEqual((changed["row"], changed["previous"]), (2, None))
+        self.assertEqual([r["pr"] for r in changed["plan"]["rows"]], [None, url, None])
+        renamed = mergeplan.set_pr(plan, 12, url, head="feat/12-filter-v2", planned_branch="feat/12-filter")
+        self.assertEqual(renamed["row"], 2, "ブランチの名前が計画と違えば、記録のコメントの planned-branch で行を決める")
+        self.assertEqual(renamed["plan"]["rows"][1]["branch"], "feat/12-filter", "列「ブランチ」は書き換えない")
+        self.assertIn("error", mergeplan.set_pr(plan, 12, url, head="feat/12-filter-v2"), "記録のコメントが無ければ誤り")
+        self.assertIn("error", mergeplan.set_pr(plan, 13, url, head="feat/12-filter"), "行の作業 Issue が違えば誤り")
 
 
     def test_set_managing_pr(self):
@@ -257,8 +380,16 @@ class MergePlanCliTest(FakeGhCase):
         self.assertEqual([r["work"]["number"] for r in out["rows"]], [12, 13, 14])
         self.assertEqual(out["rows"][0]["work"]["url"], f"https://github.com/{REPO}/issues/12")
         self.assertEqual(out["rows"][0]["pr_name"], pr_name("1"))
-        self.assertEqual(out["table_format"], "current")
+        self.assertEqual(out["table_format"], "work")
         self.assertEqual(out["sha256"], bodies.body_sha256(region_body(content)))
+
+    def test_show_pr_format_without_rows(self):
+        content = mergeplan.render(mergeplan.parse(pr_plan_text()))
+        self.responses([self.view(region_body(content))])
+        code, out, err = self.cli("merge-plan", "show", "--issue", f"{REPO}#10")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((out["table_format"], out["rows"], out["graph"], out["graph_matches"]), ("pr", [], None, True),
+                         "表に行が無く、本文に図が無ければ、誤りにしない")
 
     def test_show_detects_graph_that_differs_from_table(self):
         content = mergeplan.render(mergeplan.parse(plan_text(*THREE_ROWS))).replace('commit id: "14"', 'commit id: "15"')
@@ -321,6 +452,46 @@ class MergePlanCliTest(FakeGhCase):
         self.assertFalse([a for a in self.recorded() if a[:2] == ["issue", "edit"]], "同じ URL なら書かない")
 
 
+    def pr_view(self, head, number=20):
+        return {"prefix": ["pr", "view", f"https://github.com/o/r/pull/{number}", "--json", "headRefName"],
+                "stdout": {"headRefName": head}}
+
+    def test_set_pr_pr_format(self):
+        body = region_body(mergeplan.render(mergeplan.parse(pr_plan_text(*PR_ROWS))))
+        self.responses([self.view(body), self.pr_view("feat/12-filter"), {"prefix": ["issue", "edit"], "stdout": ""}])
+        code, out, err = self.cli("merge-plan", "set-pr", "--issue", f"{REPO}#10", "--work", "#12",
+                                  "--pr", "https://github.com/o/r/pull/20", "--expect-sha256", bodies.body_sha256(body))
+        self.assertEqual(code, 0, err)
+        written = [r for r in self.recorded_full() if r["args"][:2] == ["issue", "edit"]][0]["stdin"]
+        self.assertIn(f"| 2 | {pr_name('2')} | #12 一覧の絞り込み | `feat/12-filter` | main | 1 | https://github.com/o/r/pull/20 |",
+                      written)
+        self.assertFalse([a for a in self.recorded() if a[:2] == ["api", "user"]], "ブランチの行があれば、記録のコメントを読まない")
+
+    def test_set_pr_pr_format_uses_branch_name_change(self):
+        body = region_body(mergeplan.render(mergeplan.parse(pr_plan_text(*PR_ROWS))))
+        record = {"id": 1, "html_url": "https://github.com/o/r/issues/12#issuecomment-1", "created_at": "2026-12-06T00:00:00Z",
+                  "updated_at": "2026-12-06T00:00:00Z", "user": {"login": "akm"},
+                  "body": "issue-practice: branch-name-change pr=https://github.com/o/r/pull/20 planned-branch=feat/12-filter\n\n理由"}
+        comments = {"prefix": ["api", "repos/o/r/issues/12/comments"], "stdout": [[record]]}
+        self.responses([self.view(body), self.pr_view("feat/12-filter-v2"), {"prefix": ["api", "user"], "stdout": {"fixture": "api-user"}},
+                        comments, {"prefix": ["issue", "edit"], "stdout": ""}])
+        code, out, err = self.cli("merge-plan", "set-pr", "--issue", f"{REPO}#10", "--work", "#12",
+                                  "--pr", "https://github.com/o/r/pull/20", "--expect-sha256", bodies.body_sha256(body))
+        self.assertEqual(code, 0, err)
+        written = [r for r in self.recorded_full() if r["args"][:2] == ["issue", "edit"]][0]["stdin"]
+        self.assertIn("| `feat/12-filter` | main | 1 | https://github.com/o/r/pull/20 |", written)
+
+    def test_set_pr_pr_format_errors(self):
+        body = region_body(mergeplan.render(mergeplan.parse(pr_plan_text(*PR_ROWS))))
+        comments = {"prefix": ["api", "repos/o/r/issues/12/comments"], "stdout": [[]]}
+        self.responses([self.view(body), self.pr_view("feat/12-other"), {"prefix": ["api", "user"], "stdout": {"fixture": "api-user"}},
+                        comments, {"prefix": ["issue", "edit"], "stdout": ""}])
+        code, out, _ = self.cli("merge-plan", "set-pr", "--issue", f"{REPO}#10", "--work", "#12",
+                                "--pr", "https://github.com/o/r/pull/20", "--expect-sha256", bodies.body_sha256(body))
+        self.assertEqual(code, 3)
+        self.assertIn("branch-name-change", out["errors"][0])
+        self.assertFalse([a for a in self.recorded() if a[:2] == ["issue", "edit"]])
+
     def test_set_pr_keeps_legacy_table(self):
         body = region_body(mergeplan.render(mergeplan.parse(plan_text(*THREE_ROWS, legacy=True))))
         self.responses([self.view(body), {"prefix": ["issue", "edit"], "stdout": ""}])
@@ -358,6 +529,7 @@ class DocTest(unittest.TestCase):
 
     def test_header_and_marks(self):
         self.assertIn("| " + " | ".join(mergeplan.HEADER) + " |", self.doc)
+        self.assertIn("| " + " | ".join(mergeplan.WORK_HEADER) + " |", self.doc)
         self.assertIn("| " + " | ".join(mergeplan.LEGACY_HEADER) + " |", self.doc)
         self.assertIn(f"`{bodies.start_mark(mergeplan.REGION)}`", self.doc)
         self.assertIn(f"`{mergeplan.DRAFT_COMMIT_ID}`", self.doc)

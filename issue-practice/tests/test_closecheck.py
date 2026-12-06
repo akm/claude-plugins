@@ -41,8 +41,8 @@ def managing_body(rows, own="- [x] 作業 Issue がすべて閉じている (根
                   settings=("ブランチの構成: 1", "PR をマージする人: 利用者"), common=COMMON):
     # rows は列「PR の名前 (計画時の案)」を除き、列を 6 つにして書く。ここでその列を足す
     rows = [r[:2] + (f"PR の名前 {r[0]}",) + r[2:] for r in rows]
-    text = "\n".join(f"- {s}" for s in settings) + "\n\n| " + " | ".join(mergeplan.HEADER) + " |\n" \
-        + "|" + "|".join([" --- "] * len(mergeplan.HEADER)) + "|\n" + "\n".join(f"| {' | '.join(r)} |" for r in rows) + "\n"
+    text = "\n".join(f"- {s}" for s in settings) + "\n\n| " + " | ".join(mergeplan.WORK_HEADER) + " |\n" \
+        + "|" + "|".join([" --- "] * len(mergeplan.WORK_HEADER)) + "|\n" + "\n".join(f"| {' | '.join(r)} |" for r in rows) + "\n"
     content = mergeplan.render(mergeplan.parse(text))
     return (f"## 問題\n\n本文\n\n## クローズ条件\n\n<!-- issue-practice:closing-conditions -->\n\n"
             f"### 管理 Issue (#10) 自身のクローズ条件\n\n期待する状態:\n\n{own}\n\n{common}\n\n"

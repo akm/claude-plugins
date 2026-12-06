@@ -432,6 +432,24 @@ def cmd_merge_plan_show(args):
     return EXIT_OK if payload["graph_matches"] else EXIT_UNSATISFIED
 
 
+def _pr_branches(plan, work, pr):
+    """表の行が PR 1 つの形で、PR に対応する表の行を探すための、PR のブランチの名前 (head) と、作業 Issue の記録のコメント
+    branch-name-change のキー planned-branch の値 (planned_branch)。返り値は ({"head", "planned_branch"}, None) か
+    (None, 失敗した gh の結果)。記録のコメントは、PR のブランチの名前の行が表に無いときだけ読む。"""
+    result = gh.run(["pr", "view", pr, "--json", "headRefName"], expect_json=True)
+    if gh.failed(result):
+        return None, result
+    head = result["json"].get("headRefName") if isinstance(result["json"], dict) else None
+    if not isinstance(head, str):
+        return None, {**result, "json_error": "応答に headRefName が無い"}
+    if any(row["branch"] == head for row in plan["rows"]):
+        return {"head": head, "planned_branch": None}, None
+    listed, failure = records.list_records(work)
+    if failure:
+        return None, failure
+    return {"head": head, "planned_branch": records.planned_branch_of(listed["records"], pr)}, None
+
+
 def cmd_merge_plan_set_pr(args):
     ref, error = _issue_ref(args)
     work = refs.parse_ref(args.work, default_repo=ref["key"].split("#")[0]) if ref and args.work else None
@@ -458,7 +476,16 @@ def cmd_merge_plan_set_pr(args):
         payload["errors"] = [plan["error"]] if "error" in plan else _errors_text(plan["errors"])
         _emit(payload)
         return EXIT_UNSATISFIED
-    changed = mergeplan.set_pr(plan, work["number"], args.pr) if work else mergeplan.set_managing_pr(plan, args.pr)
+    if work and plan["format"] == "pr":
+        found, failure = _pr_branches(plan, work, args.pr)
+        if failure:
+            _emit({**payload, "gh_error": gh.describe_failure(failure)})
+            return EXIT_EXTERNAL_FAILED
+        changed = mergeplan.set_pr(plan, work["number"], args.pr, **found)
+    elif work:
+        changed = mergeplan.set_pr(plan, work["number"], args.pr)
+    else:
+        changed = mergeplan.set_managing_pr(plan, args.pr)
     if "error" in changed:
         payload["errors"] = [changed["error"]]
         _emit(payload)
@@ -1046,9 +1073,11 @@ def build_parser():
 
     g = groups.add_parser("merge-plan", help="管理 Issue の PR マージ計画を読む・書く").add_subparsers(
         dest="command", required=True)
-    rows_help = ("  rows      表の行 {order, work {number, key, description, url}, pr_name, branch, base, requires (番号の配列),\n"
-                 "            pr, pr_url, line} の配列 (表の順)。pr_name は列「PR の名前 (計画時の案)」で、古い形の表では null。\n"
-                 "            pr は列「PR の URL」(古い形の表では列「PR」) の値")
+    rows_help = ("  rows      表の行 {order, work {number, key, description, url}, pr_name, branch, base, requires, after,\n"
+                 "            pr, pr_url, line} の配列 (表の順)。pr_name は列「PR の名前 (計画時の案)」で、形 legacy では null。\n"
+                 "            requires は書いたままの値 (形 pr では前の行の順番の配列、形 work と legacy では作業 Issue の番号の配列)。\n"
+                 "            after は先にマージが要る行の順番の配列 (どの形でも同じ意味)。\n"
+                 "            pr は列「PR の URL」(形 legacy では列「PR」) の値")
     p = _add(g, "show", cmd_merge_plan_show,
              "管理 Issue の本文のマーク merge-plan の範囲から、設定と PR マージ計画の表を読み、表から gitGraph の図を作って、\n"
              "本文の図と比べる。読むだけ。書式は文書 skills/managing-issue-plan/references/merge-plan.md",
@@ -1056,10 +1085,11 @@ def build_parser():
              "  sha256    本文の全体のハッシュ値 (set-pr の --expect-sha256 に渡す)\n"
              "  settings  設定 {config (1・2・3), merger (利用者・管理セッション), managing_branch, managing_base, managing_pr,\n"
              "            managing_pr_name (設定「管理 Issue の PR の名前 (計画時の案)」。無ければ null)}\n"
-             "  table_format  表の形。current (列「PR の名前 (計画時の案)」がある) か legacy (列が 6 つの古い形)。表が読めなければ null\n"
+             "  table_format  表の形。pr (表の行が PR 1 つ)・work (表の行が作業 Issue 1 つで、列が 7 つ)・legacy (列が 6 つの古い形)\n"
+             "            のどれか。表が読めなければ null\n"
              f"{rows_help}\n"
-             "  graph     表から作った図 (mermaid の gitGraph)。表に誤りがあれば null\n"
-             "  graph_matches       本文の図が graph と同じか。表に誤りがあれば null\n"
+             "  graph     表から作った図 (mermaid の gitGraph)。表に誤りがあるか、表に行が無ければ null\n"
+             "  graph_matches       本文の図が graph と同じか (表に行が無ければ、本文に図が無いか)。表に誤りがあれば null\n"
              "  managing_pr_notice  構成 2 のとき、管理 Issue の PR の本文の先頭に書く注意書き。ほかの構成では null\n"
              "  errors    範囲が無い・表や設定の形の誤りの配列\n"
              "  gh_error  gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
@@ -1067,9 +1097,12 @@ def build_parser():
                         "gh が失敗した"))
     _add_issue_args(p)
     p = _add(g, "set-pr", cmd_merge_plan_set_pr,
-             "管理 Issue の PR マージ計画の表で、作業 Issue (--work) の行の、列「PR の URL」(古い形の表では列「PR」) に PR の URL を\n"
-             "書き、図を作り直して本文を書き換える。表は読んだ形のまま書く。--work を付けなければ、設定「管理 Issue の PR」に書く\n"
-             "(ブランチの構成 2・3 だけ)。\n"
+             "管理 Issue の PR マージ計画の表で、PR の行の列「PR の URL」(形 legacy では列「PR」) に PR の URL を書き、図を作り直して\n"
+             "本文を書き換える。表は読んだ形のまま書く。\n"
+             "形 pr の表では、PR のブランチの名前 (gh pr view の headRefName) と列「ブランチ」が同じ行に書く。同じ行が無ければ、\n"
+             "作業 Issue (--work) の記録のコメント branch-name-change のうち、キー pr がこの PR のものの planned-branch で行を決める。\n"
+             "どちらも無いとき・その行の作業 Issue が --work と違うときは誤り。形 work と legacy では、作業 Issue (--work) の行に書く。\n"
+             "--work を付けなければ、設定「管理 Issue の PR」に書く (ブランチの構成 2・3 だけ)。\n"
              "本文が --expect-sha256 (show の sha256) から変わっていれば書かない。列が既に同じ URL なら書かない",
              "  issue     管理 Issue の参照\n"
              "  work      作業 Issue の参照 (--work を付けなければ null)\n"
@@ -1077,7 +1110,7 @@ def build_parser():
              "  changed   本文を書き換えたか\n"
              "  previous  列「PR の URL」の書き換える前の値 (空なら null)\n"
              "  sha256    書いた後の本文のハッシュ値 (書かなかったときは今の本文のハッシュ値)\n"
-             "  errors    本文が変わった・行が無い・URL が PR ではない・表の形の誤りの配列\n"
+             "  errors    本文が変わった・行が無い・行の作業 Issue が違う・URL が PR ではない・表の形の誤りの配列\n"
              "  gh_error  gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
              _exit_help("書いた (か、既に同じ URL だった)", "本文が変わった・行が無い・形の誤り (何も書かない)", "gh が失敗した"))
     _add_issue_args(p)
