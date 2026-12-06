@@ -7,11 +7,15 @@ import (
 
 // diffStyle は、差分の色分けに使う <style>。fill が </head> の前に 1 度だけ入れる。
 // 日本語の長い 1 行が横に伸びないように、行を折り返す。
+// 色は、ライトとダークの両方を書く。ダークの色は、mermaid-preview のテンプレートが <html> に付ける属性
+// data-theme が dark のときに使う (属性の取り決めは、テンプレートの先頭のスクリプトのコメント)。属性が無い
+// ページでは、ライトの色を使う。<mark> の文字の色はブラウザが黒にするので、周りの文字の色に揃える。
 const diffStyle = `<style id="` + styleID + `">
-.rt-diff { border: 1px solid #d0d7de; border-radius: 6px; margin: 0.5rem 0; overflow: auto; }
+.rt-diff { border-width: 1px; border-style: solid; border-color: #d0d7de; border-radius: 6px; margin: 0.5rem 0; overflow: auto; }
 .rt-diff pre { margin: 0; padding: 0.5rem 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
                white-space: pre-wrap; overflow-wrap: anywhere; }
 .rt-diff span { display: block; padding: 0 0.75rem; min-height: 1.5em; }
+.rt-diff mark { color: inherit; }
 .rt-diff .rt-file { color: #57606a; font-weight: 600; background: #f6f8fa; }
 .rt-diff .rt-hunk { color: #0550ae; background: #ddf4ff; }
 .rt-diff .rt-add { background: #e6ffec; }
@@ -19,6 +23,14 @@ const diffStyle = `<style id="` + styleID + `">
 .rt-diff .rt-add mark { background: #abf2bc; }
 .rt-diff .rt-del mark { background: #ff8182; }
 .rt-diff .rt-meta { color: #57606a; }
+:root[data-theme="dark"] .rt-diff { border-color: #30363d; }
+:root[data-theme="dark"] .rt-diff .rt-file { color: #8d96a0; background: #161b22; }
+:root[data-theme="dark"] .rt-diff .rt-hunk { color: #79c0ff; background: #121d2f; }
+:root[data-theme="dark"] .rt-diff .rt-add { background: #12261e; }
+:root[data-theme="dark"] .rt-diff .rt-del { background: #25171c; }
+:root[data-theme="dark"] .rt-diff .rt-add mark { background: #1f5a2e; }
+:root[data-theme="dark"] .rt-diff .rt-del mark { background: #6e2a2a; }
+:root[data-theme="dark"] .rt-diff .rt-meta { color: #8d96a0; }
 </style>
 `
 

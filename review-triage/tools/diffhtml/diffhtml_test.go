@@ -1,9 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -288,6 +291,178 @@ func TestFillWithoutMarkersStillInsertsStyle(t *testing.T) {
 	if !strings.Contains(got, `id="rt-diff-style"`) {
 		t.Errorf("<style> が入っていない:\n%s", got)
 	}
+}
+
+// TestDiffStyleHasDarkColors は、diffStyle の、色を取りうるプロパティを書いたセレクタのすべてに、ライトとダークの両方の
+// 指定があることを確認する。ダークの指定は、mermaid-preview のテンプレートが <html> に付ける属性 data-theme が dark の
+// ときだけ適用されるように、:root[data-theme="dark"] を前に付けて書く。色分けにクラスを足したときに、ダークの色を
+// 書き忘れて、ダークのページで文字が読めなくなることを防ぐため。規則の読み方と比べ方は、関数 darkColorErrors にある。
+func TestDiffStyleHasDarkColors(t *testing.T) {
+	css := diffStyle[strings.Index(diffStyle, ">")+1 : strings.Index(diffStyle, "</style>")]
+	for _, e := range darkColorErrors(css) {
+		t.Error(e)
+	}
+}
+
+// TestDarkColorErrors は、関数 darkColorErrors が、ライトとダークの指定がそろった CSS で誤りを返さず、そろっていない
+// CSS と、色を書いた規則が無い CSS で誤りを返すことを確認する。いまの diffStyle は、同じセレクタの規則がライトと
+// ダークのそれぞれで 1 つまでで、ダークの規則の値はどれも色で、色を取りうるプロパティの名前と値に !important も大文字も
+// 書かない。そのため TestDiffStyleHasDarkColors だけでは、同じセレクタの規則を合わせる処理や、transparent などの値を
+// 宣言として数える処理、関数 colorProperties の !important を除く処理と小文字にする処理を書き換えても、テストが失敗しない。
+func TestDarkColorErrors(t *testing.T) {
+	const d = `:root[data-theme="dark"] `
+	ok := []struct{ name, css string }{
+		{"同じセレクタのライトの規則が 2 つ", `.x { color: #111; } .x { background: #fff; } ` + d + `.x { color: #eee; background: #000; }`},
+		{"同じセレクタのダークの規則が 2 つ", `.x { color: #111; background: #fff; } ` + d + `.x { color: #eee; } ` + d + `.x { background: #000; }`},
+		{"ダークの値が transparent", `.x { background: #fff; } ` + d + `.x { background: transparent; }`},
+		{"ライトの値が inherit でダークが色", `.x { color: inherit; } ` + d + `.x { color: #eee; } .y { color: #111; } ` + d + `.y { color: #eee; }`},
+		{"ライトの値が inherit !important", `.x { color: inherit !important; } .y { color: #111; } ` + d + `.y { color: #eee; }`},
+		{"プロパティの名前が大文字", `.x { Display: block; COLOR: #111; } ` + d + `.x { color: #eee; }`},
+		{"ライトの値が大文字の INHERIT", `.x { color: INHERIT; } .y { color: #111; } ` + d + `.y { color: #eee; }`},
+	}
+	for _, c := range ok {
+		if errs := darkColorErrors(c.css); len(errs) > 0 {
+			t.Errorf("%s: 誤りが無いはずが、誤りを返した: %q", c.name, errs)
+		}
+	}
+	ng := []struct{ name, css, want string }{
+		{"同じセレクタのライトの規則が 2 つで、ダークに片方だけ", `.x { color: #111; } .x { background: #fff; } ` + d + `.x { background: #000; }`, `"color"`},
+		{"ダークだけで色を書いたプロパティ", `.x { color: #111; } ` + d + `.x { color: #eee; background: #000; }`, `"background"`},
+		{"ダークの規則が無い", `.x { color: #111; }`, `".x"`},
+		{"ライトの規則が無い", `.x { color: #111; } ` + d + `.x { color: #eee; } ` + d + `.y { color: #eee; }`, `".y"`},
+		{"色を書いた規則が無い", `.x { display: block; } .y { color: inherit; }`, "見つからない"},
+	}
+	for _, c := range ng {
+		errs := darkColorErrors(c.css)
+		if !slices.ContainsFunc(errs, func(e string) bool { return strings.Contains(e, c.want) }) {
+			t.Errorf("%s: %s を含む誤りを返すはずが、%q を返した", c.name, c.want, errs)
+		}
+	}
+}
+
+// darkColorErrors は、CSS の文字列 css の規則を読み、色を取りうるプロパティを書いたセレクタのすべてに、ライトとダークの
+// 両方の指定があるかを確認して、見つけた誤りのメッセージを並べ替えて返す。色を書いた (値が notColorValues に無い) 宣言を
+// 持つライトの規則が 1 つも無ければ、規則を読めていないとみなし、そのことを誤りとして返す。
+// 色を取らないプロパティを notColorProperties に一覧で持ち、一覧に無いプロパティはすべて色を取りうるものとして扱う
+// (関数 colorProperties)。色を取るプロパティや色の書き方を一覧で持つと、一覧に無い書き方 (カスタムプロパティ・
+// ベンダー接頭辞など) で書いた色が、ダークの指定が無くても検査されないため。片方のテーマの規則で色を書いた (値が
+// notColorValues に無い) プロパティは、もう片方のテーマの同じセレクタの規則でも宣言されていることを確認する。
+// もう片方の値は、transparent などの notColorValues の値でもよい。同じセレクタの規則が複数あれば、それらの
+// プロパティを合わせて比べる。正規表現 ruleRe は、入れ子の規則とコメントを CSS のとおりには読めず、その後ろに
+// 書いた宣言を読まないことがある。diffStyle に入れ子の規則かコメントを足すときは、この関数の規則の読み方も直す。
+func darkColorErrors(css string) []string {
+	const darkPrefix = `:root[data-theme="dark"] `
+	ruleRe := regexp.MustCompile(`([^{}]+)\{([^}]*)\}`)
+	light := map[string]ruleProps{}
+	dark := map[string]ruleProps{}
+	for _, m := range ruleRe.FindAllStringSubmatch(css, -1) {
+		sel := strings.TrimSpace(m[1])
+		props := colorProperties(m[2])
+		if s, ok := strings.CutPrefix(sel, darkPrefix); ok {
+			dark[s] = dark[s].add(props)
+		} else if len(props.declared) > 0 {
+			light[sel] = light[sel].add(props)
+		}
+	}
+	colored := false
+	for _, l := range light {
+		colored = colored || len(l.colored) > 0
+	}
+	if !colored {
+		return []string{fmt.Sprintf("色を取りうるプロパティを書いたセレクタが見つからない:\n%s", css)}
+	}
+	var errs []string
+	for sel, l := range light {
+		if len(l.colored) == 0 {
+			continue
+		}
+		d, ok := dark[sel]
+		if !ok {
+			errs = append(errs, fmt.Sprintf("セレクタ %q の、色を取りうるプロパティ %q にダークの指定が無い。色を取らないプロパティなら notColorProperties に足す", sel, l.colored))
+			continue
+		}
+		if missing := notIn(l.colored, d.declared); len(missing) > 0 {
+			errs = append(errs, fmt.Sprintf("セレクタ %q の、ライトで色を書いたプロパティ %q が、ダークの指定に無い", sel, missing))
+		}
+	}
+	for sel, d := range dark {
+		l, ok := light[sel]
+		if !ok {
+			errs = append(errs, fmt.Sprintf("ダークの指定 %q に、対応するライトの指定が無い", sel))
+			continue
+		}
+		if missing := notIn(d.colored, l.declared); len(missing) > 0 {
+			errs = append(errs, fmt.Sprintf("セレクタ %q の、ダークで色を書いたプロパティ %q が、ライトの指定に無い", sel, missing))
+		}
+	}
+	slices.Sort(errs)
+	return errs
+}
+
+// notColorProperties は、値に色を書けないプロパティ。diffStyle が使うものだけを持つ。色を書けないプロパティを
+// diffStyle に足したら、ここにも足す。
+var notColorProperties = map[string]bool{
+	"border-radius": true, "border-width": true, "border-style": true, "margin": true, "padding": true,
+	"overflow": true, "overflow-wrap": true, "white-space": true, "font": true, "font-weight": true,
+	"display": true, "min-height": true,
+}
+
+// notColorValues は、色を取るプロパティに書いても、ライトとダークで分ける色にならない値。
+var notColorValues = map[string]bool{
+	"inherit": true, "initial": true, "unset": true, "revert": true, "revert-layer": true,
+	"currentcolor": true, "transparent": true, "none": true,
+}
+
+// ruleProps は、規則で宣言したプロパティのうち notColorProperties に無いものの名前 (declared) と、そのうち値に色を
+// 書いたもの (値が notColorValues に無いもの) の名前 (colored)。どちらも並べ替えて、重複を除く。
+type ruleProps struct {
+	colored, declared []string
+}
+
+// add は、同じセレクタの別の規則のプロパティを合わせる。
+func (r ruleProps) add(o ruleProps) ruleProps {
+	return ruleProps{colored: union(r.colored, o.colored), declared: union(r.declared, o.declared)}
+}
+
+// union は、2 つの名前の配列を合わせ、並べ替えて重複を除く。
+func union(a, b []string) []string {
+	s := append(slices.Clone(a), b...)
+	slices.Sort(s)
+	return slices.Compact(s)
+}
+
+// notIn は、names のうち、in に無い名前を返す。
+func notIn(names, in []string) []string {
+	var out []string
+	for _, n := range names {
+		if !slices.Contains(in, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// colorProperties は、規則の本体 (波括弧の中) の宣言のうち、プロパティが notColorProperties に無いものを ruleProps に
+// まとめる。値は、!important を除いてから notColorValues と比べる。
+func colorProperties(body string) ruleProps {
+	var r ruleProps
+	for _, decl := range strings.Split(body, ";") {
+		name, value, ok := strings.Cut(decl, ":")
+		if !ok {
+			continue
+		}
+		name = strings.ToLower(strings.TrimSpace(name))
+		value = strings.ToLower(strings.TrimSpace(value))
+		value = strings.TrimSpace(strings.TrimSuffix(value, "!important"))
+		if notColorProperties[name] {
+			continue
+		}
+		r.declared = append(r.declared, name)
+		if !notColorValues[value] {
+			r.colored = append(r.colored, name)
+		}
+	}
+	return ruleProps{}.add(r)
 }
 
 func TestFillReportsAllErrors(t *testing.T) {

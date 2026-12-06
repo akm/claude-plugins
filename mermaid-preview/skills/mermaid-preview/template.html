@@ -3,11 +3,55 @@
 <head>
 <meta charset="utf-8">
 <title>__TITLE__</title>
+<script>
+  // OS の外観の設定 (ライト・ダーク) を、開いたときに 1 度だけ読み、どちらを使うかを <html> の属性
+  // data-theme (light か dark) に書く。ページの CSS・mermaid のテーマ・ほかのツールが入れる <style>
+  // (プラグイン review-triage のツール diffhtml) は、この属性で色を選ぶ。属性の名前と値を変えるときは、
+  // それらも直す。開いたまま設定を切り替えても、色は変えない (図は mermaid が描いたときのテーマのまま
+  // 変わらないので、ページの色もそれに揃える)
+  document.documentElement.dataset.theme =
+    window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+</script>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 1.5rem; background: #ffffff; color: #1f2328; }
+  /* 色は、この変数で書く (規則と理由は、ファイル mermaid-preview/skills/mermaid-preview/SKILL.md の手順 2 にある) */
+  :root {
+    color-scheme: light;
+    --fg: #1f2328;         /* 文字 */
+    --bg: #ffffff;         /* ページの背景 */
+    --muted: #57606a;      /* 補足の文字 */
+    --border: #d0d7de;     /* 枠と区切りの線 */
+    --subtle-bg: #f6f8fa;  /* 表の見出しとコードの背景 */
+    --box-border: #bf8700; /* 囲みの枠 */
+    --box-bg: #fff8c5;     /* 囲みの背景 */
+    --danger-fg: #d1242f;  /* 誤りの文字と枠 */
+    --danger-bg: #fff5f5;  /* 誤りの背景 */
+    --link: #0969da;       /* リンク */
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --fg: #e6edf3;
+    --bg: #0d1117;
+    --muted: #8d96a0;
+    --border: #30363d;
+    --subtle-bg: #161b22;
+    --box-border: #9e6a03;
+    --box-bg: #272115;
+    --danger-fg: #f85149;
+    --danger-bg: #2d1416;
+    --link: #4493f8;
+  }
+  body { font-family: system-ui, sans-serif; margin: 1.5rem; background: var(--bg); color: var(--fg); line-height: 1.6; }
   h1 { font-size: 1.2rem; }
-  .note { color: #57606a; font-size: 0.85rem; }
-  #fallback { display: none; border: 1px solid #d1242f; background: #fff5f5; color: #d1242f;
+  h2 { font-size: 1.1rem; margin-top: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 0.2rem; }
+  h3 { font-size: 1rem; margin-top: 1.5rem; }
+  a { color: var(--link); }
+  .note { color: var(--muted); font-size: 0.85rem; }
+  .box { border: 1px solid var(--box-border); background: var(--box-bg); border-radius: 6px; padding: 0.75rem 1rem; margin: 1rem 0; }
+  table { border-collapse: collapse; margin: 0.5rem 0; }
+  th, td { border: 1px solid var(--border); padding: 0.3rem 0.6rem; text-align: left; vertical-align: top; }
+  th { background: var(--subtle-bg); }
+  :not(pre) > code { background: var(--subtle-bg); padding: 0 0.2rem; border-radius: 3px; }
+  #fallback { display: none; border: 1px solid var(--danger-fg); background: var(--danger-bg); color: var(--danger-fg);
               padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
   pre.mermaid { background: transparent; }
 </style>
@@ -24,7 +68,11 @@ __DIAGRAM__
         onerror="document.getElementById('fallback').style.display='block'"></script>
 <script>
   if (window.mermaid) {
-    mermaid.initialize({ startOnLoad: true });
+    // 図のテーマを、ページの先頭で決めた色 (data-theme) に合わせる
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default',
+    });
   } else {
     document.getElementById('fallback').style.display = 'block';
   }
