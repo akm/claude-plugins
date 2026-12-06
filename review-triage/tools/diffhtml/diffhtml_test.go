@@ -295,15 +295,20 @@ func TestFillWithoutMarkersStillInsertsStyle(t *testing.T) {
 // 確認する。ダークの指定は、mermaid-preview のテンプレートが <html> に付ける属性 data-theme が dark のときだけ
 // 適用されるように、:root[data-theme="dark"] を前に付けて書く。色分けにクラスを足したときに、ダークの色を書き忘れて、
 // ダークのページで文字が読めなくなることを防ぐため。
+// 色の指定は、値の書き方 (16 進表記・名前付きの色・hsl() など) ではなく、宣言のプロパティで判別する (関数 hasColor)。
+// 値の書き方で判別すると、判別の対象に無い書き方で書いた色が、ダークの指定が無くても検査されないため。
 func TestDiffStyleHasDarkColors(t *testing.T) {
 	const darkPrefix = `:root[data-theme="dark"] `
 	css := diffStyle[strings.Index(diffStyle, ">")+1 : strings.Index(diffStyle, "</style>")]
+	// 規則を読む正規表現は、波括弧が入れ子になる規則 (@media など) を正しく読めない
+	if strings.Contains(css, "@") {
+		t.Fatalf("diffStyle に @ がある。@media などの入れ子の規則を足したなら、このテストの規則の読み方も直す:\n%s", css)
+	}
 	ruleRe := regexp.MustCompile(`([^{}]+)\{([^}]*)\}`)
-	colorRe := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|rgba?\(`)
 	light := map[string]bool{}
 	dark := map[string]bool{}
 	for _, m := range ruleRe.FindAllStringSubmatch(css, -1) {
-		if !colorRe.MatchString(m[2]) {
+		if !hasColor(m[2]) {
 			continue
 		}
 		sel := strings.TrimSpace(m[1])
@@ -326,6 +331,41 @@ func TestDiffStyleHasDarkColors(t *testing.T) {
 			t.Errorf("ダークの色の指定 %q に、対応するライトの色の指定が無い", sel)
 		}
 	}
+}
+
+// colorShorthands は、名前が color ではなく、名前の末尾も -color ではないが、値に色を書けるプロパティ。
+// filter の drop-shadow() のように、色以外の値でも使うことが多い関数の中に色を書くプロパティは含めない。
+var colorShorthands = map[string]bool{
+	"background": true, "background-image": true,
+	"border": true, "border-top": true, "border-right": true, "border-bottom": true, "border-left": true,
+	"border-block": true, "border-block-start": true, "border-block-end": true,
+	"border-inline": true, "border-inline-start": true, "border-inline-end": true, "border-image": true,
+	"outline": true, "box-shadow": true, "text-shadow": true, "text-decoration": true, "text-emphasis": true,
+	"column-rule": true, "caret": true, "fill": true, "stroke": true,
+}
+
+// notColorValues は、色を取るプロパティに書いても、ライトとダークで分ける色にならない値。
+var notColorValues = map[string]bool{
+	"inherit": true, "initial": true, "unset": true, "revert": true, "revert-layer": true,
+	"currentcolor": true, "transparent": true, "none": true,
+}
+
+// hasColor は、規則の本体 (波括弧の中) の宣言のどれかが、色を取るプロパティに、notColorValues に無い値を
+// 書いているかを返す。
+func hasColor(body string) bool {
+	for _, decl := range strings.Split(body, ";") {
+		name, value, ok := strings.Cut(decl, ":")
+		if !ok {
+			continue
+		}
+		name = strings.ToLower(strings.TrimSpace(name))
+		value = strings.ToLower(strings.TrimSpace(value))
+		colorProperty := name == "color" || strings.HasSuffix(name, "-color") || colorShorthands[name]
+		if colorProperty && !notColorValues[value] {
+			return true
+		}
+	}
+	return false
 }
 
 func TestFillReportsAllErrors(t *testing.T) {
