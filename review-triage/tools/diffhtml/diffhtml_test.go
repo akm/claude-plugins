@@ -306,8 +306,9 @@ func TestDiffStyleHasDarkColors(t *testing.T) {
 
 // TestDarkColorErrors は、関数 darkColorErrors が、ライトとダークの指定がそろった CSS で誤りを返さず、そろっていない
 // CSS と、色を書いた規則が無い CSS で誤りを返すことを確認する。いまの diffStyle は、同じセレクタの規則がライトと
-// ダークのそれぞれで 1 つまでで、ダークの規則の値はどれも色なので、TestDiffStyleHasDarkColors だけでは、同じセレクタの
-// 規則を合わせる処理や、transparent などの値を宣言として数える処理を書き換えても、テストが失敗しない。
+// ダークのそれぞれで 1 つまでで、ダークの規則の値はどれも色で、色を取りうるプロパティの名前と値に !important も大文字も
+// 書かない。そのため TestDiffStyleHasDarkColors だけでは、同じセレクタの規則を合わせる処理や、transparent などの値を
+// 宣言として数える処理、関数 colorProperties の !important を除く処理と小文字にする処理を書き換えても、テストが失敗しない。
 func TestDarkColorErrors(t *testing.T) {
 	const d = `:root[data-theme="dark"] `
 	ok := []struct{ name, css string }{
@@ -315,6 +316,9 @@ func TestDarkColorErrors(t *testing.T) {
 		{"同じセレクタのダークの規則が 2 つ", `.x { color: #111; background: #fff; } ` + d + `.x { color: #eee; } ` + d + `.x { background: #000; }`},
 		{"ダークの値が transparent", `.x { background: #fff; } ` + d + `.x { background: transparent; }`},
 		{"ライトの値が inherit でダークが色", `.x { color: inherit; } ` + d + `.x { color: #eee; } .y { color: #111; } ` + d + `.y { color: #eee; }`},
+		{"ライトの値が inherit !important", `.x { color: inherit !important; } .y { color: #111; } ` + d + `.y { color: #eee; }`},
+		{"プロパティの名前が大文字", `.x { Display: block; COLOR: #111; } ` + d + `.x { color: #eee; }`},
+		{"ライトの値が大文字の INHERIT", `.x { color: INHERIT; } .y { color: #111; } ` + d + `.y { color: #eee; }`},
 	}
 	for _, c := range ok {
 		if errs := darkColorErrors(c.css); len(errs) > 0 {
