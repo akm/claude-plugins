@@ -61,6 +61,21 @@ def _parse_issue_ref(text, repo):
     return ref, None
 
 
+def _parse_issue_refs(field, value, repo, index, error):
+    """項目の値の、`, ` で区切った Issue の参照を読む。読めない参照と重なる参照は error で報告し、除く。"""
+    out, keys = [], set()
+    for text_ref in _split(value):
+        ref, problem = _parse_issue_ref(text_ref, repo)
+        if problem:
+            error(index, f"{field}: {problem}")
+        elif ref["key"].lower() in keys:
+            error(index, f"{field} に {ref['key']} が 2 回ある")
+        else:
+            keys.add(ref["key"].lower())
+            out.append(ref)
+    return out
+
+
 def parse_items(text, repo):
     """計画案の本文から節「作る Issue」を読む。repo は #番号 の参照を解決するリポジトリ (owner/repo)。
 
@@ -153,16 +168,7 @@ def parse_items(text, repo):
                 out["parent"] = ref
         index, value = item["fields"]["依存先の Issue"]
         if value != NONE_VALUE:
-            keys = set()
-            for text_ref in _split(value):
-                ref, problem = _parse_issue_ref(text_ref, repo)
-                if problem:
-                    error(index, f"依存先の Issue: {problem}")
-                elif ref["key"].lower() in keys:
-                    error(index, f"依存先の Issue に {ref['key']} が 2 回ある")
-                else:
-                    keys.add(ref["key"].lower())
-                    out["blocked_by"].append(ref)
+            out["blocked_by"] = _parse_issue_refs("依存先の Issue", value, repo, index, error)
         index, value = item["fields"]["マイルストーン"]
         if value != NONE_VALUE:
             out["milestone"] = value
