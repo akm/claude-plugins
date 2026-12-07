@@ -7,7 +7,7 @@
 - **issue-dispatch からコピーしたもの**: プラグイン issue-dispatch の固定データ (ディレクトリ `issue-dispatch/tests/fixtures/gh/`) を、そのままコピーした。取った日は 2026-10-21〜22、`gh` は 2.102.0。取り方は、issue-dispatch の固定データの README にある。
 - **このプラグインで取ったもの**: 公開のリポジトリ akm/claude-plugins に対して、読むだけのコマンドで取った。書き込みはしていない。取った日は 2026-11-14、`gh` は 2.103.3。
 - **確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox (公開) で、Issue・マイルストーン・ラベルを実際に作って取った (計画の U2 の手順 1)。名前は `sandbox-` で始まる。取った日は 2026-11-14、`gh` は 2.103.3。マイルストーンと Issue の一覧の応答は、使うキーだけに切り詰めた。
-- **2 つ目の確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox2 (公開) で取った。Issue type を設定した Issue の応答は、Issue #3 に Issue type を設定して取り、取った後に外した。Issue type を付けて Issue を作る応答は、Issue #36・#37 を作って取り、取った後に not planned で閉じた。名前は `sandbox2-` で始まる。取った日は 2026-12-06、`gh` は 2.106.0。
+- **2 つ目の確認用のリポジトリで取ったもの**: 確認用のリポジトリ akm/issue-practice-sandbox2 (公開) で取った。Issue type を設定した Issue の応答は、Issue #3 に Issue type を設定して取り、取った後に外した。Issue type を付けて Issue を作る応答は、Issue #36・#37 を作って取り、取った後に not planned で閉じた。Issue の一覧の応答 (`sandbox2-issue-list-` で始まるもの) は、読むだけのコマンドで取った。名前は `sandbox2-` で始まる。取った日は 2026-12-06 (Issue の一覧の応答は 2026-12-07)、`gh` は 2.106.0。
 
 | 場合 | コマンド | 終了コード | 出所 |
 | --- | --- | --- | --- |
@@ -57,6 +57,8 @@
 | `sandbox2-issue-edit-type` | `gh issue edit 3 -R akm/issue-practice-sandbox2 --type Request` (Issue type の無い Issue に設定する) | 0 | 2 つ目の確認用のリポジトリで取った |
 | `sandbox2-issue-edit-type-replace` | `gh issue edit 3 … --type Bug` (Issue type が Request の Issue)。エラーにならずに Bug に置き換わる | 0 | 2 つ目の確認用のリポジトリで取った |
 | `sandbox2-issue-edit-type-missing` | `gh issue edit 3 … --type 無い名前`。Issue type は変わらない | 1 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-list-open-types` | `gh issue list -R akm/issue-practice-sandbox2 --state open --json number,url,title,issueType --limit 1000` (開いている Issue。どれも Issue type が無く、`issueType` が null。`--json` に `state` を書かないので、応答に `state` は無い) | 0 | 2 つ目の確認用のリポジトリで取った |
+| `sandbox2-issue-list-closed-types` | 同じコマンドを `--state closed` で実行した (Issue type の付いた #38〜#40 を含む。`issueType` は `id`・`name`・`description`・`color`) | 0 | 2 つ目の確認用のリポジトリで取った |
 
 ### 確認用のリポジトリで分かった振る舞い
 

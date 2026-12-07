@@ -16,13 +16,14 @@ GitHub の Issue の使い方 (Issue の分類と本文の形・リリースの�
 - `gh` が認証済みで、Issue・ラベル・マイルストーンを書く権限がある
 - 計画案のファイルを書くディレクトリ `tmp/` が、`.gitignore` で git に無視されている
 - スキル `managing-issue-run` (作業セッションの起動とセッション間のメッセージ) は、Claude Code のデスクトップアプリのセッションで使う
-- 分類の Issue type を Issue に設定するときは、リポジトリの設定ファイル `.claude/akm-claude-plugins/issue-practice/config.json` に、分類と Issue type の対応を書く (書き方は [references/project-config.md](references/project-config.md))。設定ファイルが無ければ、Issue type を設定せずに Issue を作る
+- 分類の Issue type を Issue に設定するときは、リポジトリの設定ファイル `.claude/akm-claude-plugins/issue-practice/config.json` に、分類と Issue type の対応を書く (書き方は [references/project-config.md](references/project-config.md))。設定ファイルが無ければ、Issue type を設定せずに Issue を作る。既にある Issue に Issue type を付けるスキル `issue-type-apply` は、設定ファイルが無ければ何もせずに中断する
 
 ## 使えるスキル
 
 | スキル | すること |
 | --- | --- |
 | [new-issue](skills/new-issue/SKILL.md) | 分類 (リリース Issue とリリース計画 Issue を除く) を決めて、分類ごとの本文の形で Issue を作り、分類の Issue type・入れるリリース (今のリリース・次のリリース・未定) のマイルストーン・親 Issue・blocked by を設定する。後で行う作業の切り出しにも使う |
+| [issue-type-apply](skills/issue-type-apply/SKILL.md) | 開いている Issue のうち Issue type の無いものの分類を決め、計画案で承認を得てから、分類の Issue type を付ける。付いている Issue type・本文・題名は変えない |
 | [managing-issue-plan](skills/managing-issue-plan/SKILL.md) | 管理 Issue を作業 Issue に分ける計画 (クローズ条件・ブランチの構成・PR マージ計画の表と図) を計画案で調整し、承認を得てから作業 Issue を作って管理 Issue の本文に書く。1 つのセッションで進められる Issue は自己管理 Issue として計画する |
 | [managing-issue-run](skills/managing-issue-run/SKILL.md) | 管理セッションとして、作業セッションを最初の指示を渡して起動し、報告を受けて PR マージ計画の表を書き換え、管理セッションの交代を扱う |
 | [managing-issue-close](skills/managing-issue-close/SKILL.md) | 作業 Issue・管理 Issue・自己管理 Issue を、閉じる前の検査をしてから閉じ、依存先とする Issue に片付いたことを書く |
@@ -39,7 +40,7 @@ GitHub の Issue の使い方 (Issue の分類と本文の形・リリースの�
 | [skills/](skills/) | スキル (上の表) |
 | [references/](references/) | 使い方の文書 (上の節「使い方」) と、すべてのスキルが参照する、用語と書式の文書 (下の表) |
 | [scripts/issue_practice.py](scripts/issue_practice.py) | 検査のスクリプトの入口。GitHub の状態を読み、決めた形になっているかを判定する。サブコマンドの引数・出力・終了コードは `--help` で確認する |
-| [scripts/issue_practice/](scripts/issue_practice/) | 検査のスクリプトのパッケージ (`gh` の実行・識別子・記録のコメント・計画案・本文の範囲・クローズ条件のチェックボックス・リリース計画 Issue の順番の表・分類・設定ファイルの読み込み・Issue の作成・PR マージ計画・管理 Issue の計画案の書き込み・閉じる前の検査・リリースの書き込み) |
+| [scripts/issue_practice/](scripts/issue_practice/) | 検査のスクリプトのパッケージ (`gh` の実行・識別子・記録のコメント・計画案・本文の範囲・クローズ条件のチェックボックス・リリース計画 Issue の順番の表・分類・設定ファイルの読み込み・Issue の作成・既にある Issue への Issue type の設定・PR マージ計画・管理 Issue の計画案の書き込み・閉じる前の検査・リリースの書き込み) |
 | [tests/](tests/) | 検査のスクリプトの自動テスト。偽の `gh` と固定データで実行する |
 
 共有の references:
@@ -63,6 +64,7 @@ GitHub の Issue の使い方 (Issue の分類と本文の形・リリースの�
 | [skills/managing-issue-plan/references/merge-plan.md](skills/managing-issue-plan/references/merge-plan.md) | ブランチの構成・PR マージ計画の表と図の書式・管理 Issue の計画案の書式 |
 | [skills/release-plan/references/release-plan-issue.md](skills/release-plan/references/release-plan-issue.md) | リリース計画 Issue・リリース Issue・リリースマイルストーンの名前と本文の形・リリース計画の計画案の書式・書く順とやり直し |
 | [skills/release-issue-plan/references/release-issue.md](skills/release-issue-plan/references/release-issue.md) | リリース Issue の本文の 7 つの項目・リリース Issue の計画案の書式・共通の完了の条件 |
+| [skills/issue-type-apply/references/plan-format.md](skills/issue-type-apply/references/plan-format.md) | スキル issue-type-apply の計画案の節「Issue type を付ける Issue」の書式 |
 
 ## テスト
 

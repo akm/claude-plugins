@@ -56,3 +56,5 @@
 ## 承認の記録
 
 利用者が計画案を承認したら、スキルは記録のコメント `approval` を書き、`draft=` に計画案のファイル名を書きます (形は [record-comments.md](record-comments.md))。承認は、その操作をするセッションが会話で利用者から直接得ます。
+
+スキル `issue-type-apply` (既にある Issue に Issue type を付ける) は、承認の記録を書きません。Issue type を付けたことは、GitHub の Issue のタイムラインに、誰がいつ付けたかが残るためです。また、記録のコメント `approval` は、管理 Issue の sub-issue を計画に入った作業 Issue として扱うこと ([terms.md](terms.md) の作業 Issue) と、作業 Issue の条件の承認の確認 (スキル `managing-issue-run` と `working-issue`) に使われているので、Issue type を付けた Issue に書くと、計画の承認と読まれてしまいます。

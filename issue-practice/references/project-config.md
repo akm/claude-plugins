@@ -38,6 +38,7 @@ issue-practice は、リポジトリのルートからの相対パス `.claude/a
 - キーには分類の識別子 ([issue-categories.md](issue-categories.md) の分類の一覧) を、値には Issue type の名前を書きます。
 - 2 つの分類に同じ Issue type を書くことはできません。分類を Issue type で 1 対 1 に表すためです。
 - 一部の分類だけを書いてもかまいません。書かなかった分類の Issue には Issue type を設定せず、スキルが設定しなかったことを報告します。
+- スキル `issue-type-apply` (既にある Issue に Issue type を付ける) は、Issue type を付けることだけを行うので、設定ファイルかキー `issue_types` が無いときと、計画案に書いた分類に Issue type の対応が書かれていないときは、誤りにして何も付けません。
 - Issue type は、GitHub の設定で前もって作っておきます。issue-practice は Issue type を作りません。
 
 ## 誤りとして扱うもの

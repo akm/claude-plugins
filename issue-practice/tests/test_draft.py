@@ -85,6 +85,8 @@ class ParseTest(unittest.TestCase):
                                                             "target": "239"})
         self.assertEqual(draft.parse_file_name("20261114-0010-release-issue-plan-r285.md")["skill"], "release-issue-plan",
                          "長いスキルの名前を優先して解析すること")
+        self.assertEqual(draft.file_name("issue-type-apply", "open", "20261207-1200"),
+                         {"file_name": "20261207-1200-issue-type-apply-open.md"})
         for name in ("plan.md", "20261114-0010-unknown-skill-239.md", "20261114-0010-new-issue-.md", "20261114-0010-new-issue-239.txt",
                      "2026111-0010-new-issue-239.md"):
             with self.subTest(name=name):
