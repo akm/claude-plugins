@@ -29,6 +29,7 @@
   release close --issue <リリース Issue> --notes-file <ファイル>   検査を満たせば、記録を書いてリリース Issue とマイルストーンを閉じる (実行する)
   issues plan <ファイル> --repo <owner/repo> --root <ルート>     計画案の節「作る Issue」から、行う書き込みの一覧を示す (示す)
   issues create <ファイル> --repo <owner/repo> --root <ルート> [--record-approval]   計画案の節「作る Issue」の Issue を作る (実行する)
+  issue-types list --repo <owner/repo>           開いている Issue を Issue type と一緒に読む
   sessions active --issue <管理 Issue>           管理セッションと、動いている作業セッションを記録のコメントから集める
   managing plan <ファイル> --repo <owner/repo> --root <ルート>   管理 Issue の計画案から、作業 Issue の作成と本文の書き換えを示す (示す)
   managing apply <ファイル> --repo <owner/repo> --root <ルート>  管理 Issue の計画案の作業 Issue を作り、本文を書き換える (実行する)
@@ -54,8 +55,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from issue_practice import (bodies, checkboxes, closecheck, draft, gh, issues, managing, mergeplan, records, refs,  # noqa: E402
-                            releaseops, releaseplan)
+from issue_practice import (bodies, checkboxes, closecheck, draft, gh, issues, issuetypes, managing, mergeplan,  # noqa: E402
+                            records, refs, releaseops, releaseplan)
 
 EXIT_OK = 0
 EXIT_UNSATISFIED = 3
@@ -398,6 +399,21 @@ def cmd_issues_create(args):
     if repo is None:
         return EXIT_UNSATISFIED
     return _emit_issues(issues.create(args.file, repo, args.root, record_approval=args.record_approval))
+
+
+# --- issue-types --------------------------------------------------------------------------------------------------
+
+def cmd_issue_types_list(args):
+    repo = refs.parse_repo(args.repo)
+    if "error" in repo:
+        _emit({"repo": args.repo, "issues": None, "untyped": None, "errors": [repo["error"]]})
+        return EXIT_UNSATISFIED
+    listed, failure = issuetypes.list_open(repo["repo_key"])
+    if failure:
+        _emit({"repo": repo["repo_key"], "gh_error": gh.describe_failure(failure)})
+        return EXIT_EXTERNAL_FAILED
+    _emit({"repo": repo["repo_key"], **listed, "errors": []})
+    return EXIT_OK
 
 
 # --- merge-plan ---------------------------------------------------------------------------------------------------
@@ -998,6 +1014,21 @@ def build_parser():
              "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
              _exit_help("どの開いている作業 Issue のコピーも同じ", "コピーが古い作業 Issue がある・形の誤り", "gh が失敗した"))
     _add_issue_args(p)
+
+    g = groups.add_parser("issue-types", help="既にある Issue に Issue type を付ける").add_subparsers(
+        dest="command", required=True)
+    p = _add(g, "list", cmd_issue_types_list,
+             "開いている Issue (PR を除く) を、Issue type と一緒に読む。読むだけ。\n"
+             f"gh issue list で最大 {issuetypes.LIST_LIMIT} 件を読み、読めた件数が上限と同じなら、すべては読めていない可能性が\n"
+             "あるので gh の失敗として扱う",
+             "  repo      リポジトリ (owner/repo)\n"
+             "  issues    開いている Issue {number, url, title, issue_type} の配列 (番号の小さい順)。issue_type は Issue type の\n"
+             "            名前で、無ければ null\n"
+             "  untyped   issues のうち、Issue type の無い Issue の番号の配列\n"
+             "  errors    --repo の形の誤りの配列\n"
+             "  gh_error  gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
+             _exit_help("読めた", "--repo の形が違う", "gh が失敗した (すべては読めていない可能性があるときも)"))
+    p.add_argument("--repo", required=True, help="リポジトリ (owner/repo)")
 
     g = groups.add_parser("close", help="閉じる前の検査をする").add_subparsers(dest="command", required=True)
     p = _add(g, "check", cmd_close_check,
