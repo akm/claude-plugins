@@ -1,6 +1,6 @@
 # 全体の流れ
 
-プラグイン issue-practice の 9 つのスキルを、どのセッションが・いつ呼び出し、GitHub に何を書くかを示します。スキルの一覧は [README.md](../README.md) の節「使えるスキル」に、用語 (管理 Issue・作業 Issue・リリース計画 Issue・記録のコメントなど) は [terms.md](terms.md) にあります。実際の使い方を、架空のプロジェクトの 6 つのシナリオで示した文書は [scenarios.md](scenarios.md) です。
+プラグイン issue-practice の 10 のスキルを、どのセッションが・いつ呼び出し、GitHub に何を書くかを示します。スキルの一覧は [README.md](../README.md) の節「使えるスキル」に、用語 (管理 Issue・作業 Issue・リリース計画 Issue・記録のコメントなど) は [terms.md](terms.md) にあります。実際の使い方を、架空のプロジェクトの 6 つのシナリオで示した文書は [scenarios.md](scenarios.md) です。
 
 ## スキルを呼び出すセッションと、きっかけ
 
@@ -9,6 +9,7 @@
 | スキル | 呼び出すセッション | きっかけ |
 | --- | --- | --- |
 | `new-issue` | どのセッションも | 利用者の依頼か、切り出すことを利用者が承認したとき |
+| `issue-type-apply` | どのセッションも | 利用者の依頼 (設定ファイルに分類と Issue type の対応を書いた後に、それより前に作った Issue に Issue type を付けるとき) |
 | `managing-issue-plan` | 管理セッション | 利用者の依頼 |
 | `managing-issue-run` | 管理セッション | 利用者の依頼と、作業セッションからの報告のメッセージ |
 | `managing-issue-close` | 管理セッション | PR をマージした人がマージしたことを伝えたとき |
@@ -82,9 +83,10 @@ flowchart LR
 | リリース Issue | `release-plan` (作る)・`release-issue-plan` (計画を書く) | 題名 `[DRAFT] 🔖 リリース R<番号> (主題)`。計画を承認したら `[DRAFT]` を外す。本文に 7 つの項目。分類「リリース」の Issue type を設定する |
 | リリースマイルストーン | `release-plan` (作る)・`release-close` (閉じる) | 名前 `R<番号> (主題)`。リリースに含める Issue に設定する |
 | 分類を決めて作る Issue (リリース Issue とリリース計画 Issue を除く。切り出しを含む) | `new-issue` | 本文は分類ごとのテンプレートの節。問題・バグ・要望は、まず問題か要望として書く (解決策は、書くなら節「解決策の案」に案として書く)。分類の Issue type を設定する |
+| 既にある Issue の Issue type | `issue-type-apply` | 開いている Issue のうち Issue type の無いものに、分類の Issue type を付ける。付いている Issue type・本文・題名は変えず、記録のコメントは書かない |
 | 作業 Issue | `managing-issue-plan` | 管理 Issue の sub-issue。分類はタスクの一種。本文に共通の条件のコピーと固有の条件。分類の Issue type を設定する |
 | 管理 Issue の本文 | `managing-issue-plan` (書く)・`managing-issue-run` (表の列「PR の URL」) | 共通のクローズ条件と PR マージ計画 (表と図) |
-| 記録のコメント | すべてのスキル | 承認・計画の変更・報告・確認の結果などの経緯。1 行目の形は [record-comments.md](record-comments.md) |
+| 記録のコメント | `issue-type-apply` 以外のスキル | 承認・計画の変更・報告・確認の結果などの経緯。1 行目の形は [record-comments.md](record-comments.md) |
 | クローズ条件のチェック | `working-issue`・`managing-issue-close`・`release-close` | チェックを入れた項目の末尾に根拠のリンク。書き方は [closing-conditions.md](closing-conditions.md) |
 
 Issue type は、設定ファイルに分類との対応があるときだけ設定します (書き方は [project-config.md](project-config.md))。

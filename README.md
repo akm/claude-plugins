@@ -225,7 +225,7 @@ claude plugin update commit-rules-guard@akm-claude-plugins --scope project
 │   └── README.md
 ├── issue-practice/               # skill 型 + 同梱スクリプト
 │   ├── .claude-plugin/plugin.json
-│   ├── skills/                   # 9 つのスキル (Issue の作成・管理 Issue と作業 Issue・リリース)
+│   ├── skills/                   # 10 のスキル (Issue の作成・既にある Issue の Issue type・管理 Issue と作業 Issue・リリース)
 │   ├── references/               # 使い方の文書と、すべてのスキルが参照する用語と書式の文書
 │   ├── scripts/                  # 検査のスクリプト (issue_practice.py とパッケージ issue_practice/)
 │   ├── tests/                    # python3 -m unittest discover -s issue-practice/tests
