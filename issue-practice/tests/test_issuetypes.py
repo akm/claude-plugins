@@ -3,19 +3,46 @@
 
 開いている Issue の一覧は、偽の gh (ファイル `issue-practice/tests/fake-gh`) で、確認用のリポジトリで取った固定データを返して読む。
 Issue type の付いた Issue・付いていない Issue・閉じた Issue・PR が混ざる場合は、状態を持つ偽の GitHub
-(ファイル `issue-practice/tests/fakegithub.py`) で確認する。
+(ファイル `issue-practice/tests/fakegithub.py`) で確認する。計画案の節「Issue type を付ける Issue」は、文字列と一時ファイルで確認する。
 """
 
 import os
+import tempfile
 import unittest
 from unittest import mock
 
 from fakegh_case import FakeGhCase, fixture_json
 from fakegithub import FakeGitHub
 
-from issue_practice import gh, issuetypes  # noqa: E402
+from issue_practice import categories, gh, issuetypes  # noqa: E402
 
 SANDBOX2 = "akm/issue-practice-sandbox2"
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+TABLE = """| Issue | 題名 | 分類 | 決め方の項目 |
+| --- | --- | --- | --- |
+| #12 | 設定ファイルが無いと終了してしまう | 問題 | 1.2 困っている状態を無くしたい |
+| #15 | a \\| b を分けたい | 要望 | 2 したいことができる状態にしたい |
+| #3 | 版を公開する |  リリース  |  |
+"""
+
+PLAN = f"""# 計画案: 開いている Issue に Issue type を付ける
+
+## 元にした Issue
+
+- なし
+
+## Issue type を付ける Issue
+
+説明の文。
+
+{TABLE}
+後ろの説明の文。
+
+## メモ
+
+| Issue | 題名 | 分類 | 決め方の項目 |
+"""
 
 
 class FetchOpenTest(FakeGhCase):
@@ -113,6 +140,97 @@ class CliTest(FakeGhCase):
         code, out, _ = self.cli("issue-types", "list", "--repo", "o/r")
         self.assertEqual(code, 4)
         self.assertIn("gh_error", out)
+
+
+class ParseTableTest(unittest.TestCase):
+    """計画案の節「Issue type を付ける Issue」の表を読むこと (関数 parse_table)。"""
+
+    def test_valid(self):
+        parsed = issuetypes.parse_table(PLAN)
+        self.assertEqual(parsed["errors"], [])
+        self.assertEqual(parsed["rows"], [{"number": 12, "category": "problem", "line": 13},
+                                          {"number": 15, "category": "request", "line": 14},
+                                          {"number": 3, "category": "release", "line": 15}],
+                         "表の上から順。題名の \\| は列の区切りにしない。リリースも書ける")
+
+    def test_every_category_name(self):
+        rows = "".join(f"| #{n} | t | {name} | x |\n" for n, (_, name) in enumerate(categories.CATEGORIES, start=1))
+        parsed = issuetypes.parse_table(f"## {issuetypes.SECTION_TITLE}\n\n{TABLE.splitlines()[0]}\n| --- | --- | --- | --- |\n{rows}")
+        self.assertEqual(parsed["errors"], [])
+        self.assertEqual([r["category"] for r in parsed["rows"]], [ident for ident, _ in categories.CATEGORIES])
+
+    def errors(self, section):
+        return issuetypes.parse_table(f"# 計画案: x\n\n## {issuetypes.SECTION_TITLE}\n\n{section}")["errors"]
+
+    def test_errors_have_line_numbers(self):
+        header = TABLE.splitlines()[0] + "\n| --- | --- | --- | --- |\n"
+        cases = [
+            ("説明だけ\n", [(3, "表が無い")]),
+            ("```\n" + TABLE + "```\n", [(3, "表が無い")]),
+            (TABLE + "\n" + TABLE, [(11, "表が複数ある")]),
+            ("| Issue | 分類 |\n| --- | --- |\n| #1 | 問題 |\n", [(5, "見出しの行")]),
+            (TABLE.splitlines()[0] + "\n| #1 | t | 問題 | x |\n", [(6, "区切りの行")]),
+            (header, [(3, "行が無い")]),
+            (header + "| #1 | a | b | 問題 | x |\n| 12 | t | 問題 | x |\n| #0 | t | 問題 | x |\n"
+                      "| #2 | t | 不具合 | x |\n| #3 | t | 問題 | x |\n| #3 | t | バグ | x |\n",
+             [(7, "列の数"), (8, "#<番号> の形ではない"), (9, "#<番号> の形ではない"), (10, "分類の名前ではない"),
+              (12, "#3 が 2 回ある (行 11)")]),
+        ]
+        for section, expected in cases:
+            with self.subTest(section=section):
+                found = self.errors(section)
+                self.assertEqual([e["line"] for e in found], [line for line, _ in expected])
+                for error, (_, text) in zip(found, expected):
+                    self.assertIn(text, error["message"])
+
+    def test_missing_or_duplicated_section(self):
+        self.assertEqual(issuetypes.parse_table("# 計画案: x\n\n## 元にした Issue\n\n- なし\n")["errors"][0]["line"], None)
+        twice = f"## {issuetypes.SECTION_TITLE}\n\n{TABLE}\n## {issuetypes.SECTION_TITLE}\n\n{TABLE}"
+        found = issuetypes.parse_table(twice)["errors"]
+        self.assertEqual([(e["line"], "複数ある" in e["message"]) for e in found], [(9, True)])
+
+
+class ReadTest(unittest.TestCase):
+    """計画案のファイルを読むこと (関数 read)。先頭の書式の誤りと、節「元にした Issue」の項目も誤りにする。"""
+
+    def read(self, text, name="20261207-1200-issue-type-apply-open.md"):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            return issuetypes.read(path)
+
+    def test_valid(self):
+        parsed = self.read(PLAN)
+        self.assertEqual((parsed["file_name"], parsed["errors"]), ("20261207-1200-issue-type-apply-open.md", []))
+        self.assertEqual([r["number"] for r in parsed["rows"]], [12, 15, 3])
+
+    def test_sources_must_be_none(self):
+        url = "https://github.com/o/r/issues/12"
+        text = PLAN.replace("- なし", f"- {url} 本文の SHA-256: {'0' * 64}")
+        parsed = self.read(text)
+        self.assertEqual([e["line"] for e in parsed["errors"]], [5])
+        self.assertIn("「- なし」だけにする", parsed["errors"][0]["message"])
+
+    def test_head_and_table_errors_are_sorted_by_line(self):
+        text = PLAN.replace("# 計画案: ", "# 題: ").replace("| #15 |", "| 15 |")
+        parsed = self.read(text, name="plan.md")
+        self.assertEqual([e["line"] for e in parsed["errors"]], [None, 1, 14])
+
+
+class DocTest(unittest.TestCase):
+    """文書 `issue-practice/skills/issue-type-apply/references/plan-format.md` の書式が、定数と一致すること。"""
+
+    def test_section_and_header(self):
+        path = os.path.join(HERE, "..", "skills", "issue-type-apply", "references", "plan-format.md")
+        with open(path, encoding="utf-8") as f:
+            doc = f.read()
+        example = doc.split("```markdown\n", 1)[1].split("\n```\n", 1)[0]
+        parsed = issuetypes.parse_table(example)
+        self.assertEqual(parsed["errors"], [], "例の計画案を、そのまま読めること")
+        self.assertIn(f"\n## {issuetypes.SECTION_TITLE}\n", example)
+        columns = doc.split("| 列 | 書くこと | スクリプトが読むか |\n| --- | --- | --- |\n")[1].split("\n\n")[0]
+        self.assertEqual(tuple(line.split("|")[1].strip() for line in columns.splitlines()), issuetypes.HEADER)
 
 
 if __name__ == "__main__":

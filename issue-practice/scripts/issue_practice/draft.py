@@ -23,6 +23,7 @@ SKILLS = (
     "release-issue-plan",
     "release-run",
     "release-close",
+    "issue-type-apply",
 )
 
 TARGET_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
