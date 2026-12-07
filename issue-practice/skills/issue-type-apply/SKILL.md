@@ -24,7 +24,7 @@ Issue の番号・URL・題名・Issue type の名前は、文から読み取ら
 
 1. **リポジトリと設定を確認する**: `gh repo view --json nameWithOwner -q .nameWithOwner` でリポジトリ (`owner/repo`) を、`git rev-parse --show-toplevel` でリポジトリのルートの絶対パスを得る。リポジトリのルートの設定ファイル `.claude/akm-claude-plugins/issue-practice/config.json` を読み、キー `issue_types` に分類と Issue type の対応が書いてあることを確認する。設定ファイルかキー `issue_types` が無ければ、付ける Issue type が決まらないので、設定ファイルを書くよう利用者に案内して中断する (書き方は [project-config.md](../../references/project-config.md))。
 2. **Issue type の無い Issue を読む**: `issue_practice.py issue-types list --repo <owner/repo>` を実行する。出力の `untyped` (開いている Issue のうち、Issue type の無いものの番号) が対象になる。`untyped` が空なら、付ける Issue が無いことを伝えて終える。
-3. **分類を決める**: `untyped` の Issue ごとに、題名・本文・コメントを `gh issue view <URL> --comments` で読み、分類を決める。
+3. **分類を決める**: `untyped` の Issue ごとに、題名・本文・コメントを `gh issue view <URL> --json title,body,comments` で読み、分類を決める。`--comments` は使わない。端末の無い実行 (Claude の Bash ツールなど) では、`--comments` を付けるとコメントだけを出力し、題名と本文を出力しないため (`gh` 2.106.0 で確認した)。
    - [issue-categories.md](../../references/issue-categories.md) の節「分類の決め方」の項目を上から順に確認し、最初に当てはまった分類にする。当てはまった項目の番号と要点は、計画案の表の「決め方の項目」に書く。
    - 分類を決められない Issue (何を成り立たせたいかが、題名と本文とコメントから読み取れないなど) は、利用者に質問する。回答の無いまま分類を決めない。回答で決まらなければ、計画案に入れない。
    - 本文と題名が分類の形 (分類ごとのテンプレートと題名の規則) に合っていなくても、変えない。分類の形に合わせるのは、その Issue に着手するとき。
