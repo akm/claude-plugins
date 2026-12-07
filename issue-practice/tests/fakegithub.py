@@ -6,6 +6,10 @@
 コマンドだけを解釈する。知らないコマンドは、例外 `AssertionError` で知らせる (指定の漏れを、成功した応答と取り違えないため)。
 
 失敗させるときは、`fail_when` に、引数の配列を受け取って真を返す関数を入れる。真を返した呼び出しを 1 回だけ失敗させる。
+
+Issue type は、`issue_types` (名前から、有効かどうかへの辞書) にあって有効なものだけを設定できる。使えない名前の `--type` は、
+本物の `gh` と同じく、`gh issue create` では Issue type の無い Issue を作って終了コード 1 を返し、`gh issue edit` では何も
+変えずに終了コード 1 を返す (固定データの README の `sandbox2-issue-create-type-missing` と `sandbox2-issue-edit-type-missing`)。
 """
 
 import json
@@ -34,6 +38,7 @@ class FakeGitHub:
         self.labels = {}  # 名前 -> 辞書
         self.comments = {}  # Issue の番号 -> コメントの配列
         self.prs = {}  # 番号 -> 辞書
+        self.issue_types = {}  # Issue type の名前 -> 有効か
         self.next_number = 1
         self.next_milestone = 1
         self.next_comment = 1
@@ -55,7 +60,7 @@ class FakeGitHub:
         self.next_number = max(self.next_number, number + 1)
         self.issues[number] = {"number": number, "title": title, "body": body, "labels": list(labels),
                                "milestone": milestone, "state": state, "created_at": self._time(), "blocked_by": [],
-                               "blocking": [], "state_reason": None}
+                               "blocking": [], "state_reason": None, "issue_type": None}
         self.comments.setdefault(number, [])
         return number
 
@@ -101,7 +106,7 @@ class FakeGitHub:
                 "labels": [{"name": name} for name in issue["labels"]],
                 "blockedBy": {"nodes": [self._node(n) for n in issue["blocked_by"]], "totalCount": len(issue["blocked_by"])},
                 "blocking": {"nodes": [self._node(n) for n in issue["blocking"]], "totalCount": len(issue["blocking"])},
-                "parent": None}
+                "parent": None, "issueType": {"name": issue["issue_type"]} if issue["issue_type"] else None}
 
     def _node(self, number):
         issue = self.issues[number]
@@ -114,6 +119,13 @@ class FakeGitHub:
                 "body": issue["body"], "created_at": issue["created_at"], "user": {"login": LOGIN},
                 "labels": [{"name": name} for name in issue["labels"]],
                 "milestone": {"number": milestone["number"], "title": milestone["title"]} if milestone else None}
+
+    def _type_error(self, args, name):
+        """使えない Issue type の名前 name なら、gh の失敗の結果を返す。使えるなら None。"""
+        if self.issue_types.get(name) is True:
+            return None
+        available = ", ".join(n for n, enabled in self.issue_types.items() if enabled)
+        return _result(args, exit_code=1, stderr=f'type "{name}" not found; available types: {available}')
 
     def _number(self, text):
         m = re.search(r"/(?:issues|pull)/([0-9]+)$", text)
@@ -138,6 +150,9 @@ class FakeGitHub:
         if args[:2] == ["label", "create"]:
             self.add_label(args[2])
             return _result(args)
+        if args[:2] == ["api", "graphql"] and "RepositoryIssueTypes" in (stdin or ""):
+            nodes = [{"name": name, "isEnabled": enabled} for name, enabled in self.issue_types.items()]
+            return out({"data": {"repository": {"issueTypes": {"totalCount": len(nodes), "nodes": nodes}}}})
         if args[0] == "api":
             return self._api(args, out)
         if args[:2] == ["issue", "list"]:
@@ -160,6 +175,12 @@ class FakeGitHub:
             if missing:
                 return _result(args, exit_code=1, stderr=f"could not add label: '{missing[0]}' not found")
             number = self.add_issue(title, body=stdin or "", labels=labels)
+            if "--type" in args:
+                name = args[args.index("--type") + 1]
+                failed = self._type_error(args, name)
+                if failed is not None:
+                    return failed
+                self.issues[number]["issue_type"] = name
             return _result(args, self.url(number) + "\n")
         if args[:2] == ["issue", "edit"]:
             return self._edit(args, stdin)
@@ -198,6 +219,11 @@ class FakeGitHub:
             elif flag == "--remove-label":
                 if args[i + 1] in issue["labels"]:
                     issue["labels"].remove(args[i + 1])
+            elif flag == "--type":
+                failed = self._type_error(args, args[i + 1])
+                if failed is not None:
+                    return failed
+                issue["issue_type"] = args[i + 1]
             else:
                 raise AssertionError(f"偽の GitHub が知らない issue edit のフラグ: {flag}")
             i += 2

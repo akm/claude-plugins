@@ -127,6 +127,13 @@ def parse(text, name, repo):
                                                                    f"(#{target['ref']['number']}) ではない (作業 Issue は管理 Issue の sub-issue)"})
                 if row["work"]["number"] == target["ref"]["number"]:
                     errors.append({"line": row["line"], "message": "管理 Issue 自身を、作業 Issue の行に書かない"})
+            for item in result["items"]:
+                if any(refs.same_issue(ref, target["ref"]) for ref in item["blocking"]):
+                    # 計画する Issue の本文は managing apply が書く。issues create が節「依存先」を書くと、その後の照合で
+                    # 本文が変わったと見なされる (#344)
+                    errors.append({"line": item["line"], "message": f"Issue {item['key']}: 計画する Issue "
+                                                                    f"(#{target['ref']['number']}) を、項目「この Issue を"
+                                                                    "依存先とする Issue」に書かない"})
     errors.sort(key=lambda e: (e["line"] is not None, e["line"] or 0))
     return result
 
@@ -204,8 +211,8 @@ def _empty_result(name, repo, errors):
             "issues": None, "merge_plan": None, "closing_conditions": None, "approval_recorded": None, "errors": errors}
 
 
-def _plan(path, repo):
-    """「示す」の本体。返り値は (結果の辞書, parse の結果, 作業 Issue の番号の辞書)。"""
+def _plan(path, repo, root):
+    """「示す」の本体。返り値は (結果の辞書, parse の結果, 作業 Issue の番号の辞書)。root は issues.plan に渡す。"""
     parsed = read(path, repo)
     name = parsed["file_name"]
     result = _empty_result(name, repo, list(parsed["errors"]))
@@ -239,10 +246,10 @@ def _plan(path, repo):
                                                                        f"計画する Issue のマイルストーン {milestone!r} と違う (R49)"})
     numbers = {}
     if parsed["items"]:
-        shown, _ = issues.plan(path, repo)
+        shown, _ = issues.plan(path, repo, root)
         if shown["status"] == "gh_failed":
             return {**result, "status": "gh_failed", "gh_error": shown["gh_error"]}, parsed, {}
-        result["issues"] = {k: shown[k] for k in ("labels_to_create", "items")}
+        result["issues"] = {k: shown[k] for k in ("labels_to_create", "items", "dependents")}
         result["errors"] += shown["errors"]
         numbers = {i["key"]: i["issue"]["number"] for i in shown["items"] if i["issue"]}
     resolved = mergeplan.resolve(parsed["merge_plan"], numbers)
@@ -272,18 +279,19 @@ def _plan(path, repo):
     return result, parsed, numbers
 
 
-def plan(path, repo):
-    """「示す」。計画案と GitHub の今の状態から、書き込みの一覧を返す。GitHub には書き込まない。
+def plan(path, repo, root):
+    """「示す」。計画案と GitHub の今の状態から、書き込みの一覧を返す。GitHub には書き込まない。root はリポジトリの
+    ルートで、作業 Issue の Issue type を引く設定ファイルを読む。
 
     返り値は {"status", "draft", "repo", "target" ({"issue", "url", "kind"}), "body_state" (pending: これから書く・
     applied: 書き込み済み・changed: 計画案を作ったときから本文が変わった), "issues" (作業 Issue の「示す」の
     {"labels_to_create", "items"}。作らなければ null), "merge_plan" ({"settings", "rows", "content"}。content は本文に書く
     マークの中身で、作業 Issue を作る前はキーのまま), "closing_conditions", "approval_recorded", "errors"}。
     """
-    return _plan(path, repo)[0]
+    return _plan(path, repo, root)[0]
 
 
-def apply(path, repo):
+def apply(path, repo, root):
     """「実行する」。plan と同じ確認をし、誤りが無ければ書き込む。返り値は plan の辞書に {"done"} を足したもの。
 
     done は行った書き込み {"key", "action", "url"} の配列 (action は issues create の action と、write-body・record-approval)。
@@ -291,7 +299,7 @@ def apply(path, repo):
     plan で誤りが見つかれば、何も書き込まずに status を unsatisfied にする。作業 Issue を作った後に、plan で読んだ後から
     計画する Issue の本文が変わったと分かったときも unsatisfied にし、それまでの書き込みを done に入れる。
     """
-    result, parsed, numbers = _plan(path, repo)
+    result, parsed, numbers = _plan(path, repo, root)
     result["done"] = []
     if result["status"] != "ok":
         return result
@@ -302,7 +310,7 @@ def apply(path, repo):
         return {**result, "status": "gh_failed", "gh_error": failure}
 
     if parsed["items"]:
-        created = issues.create(path, repo, record_approval=True)
+        created = issues.create(path, repo, root, record_approval=True)
         result["done"] += created["done"]
         if created["status"] == "gh_failed":
             return failed(created["gh_error"])

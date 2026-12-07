@@ -66,9 +66,13 @@ LEGACY_MERGE = """- ブランチの構成: 1
 | 1 | a 一覧の絞り込み | `feat/<番号>-filter` | main | なし | |
 | 2 | b 一覧の並べ替え | `feat/<番号>-sort` | main | a | |"""
 
-WORK_BODY = """## 要望
+WORK_BODY = """## 行う作業
 
-絞り込みたい。
+一覧を状態で絞り込めるようにする。
+
+## 動機
+
+- #10
 
 ## クローズ条件
 
@@ -79,8 +83,9 @@ WORK_BODY = """## 要望
 - [ ] 自動テストが CI で成功する"""
 
 
-def work_item(key, title, milestone="なし", parent="#10"):
-    return (f"### {key}: {title}\n\n- 親 Issue: {parent}\n- 依存先の Issue: なし\n- マイルストーン: {milestone}\n- ラベル: なし\n\n"
+def work_item(key, title, milestone="なし", parent="#10", blocking="なし"):
+    return (f"### {key}: {title}\n\n- 分類: タスク\n- 親 Issue: {parent}\n- 依存先の Issue: なし\n"
+            f"- この Issue を依存先とする Issue: {blocking}\n- マイルストーン: {milestone}\n- ラベル: なし\n\n"
             f"~~~markdown\n{WORK_BODY}\n~~~\n")
 
 
@@ -142,6 +147,12 @@ class ReadTest(unittest.TestCase):
                                            closing="- [ ] 誤字が無い\n- [ ] 文書の検査が成功する"), SELF_NAME, REPO)
         self.assertEqual(parsed["errors"], [])
         self.assertEqual(parsed["items"], [])
+
+    def test_work_issue_must_not_block_target(self):
+        parsed = managing.parse(draft_text(items=[work_item("a", "一覧の絞り込み", blocking="#10"),
+                                                  work_item("b", "一覧の並べ替え")]), NAME, REPO)
+        self.assertEqual(len(parsed["errors"]), 1, parsed["errors"])
+        self.assertIn("計画する Issue (#10) を、項目「この Issue を依存先とする Issue」に書かない", parsed["errors"][0]["message"])
 
     def test_self_managing_with_zero_or_more_rows(self):
         """自己管理 Issue の表は、行が 0 個以上で、どの行の作業 Issue もその Issue 自身。"""
@@ -239,7 +250,7 @@ class ManagingPlanTest(ManagingCliCase):
     def test_shows_writes_without_writing(self):
         path = self.write_draft(draft_text())
         self.github()
-        code, out, err = self.cli("managing", "plan", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(out["body_state"], "pending")
         self.assertEqual([i["key"] for i in out["issues"]["items"]], ["a", "b"])
@@ -250,7 +261,7 @@ class ManagingPlanTest(ManagingCliCase):
     def test_changed_body_is_unsatisfied(self):
         path = self.write_draft(draft_text())
         self.github(body=TARGET_BODY + "\n追記\n")
-        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertEqual(out["body_state"], "changed")
 
@@ -259,7 +270,7 @@ class ManagingPlanTest(ManagingCliCase):
         body = TARGET_BODY + "\n## クローズ条件\n\n二つ目。\n"
         path = self.write_draft(draft_text(target_body=body))
         self.github(body=body)
-        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertEqual(out["body_state"], "pending")
         self.assertTrue(any("節「クローズ条件」が複数ある" in e["message"] for e in out["errors"]), out["errors"])
@@ -267,7 +278,7 @@ class ManagingPlanTest(ManagingCliCase):
     def test_milestone_must_match_target(self):
         path = self.write_draft(draft_text())
         self.github(milestone="R5 (a)")
-        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertTrue(any("マイルストーン" in e["message"] for e in out["errors"]))
 
@@ -282,12 +293,12 @@ class ManagingPlanTest(ManagingCliCase):
         merge = MERGE_HEAD + "| 1 | ✨ feat: 一覧を絞り込めるようにする | #30 既にある | `feat/30-filter` | main | なし | |"
         path = self.write_draft(draft_text(merge=merge, items=[]))
         self.github(extra=[self.sub_issues([31])])
-        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertTrue(any("sub-issue ではない" in e["message"] for e in out["errors"]), out["errors"])
         os.remove(self.args_file)
         self.github(extra=[self.sub_issues([30, 31])])
-        code, out, err = self.cli("managing", "plan", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
 
 
@@ -296,7 +307,7 @@ class ManagingApplyTest(ManagingCliCase):
     def test_zero_rows_writes_table_without_graph(self):
         path = self.write_draft(draft_text(merge=MERGE_HEAD.rstrip("\n")))
         self.github()
-        code, out, err = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         written = [r for r in self.writes() if r["args"] == ["issue", "edit", url(10), "--body-file", "-"]][0]["stdin"]
         self.assertIn("| " + " | ".join(mergeplan.HEADER) + " |", written)
@@ -306,7 +317,7 @@ class ManagingApplyTest(ManagingCliCase):
     def test_creates_issues_and_writes_body(self):
         path = self.write_draft(draft_text())
         self.github()
-        code, out, err = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         creates = [r for r in self.writes() if r["args"][:2] == ["issue", "create"]]
         self.assertEqual(len(creates), 2)
@@ -330,7 +341,7 @@ class ManagingApplyTest(ManagingCliCase):
     def test_retry_after_everything_was_written(self):
         path = self.write_draft(draft_text())
         self.github()
-        self.cli("managing", "apply", path, "--repo", REPO)
+        self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         written = [r for r in self.writes() if r["args"] == ["issue", "edit", url(10), "--body-file", "-"]][0]["stdin"]
         os.remove(self.args_file)
         approval = {"id": 1, "html_url": url(10) + "#issuecomment-1", "created_at": "x", "updated_at": "x",
@@ -340,17 +351,17 @@ class ManagingApplyTest(ManagingCliCase):
         self.github(body=written, open_issues=[(21, "a"), (22, "b")],
                     relations={21: {"parent": {"url": url(10)}}, 22: {"parent": {"url": url(10)}}},
                     comments=[approval], extra=[work_approval(21), work_approval(22)])
-        code, out, err = self.cli("managing", "plan", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "plan", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(out["body_state"], "applied")
-        code, out, err = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.writes(), [], "書き込み済みなら何も書かない")
 
     def test_changed_body_writes_nothing(self):
         path = self.write_draft(draft_text())
         self.github(body=TARGET_BODY + "\n追記\n")
-        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertEqual(self.writes(), [], "本文が変わっていれば、作業 Issue も作らない")
 
@@ -359,7 +370,7 @@ class ManagingApplyTest(ManagingCliCase):
         body = TARGET_BODY + "\n## クローズ条件\n\n二つ目。\n"
         path = self.write_draft(draft_text(target_body=body))
         self.github(body=body)
-        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertEqual(out["done"], [])
         self.assertEqual(self.writes(), [], "書き込む本文を組み立てられなければ、作業 Issue も作らない")
@@ -371,7 +382,7 @@ class ManagingApplyTest(ManagingCliCase):
                   "stdout": {"number": 10, "url": url(10), "state": "OPEN", "title": "対象", "body": TARGET_BODY,
                              "updatedAt": "x"}}
         self.github(body=TARGET_BODY + "\n追記\n", extra=[before])
-        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 3)
         self.assertTrue(any("本文が、計画案を作ったときから変わった" in e["message"] for e in out["errors"]), out["errors"])
         self.assertEqual([d["action"] for d in out["done"] if d["action"] == "create"], ["create", "create"])
@@ -383,7 +394,7 @@ class ManagingApplyTest(ManagingCliCase):
         path = self.write_draft(draft_text())
         self.github(extra=[{"prefix": ["issue", "edit", url(10), "--body-file", "-"], "exit": 1,
                             "stderr": "HTTP 502: Bad Gateway\n"}])
-        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 4)
         self.assertEqual(out["gh_error"]["args"][:3], ["issue", "edit", url(10)])
         self.assertEqual([(d["action"], d["url"]) for d in out["done"]],
@@ -397,7 +408,7 @@ class ManagingApplyTest(ManagingCliCase):
         """本文を書いた後に approval の記録の書き込みで失敗したら、やり直しでは approval の記録だけを書く。"""
         path = self.write_draft(draft_text())
         self.github(extra=[{"prefix": ["issue", "comment", url(10)], "exit": 1, "stderr": "HTTP 502: Bad Gateway\n"}])
-        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, _ = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 4)
         self.assertEqual(out["gh_error"]["args"][:3], ["issue", "comment", url(10)])
         self.assertEqual(out["done"][-1]["action"], "write-body")
@@ -410,7 +421,7 @@ class ManagingApplyTest(ManagingCliCase):
         self.github(body=written, open_issues=[(21, "a"), (22, "b")],
                     relations={21: {"parent": {"url": url(10)}}, 22: {"parent": {"url": url(10)}}},
                     extra=[work_approval(21), work_approval(22)])
-        code, out, err = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         self.assertEqual(out["body_state"], "applied")
         self.assertEqual([d["action"] for d in out["done"]], ["record-approval"])
@@ -422,7 +433,7 @@ class ManagingApplyTest(ManagingCliCase):
         path = self.write_draft(draft_text(target_body=SELF_BODY, kind="自己管理 Issue", number=12, merge=merge, items=[],
                                            closing="- [ ] 誤字が無い\n- [ ] 文書の検査が成功する"), name=SELF_NAME)
         self.github(body=SELF_BODY, number=12)
-        code, out, err = self.cli("managing", "apply", path, "--repo", REPO)
+        code, out, err = self.cli("managing", "apply", path, "--repo", REPO, "--root", self.root)
         self.assertEqual(code, 0, err)
         written = [r for r in self.writes() if r["args"][:2] == ["issue", "edit"]][0]["stdin"]
         self.assertIn("## クローズ条件\n\n- [ ] 誤字が無い\n- [ ] 文書の検査が成功する\n\n## PR マージ計画", written)

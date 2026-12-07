@@ -21,17 +21,17 @@
   release current --repo <owner/repo> [--target <名前>] [--carve-out]   今のリリースと次のリリースを決める
   release review --repo <owner/repo> [--target <名前>]   決めた形の崩れ・マイルストーンの無い Issue・依存先の書き損ねを見直す
   release show --issue <リリース Issue>          リリース Issue の状態 (題名・マイルストーン・記録・メモ・PR) を返す
-  release plan <ファイル> --repo <owner/repo>    リリース計画の計画案から、行う書き込みの一覧を示す (示す)
-  release apply <ファイル> --repo <owner/repo>   リリース計画の計画案を GitHub に書く (実行する)
+  release plan <ファイル> --repo <owner/repo> --root <ルート>    リリース計画の計画案から、行う書き込みの一覧を示す (示す)
+  release apply <ファイル> --repo <owner/repo> --root <ルート>   リリース計画の計画案を GitHub に書く (実行する)
   release issue-plan <ファイル>                 リリース Issue の計画案から、行う書き込みの一覧を示す (示す)
   release issue-apply <ファイル>                リリース Issue の計画案を書き、承認なら題名の [DRAFT] を外す (実行する)
   release close-plan --issue <リリース Issue>    リリース Issue を閉じる前の検査をし、行う書き込みを示す (示す)
   release close --issue <リリース Issue> --notes-file <ファイル>   検査を満たせば、記録を書いてリリース Issue とマイルストーンを閉じる (実行する)
-  issues plan <ファイル> --repo <owner/repo>     計画案の節「作る Issue」から、行う書き込みの一覧を示す (示す)
-  issues create <ファイル> --repo <owner/repo> [--record-approval]   計画案の節「作る Issue」の Issue を作る (実行する)
+  issues plan <ファイル> --repo <owner/repo> --root <ルート>     計画案の節「作る Issue」から、行う書き込みの一覧を示す (示す)
+  issues create <ファイル> --repo <owner/repo> --root <ルート> [--record-approval]   計画案の節「作る Issue」の Issue を作る (実行する)
   sessions active --issue <管理 Issue>           管理セッションと、動いている作業セッションを記録のコメントから集める
-  managing plan <ファイル> --repo <owner/repo>   管理 Issue の計画案から、作業 Issue の作成と本文の書き換えを示す (示す)
-  managing apply <ファイル> --repo <owner/repo>  管理 Issue の計画案の作業 Issue を作り、本文を書き換える (実行する)
+  managing plan <ファイル> --repo <owner/repo> --root <ルート>   管理 Issue の計画案から、作業 Issue の作成と本文の書き換えを示す (示す)
+  managing apply <ファイル> --repo <owner/repo> --root <ルート>  管理 Issue の計画案の作業 Issue を作り、本文を書き換える (実行する)
   merge-plan show --issue <参照>                 管理 Issue の PR マージ計画の表を読み、表から作った図と本文の図を比べる
   close check --issue <参照> --role <種類> [--managing <管理 Issue>]   閉じる前の検査をする
   dependents plan --issue <参照>                 閉じる Issue を依存先とする Issue への書き込みを示す (示す)
@@ -60,6 +60,10 @@ from issue_practice import (bodies, checkboxes, closecheck, draft, gh, issues, m
 EXIT_OK = 0
 EXIT_UNSATISFIED = 3
 EXIT_EXTERNAL_FAILED = 4
+
+# 設定ファイルを読むサブコマンドの引数 --root の説明
+ROOT_CONFIG_HELP = ("リポジトリのルートの絶対パス (git rev-parse --show-toplevel の出力)。設定ファイル "
+                    ".claude/akm-claude-plugins/issue-practice/config.json を、ここから読む")
 
 _EXIT_CODES_HELP = """終了コード:
   0  {ok}
@@ -325,14 +329,14 @@ def cmd_release_plan(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    return _emit_status(releaseops.plan(args.file, repo))
+    return _emit_status(releaseops.plan(args.file, repo, args.root))
 
 
 def cmd_release_apply(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    return _emit_status(releaseops.apply(args.file, repo))
+    return _emit_status(releaseops.apply(args.file, repo, args.root))
 
 
 def cmd_release_issue_plan(args):
@@ -385,7 +389,7 @@ def cmd_issues_plan(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    result, _ = issues.plan(args.file, repo)
+    result, _ = issues.plan(args.file, repo, args.root)
     return _emit_issues(result)
 
 
@@ -393,7 +397,7 @@ def cmd_issues_create(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    return _emit_issues(issues.create(args.file, repo, record_approval=args.record_approval))
+    return _emit_issues(issues.create(args.file, repo, args.root, record_approval=args.record_approval))
 
 
 # --- merge-plan ---------------------------------------------------------------------------------------------------
@@ -593,14 +597,14 @@ def cmd_managing_plan(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    return _emit_status(managing.plan(args.file, repo))
+    return _emit_status(managing.plan(args.file, repo, args.root))
 
 
 def cmd_managing_apply(args):
     repo = _issues_repo(args)
     if repo is None:
         return EXIT_UNSATISFIED
-    return _emit_status(managing.apply(args.file, repo))
+    return _emit_status(managing.apply(args.file, repo, args.root))
 
 
 # --- 引数 ---------------------------------------------------------------------------------------------------------
@@ -813,26 +817,31 @@ def build_parser():
         "  plan         新しいリリース計画 Issue {number, url} (作り済みのとき)。無ければ null\n"
         "  current_plans  ラベル current の付いた計画の番号の配列\n"
         "  labels_to_create  作るラベル {name, color, description} の配列\n"
+        "  issue_types  作る Issue の分類の識別子 (plan はリリース計画 Issue、release はリリース Issue) から、設定ファイルで\n"
+        "               引いた {name, reason} への辞書。作る分類だけを持ち、リリース対象の追加では空。設定しないときは name が\n"
+        "               null で reason が理由。create-plan と create-release の type も、この name\n"
         "  actions      行う書き込み {step, action, ...} の配列 (済んだものは含まない)。step は計画の R38 の手順の番号\n"
         "               (0 はラベルの作成、7 は取りやめたリリース)。急ぎのリリースの追加では、1 が approval の記録、2 が\n"
         "               リリース Issue とマイルストーン、3 が表の書き換え、4 が plan-change の記録。リリース対象の追加では、\n"
         "               1 が approval の記録、2 がラベルを付けることと名前を変えること、3 が plan-change の記録。action は\n"
-        "               create-label・create-plan・record-approval・create-release・set-release-number・create-milestone・\n"
-        "               set-milestone-description・write-release-body・set-milestone・remove-milestone・add-label・\n"
-        "               write-plan-table・add-current・remove-current・record-current-swap・close-old-plan・copy-memo・\n"
-        "               record-cancel・close-cancelled-release・close-cancelled-milestone・record-plan-change・\n"
-        "               rename-issue・rename-milestone のどれか\n"
+        "               create-label・create-plan・set-type・record-approval・create-release・set-release-number・\n"
+        "               create-milestone・set-milestone-description・write-release-body・set-milestone・remove-milestone・\n"
+        "               add-label・write-plan-table・add-current・remove-current・record-current-swap・close-old-plan・\n"
+        "               copy-memo・record-cancel・close-cancelled-release・close-cancelled-milestone・record-plan-change・\n"
+        "               rename-issue・rename-milestone のどれか。set-type は、作り済みの Issue に Issue type を設定する\n"
         "  errors       誤り {line (計画案の行番号。行に結び付かないものは null), message} の配列\n"
         "  gh_error     gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
     p = _add(g, "plan", cmd_release_plan,
-             "リリース計画の計画案 (書式は文書 skills/release-plan/references/release-plan-issue.md) と GitHub の今の状態から、\n"
-             "行う書き込みの一覧を返す (示す)。GitHub には書き込まない。計画案の形が違えば gh を実行しない。\n"
+             "リリース計画の計画案 (書式は文書 skills/release-plan/references/release-plan-issue.md)・設定ファイル・GitHub の\n"
+             "今の状態から、行う書き込みの一覧を返す (示す)。GitHub には書き込まない。計画案の形か設定ファイルに誤りがあれば\n"
+             "gh を実行しない。\n"
              "途中で中断した状態 (ラベル current が 2 つ・古い計画が開いているなど) を読み、済んでいない書き込みだけを返す",
              release_output,
-             _exit_help("示せた", "計画案の形が違う・GitHub の状態が計画案と合わない (今の計画の本文が変わった・ラベル current の\n"
-                                  "     付いた計画が違うなど)", "gh が失敗した"))
+             _exit_help("示せた", "計画案の形が違う・設定ファイルに誤りがある・GitHub の状態が計画案と合わない (今の計画の\n"
+                                  "     本文が変わった・ラベル current の付いた計画が違うなど)", "gh が失敗した"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="リポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     p = _add(g, "apply", cmd_release_apply,
              "plan と同じ確認をし、誤りが無ければ書き込む (実行する)。途中で失敗したら、同じ計画案でやり直せる\n"
              "(作り済みの Issue とマイルストーンは作らず、済んでいない書き込みだけを行う)",
@@ -845,6 +854,7 @@ def build_parser():
                         "     分かったときも 3 (done までは書き込んだ)", "gh が失敗した (done までは書き込んだ)"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="リポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     issue_output = (
         "  draft       計画案のファイル名\n"
         "  issue       リリース Issue {number, url, title}\n"
@@ -911,32 +921,45 @@ def build_parser():
         "  draft             計画案のファイル名\n"
         "  repo              リポジトリ (owner/repo)\n"
         "  labels_to_create  作るラベル {name, color, description} の配列 (スキルが作るラベルで、リポジトリに無いもの)\n"
-        "  items             作る Issue {key, title, line, issue, actions} の配列 (計画案の順)。issue は作り済みなら\n"
-        "                    {number, url}、無ければ null。actions は行う書き込み {action, ...} の配列で、action は\n"
-        "                    create (title・milestone・labels)・set-milestone (milestone)・add-labels (labels)・\n"
-        "                    set-parent (parent)・add-blocked-by (issues) のどれか。作り済みで足りないものが無ければ空\n"
+        "  items             作る Issue {key, title, line, issue, issue_type, actions} の配列 (計画案の順)。issue は\n"
+        "                    作り済みなら {number, url}、無ければ null。issue_type は設定ファイルから引いた {name, reason} で、\n"
+        "                    設定しないときは name が null で reason が理由。actions は行う書き込み {action, ...} の配列で、\n"
+        "                    action は create (title・milestone・labels・type)・set-milestone (milestone)・add-labels (labels)・\n"
+        "                    set-type (type)・set-parent (parent)・add-blocked-by (issues) のどれか。作り済みで足りないものが\n"
+        "                    無ければ空\n"
+        "  dependents        項目「この Issue を依存先とする Issue」に書いた既にある Issue {issue, url, actions} の配列。\n"
+        "                    actions は、すべての Issue を作った後に行う書き込みで、add-blocked-by (keys。作った Issue を\n"
+        "                    blocked by に足す)・add-dependencies (keys。本文の節「依存先」に作った Issue の行を足す) のどれか\n"
         "  errors            誤り {line (計画案の行番号。行に結び付かないものは null), message} の配列\n"
         "  gh_error          gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
     p = _add(g, "plan", cmd_issues_plan,
-             "計画案 (先頭の書式と節「作る Issue」。書式は文書 references/issue-bodies.md) と GitHub の今の状態から、\n"
-             "行う書き込みの一覧を返す (示す)。GitHub には書き込まない。計画案の形が違えば gh を実行しない。\n"
+             "計画案 (先頭の書式と節「作る Issue」。書式は文書 references/issue-bodies.md)・設定ファイル・GitHub の今の状態から、\n"
+             "行う書き込みの一覧を返す (示す)。GitHub には書き込まない。計画案の形か設定ファイルに誤りがあれば gh を実行しない。\n"
              "本文の末尾に同じ created-from の行を持つ開いた Issue は作り済みとして扱い、足りない設定だけを返す",
              issues_output,
-             _exit_help("一覧を作れた", "計画案の形が違う・GitHub の状態が計画案と合わない", "gh が失敗した"))
+             _exit_help("一覧を作れた", "計画案の形が違う・設定ファイルに誤りがある・GitHub の状態が計画案と合わない",
+                        "gh が失敗した"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="Issue を作るリポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     p = _add(g, "create", cmd_issues_create,
              "plan と同じ一覧を作り、誤りが無ければ書き込む (実行する)。ラベルを作り、Issue を上から順に作って、\n"
-             "マイルストーン・ラベル・親 Issue・blocked by を設定する。途中で失敗したら、同じ計画案でやり直せる\n"
+             "マイルストーン・ラベル・Issue type・親 Issue・blocked by を設定する。すべて作った後に、既にある Issue\n"
+             "(項目「この Issue を依存先とする Issue」) の blocked by と本文の節「依存先」を書く。途中で失敗したら、同じ計画案でやり直せる\n"
              "(作り済みの Issue は作らず、足りない設定だけを行う)",
              issues_output + "\n"
              "  done              行った書き込み {key, action, url} の配列 (action は create-label・record-approval と\n"
-             "                    actions の action)。gh が失敗したときは、失敗する前までのもの\n"
+             "                    actions の action)。既にある Issue への書き込みは key が null で、url が既にある Issue\n"
+             "                    (add-blocked-by は issue に作った Issue)。gh が失敗したときと、既にある Issue の本文が\n"
+             "                    示した後に変わったと分かったときは、中断する前までのもの\n"
              "  issues            作った (か作り済みの) Issue {key, url} の配列",
-             _exit_help("すべて書き込んだ", "計画案の形が違う・GitHub の状態が計画案と合わない (何も書き込まない)",
+             _exit_help("すべて書き込んだ",
+                        "計画案の形が違う・設定ファイルに誤りがある・GitHub の状態が計画案と合わない (何も書き込まない)。\n"
+                        "     既にある Issue の本文が示した後に変わったと、Issue を作った後に分かったときも 3 (done までは書き込んだ)",
                         "gh が失敗した (done までは書き込んだ)"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="Issue を作るリポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     p.add_argument("--record-approval", action="store_true",
                    help="Issue ごとに、記録のコメント approval (draft=<計画案のファイル名>) が無ければ書く")
 
@@ -1054,7 +1077,8 @@ def build_parser():
         "  target      計画する Issue {issue, url, kind (管理 Issue・自己管理 Issue)}\n"
         "  body_state  計画する Issue の本文の状態。pending (これから書く)・applied (書き込み済み)・changed (計画案を\n"
         "              作ったときから変わった)\n"
-        "  issues      作業 Issue の書き込み {labels_to_create, items} (issues plan と同じ形)。作業 Issue を作らなければ null\n"
+        "  issues      作業 Issue の書き込み {labels_to_create, items, dependents} (issues plan と同じ形)。作業 Issue を\n"
+        "              作らなければ null\n"
         "  merge_plan  {settings, rows, content}。content は本文のマーク merge-plan の中に書く中身 (作業 Issue を作る前は、\n"
         "              キーと <番号> のまま)\n"
         "  closing_conditions  本文の節「クローズ条件」に書く中身\n"
@@ -1069,6 +1093,7 @@ def build_parser():
                                   "     マイルストーンが違う・GitHub の状態が計画案と合わない", "gh が失敗した"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="作業 Issue を作るリポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
     p = _add(g, "apply", cmd_managing_apply,
              "plan と同じ確認をし、誤りが無ければ書き込む (実行する)。作業 Issue を作り (作業 Issue ごとに approval の記録も書く)、\n"
              "表のキーを作った Issue の番号に置き換えて、計画する Issue の本文の節「クローズ条件」と「PR マージ計画」を書き換え、\n"
@@ -1083,6 +1108,7 @@ def build_parser():
                         "gh が失敗した (done までは書き込んだ)"))
     p.add_argument("file", help="計画案のファイルのパス")
     p.add_argument("--repo", required=True, help="作業 Issue を作るリポジトリ (owner/repo)。#番号 の参照もこのリポジトリで解決する")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
 
     g = groups.add_parser("merge-plan", help="管理 Issue の PR マージ計画を読む・書く").add_subparsers(
         dest="command", required=True)

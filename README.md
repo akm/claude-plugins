@@ -15,7 +15,7 @@ akm のチーム共有 Claude Code プラグイン集 (マーケットプレイ�
 | [work-log-gh-comment](work-log-gh-comment/README.md) | 実行したコマンドと出力を、機密を伏せたうえで省略せずに GitHub の Issue / PR へ記録する |
 | [wording-guard](wording-guard/README.md) | これから外へ出す日本語の文章の不自然な表現を、リポジトリの規約が定める原則に照らして見つけ、種類ごとに広げて直す。言い換えを決めた語を用語ファイルに記録し、textlint と hook で検出できる |
 | [session-handoff](session-handoff/README.md) | セッションの引き継ぎ文を GitHub の PR / Issue のコメントかローカルファイルに書き出し、新しいセッションでそれを読んで再開する (モデルの使い分けや、compact せずに作業を継続したいときに使う) |
-| [issue-practice](issue-practice/README.md) | GitHub の Issue の使い方 (リリースの計画と記録・管理 Issue と作業 Issue の分担・PR との対応・クローズ条件・後で行う作業の切り出し) に従って Issue を扱う |
+| [issue-practice](issue-practice/README.md) | GitHub の Issue の使い方 (Issue の分類と本文の形・リリースの計画と記録・管理 Issue と作業 Issue の分担・PR との対応・クローズ条件・後で行う作業の切り出し) に従って Issue を扱う |
 | [slide-deck](slide-deck/README.md) | 図を中心にした説明資料を、構成案から PowerPoint のファイルと Google スライドの両方に作り、内容が変わったスライドだけを直す。構成案・PowerPoint のファイル・Google スライドの 3 つのフェーズのスキルと、TypeScript と Python のツールを同梱する (Node.js 24 以上と uv が必要。Google スライドには、Claude のデスクトップアプリの Google スライドのコネクタが必要) |
 | [gh-notification-dispatch](gh-notification-dispatch/README.md) | GitHub の通知から PR のレビューの依頼とマージを判定し、(リポジトリ, 種類) で登録した Claude Desktop のセッションへ届ける。配信のセッションが 10 分ごとに取得し、Claude Desktop を再起動した後は 1 つの手順で再開する |
 | [disk-usage-triage](disk-usage-triage/README.md) | ディスクの空きが足りないときに、設定したディレクトリの容量の大きい項目を、消してよいかの判定と一緒に一覧で示し、選んだ項目から削除のシェルスクリプトを作り、実行した後に空いた量を比べる。削除は利用者が端末で実行する |

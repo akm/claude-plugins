@@ -21,6 +21,10 @@
 新しい計画を作らずに、今の計画に approval の記録を書き、手順 2 を行って今の計画の本文の表を書き換え、plan-change の
 記録を書く。
 
+新しいリリース計画 Issue には分類「計画」、リリース Issue には分類「リリース」の Issue type を、設定ファイル (モジュール
+`issue_practice.config`) の対応で、作るときに設定する。作り済みの Issue に Issue type が無ければ設定し、別の Issue type
+があれば上書きせずに誤りにする (モジュール `issue_practice.issues` の Issue の作成と同じ。#344)。
+
 関数は、結果の辞書を返す。例外は送出しない (計画案のファイルを開けないときの OSError を除く)。
 """
 
@@ -28,7 +32,8 @@ import datetime
 import os
 import re
 
-from issue_practice import bodies, checkboxes, closecheck, draft, gh, issues, records, refs, releaseplan
+from issue_practice import (bodies, categories, checkboxes, closecheck, config, draft, gh, issues, records, refs,
+                            releaseplan)
 
 PLAN_SECTIONS = ("対象", "リリースの順番", "Issue の入れ先", "取りやめるリリース")
 ADD_TARGET_SECTIONS = ("対象",)  # 種類「リリース対象の追加」の計画案の節
@@ -42,6 +47,8 @@ UNDECIDED = "未定"
 EXCLUDED = "入れない"
 NONE_VALUE = "なし"
 PLAN_KEY = "plan"  # 新しいリリース計画 Issue の created-from の行のキー。リリース Issue のキーには使えない
+PLAN_CATEGORY = "plan"  # リリース計画 Issue の分類 (分類「計画」) の識別子
+RELEASE_CATEGORY = "release"  # リリース Issue の分類 (分類「リリース」) の識別子
 
 MILESTONE_LINE = "- リリースマイルストーン: "
 PENDING_MILESTONE = "まだ無い"
@@ -401,6 +408,15 @@ def _issue_url_from(result):
     return made
 
 
+def _type_args(name):
+    """Issue を作るときに Issue type を設定する、gh issue create の引数。name が None なら設定しない。
+
+    --type の設定に失敗すると、終了コードが 1 でも Issue は作られている (固定データの README)。そのときは done に残らないが、
+    やり直しで created-from の行から作り済みの Issue として見つかり、Issue type だけを設定する (#344)。
+    """
+    return ["--type", name] if name is not None else []
+
+
 def _observe(parsed, repo):
     """計画案に関わる GitHub の今の状態を読む。返り値は状態の辞書。gh が失敗したら _GhFailed を送出する。"""
     file_name, target = parsed["file_name"], parsed["target"]
@@ -569,6 +585,45 @@ def _new_release(row, state, file_name, target, errors):
     return out
 
 
+def _observe_issue_types(parsed, state, repo, loaded):
+    """この計画案で作る Issue の分類の Issue type を設定 loaded から引き、リポジトリで使えるかと、作り済みの Issue の今の
+    Issue type を読む (#344)。gh が失敗したら _GhFailed を送出する。
+
+    状態の issue_types は、分類の識別子から {"name", "reason"} への辞書で、作る Issue の分類 (種類「新しい計画」なら
+    「計画」、表にキーの行があれば「リリース」) だけを持つ。設定しないときは name が None で reason が理由。設定する
+    Issue type があるときだけ、リポジトリで使える Issue type と、作り済みの Issue (新しい計画と、キーの行のリリース Issue)
+    の今の Issue type を読み、Issue の辞書の issue_type に入れる。
+    """
+    errors = state["errors"]
+    wanted = ([PLAN_CATEGORY] if parsed["kind"] == NEW_PLAN else []) + \
+        ([RELEASE_CATEGORY] if any(row["key"] for row in parsed["rows"]) else [])
+    types = {}
+    for ident in wanted:
+        name, reason = config.issue_type(loaded, ident)
+        types[ident] = {"name": name, "reason": reason}
+    state["issue_types"] = types
+    if all(t["name"] is None for t in types.values()):
+        return
+    usable = _need(issues.fetch_issue_types(repo))
+    for ident, t in types.items():
+        if t["name"] is not None and t["name"] not in usable:
+            errors.append({"line": None, "message": f"分類「{dict(categories.CATEGORIES)[ident]}」の Issue type {t['name']!r} が、"
+                                                    "リポジトリで使えない (無いか、有効ではない)"})
+
+    def read_now(issue, name, line, what):
+        if issue is None or name is None:
+            return
+        issue["issue_type"] = _need(issues.fetch_relations(issue["url"]))["issue_type"]
+        if issue["issue_type"] is not None and issue["issue_type"] != name:
+            errors.append({"line": line, "message": f"作り済みの{what} {issue['url']} に別の Issue type "
+                                                    f"{issue['issue_type']!r} が設定されている (上書きしない)"})
+
+    read_now(state["plan"], types.get(PLAN_CATEGORY, {}).get("name"), None, "リリース計画 Issue")
+    for row in parsed["rows"]:
+        if row["key"]:
+            read_now(state["releases"][row["key"]]["issue"], types[RELEASE_CATEGORY]["name"], row["line"], "リリース Issue")
+
+
 def _check_plans(parsed, state, errors, repo):
     """ラベル current の付いた計画と、今の計画・新しい計画の状態が、手順のどこかで止まった状態として説明できるか。"""
     numbers = set(state["current_plans"])
@@ -648,6 +703,8 @@ def _write(parsed, state, repo, writer):
     """手順を順に行う (writer.dry なら一覧を作るだけ)。返り値は {"plan", "releases"} (作った・見つけた Issue)。"""
     file_name, target, kind = parsed["file_name"], parsed["target"], parsed["kind"]
     labels = [releaseplan.TARGET_LABEL_PREFIX + target] if target else []
+    plan_type = state["issue_types"].get(PLAN_CATEGORY, {}).get("name")
+    release_type = state["issue_types"].get(RELEASE_CATEGORY, {}).get("name")
     for label in _labels_to_create(parsed, state):
         writer.act(0, "create-label", lambda label=label: gh.run(
             ["label", "create", label["name"], "-R", repo, "--color", label["color"], "--description", label["description"]],
@@ -661,11 +718,15 @@ def _write(parsed, state, repo, writer):
             args = ["issue", "create", "-R", repo, "--title", title, "--body-file", "-"]
             for label in labels:
                 args += ["--label", label]
-            result = writer.act(1, "create-plan", lambda: gh.run(args, mutation=True, stdin=body), title=title, labels=labels)
+            args += _type_args(plan_type)
+            result = writer.act(1, "create-plan", lambda: gh.run(args, mutation=True, stdin=body), title=title, labels=labels,
+                                type=plan_type)
             if result is not None:
                 made = _issue_url_from(result)
                 plan = {"number": made["number"], "url": made["url"], "ref": made, "body": body, "records": None}
                 writer.done[-1]["url"] = made["url"]
+        elif plan_type is not None and plan["issue_type"] is None:
+            writer.act(1, "set-type", lambda: _edit(plan["url"], "--type", plan_type), url=plan["url"], type=plan_type)
         holder = plan
         approval_text = APPROVAL_NEW
     else:
@@ -687,7 +748,7 @@ def _write(parsed, state, repo, writer):
                                    "milestone": (release["milestone"] or {}).get("title"),
                                    "milestone_url": (release["milestone"] or {}).get("html_url")}
         else:
-            made[row["key"]] = _write_release(row, state["releases"][row["key"]], parsed, repo, writer, labels)
+            made[row["key"]] = _write_release(row, state["releases"][row["key"]], parsed, repo, writer, labels, release_type)
     made_releases = [made[row["key"]] for row in parsed["rows"] if row["key"]]
     for dest in parsed["dests"]:
         issue = state["dests"][dest["number"]]
@@ -749,8 +810,9 @@ def _write(parsed, state, repo, writer):
     return {"plan": {"number": new_number, "url": holder_url}, "releases": made_releases}
 
 
-def _write_release(row, release, parsed, repo, writer, labels):
-    """キーの行のリリース Issue を作り、番号を題名に書き足し、マイルストーンを作り、本文にマイルストーンの URL を書く。"""
+def _write_release(row, release, parsed, repo, writer, labels, type_name):
+    """キーの行のリリース Issue を作り (type_name が None でなければ Issue type も設定する)、番号を題名に書き足し、
+    マイルストーンを作り、本文にマイルストーンの URL を書く。"""
     file_name, target = parsed["file_name"], parsed["target"]
     created_from = issues.created_from_line(file_name, row["key"])
     initial_body = RELEASE_BODY.format(milestone=PENDING_MILESTONE, created_from=created_from)
@@ -760,11 +822,15 @@ def _write_release(row, release, parsed, repo, writer, labels):
         args = ["issue", "create", "-R", repo, "--title", title, "--body-file", "-"]
         for label in labels:
             args += ["--label", label]
-        result = writer.act(2, "create-release", lambda: gh.run(args, mutation=True, stdin=initial_body), key=row["key"], title=title)
+        args += _type_args(type_name)
+        result = writer.act(2, "create-release", lambda: gh.run(args, mutation=True, stdin=initial_body), key=row["key"], title=title,
+                            type=type_name)
         if result is not None:
             made = _issue_url_from(result)
             issue = {"number": made["number"], "url": made["url"], "title": title, "body": initial_body}
             writer.done[-1]["url"] = made["url"]
+    elif type_name is not None and issue["issue_type"] is None:
+        writer.act(2, "set-type", lambda: _edit(issue["url"], "--type", type_name), key=row["key"], url=issue["url"], type=type_name)
     number = issue["number"] if issue else None
     url = issue["url"] if issue else None
     final_title = releaseplan.release_title(number or f"<{row['key']} の番号>", row["subject"], target)
@@ -1050,12 +1116,14 @@ def _write_add_target(parsed, state, repo, writer):
 def _plan_result(parsed, repo):
     return {"status": "ok", "draft": parsed["file_name"], "repo": repo, "kind": parsed["kind"], "target": parsed["target"],
             "existing_target": parsed["existing_target"], "current": None, "plan": None, "current_plans": [],
-            "labels_to_create": [], "actions": [], "errors": list(parsed["errors"])}
+            "labels_to_create": [], "issue_types": {}, "actions": [], "errors": list(parsed["errors"])}
 
 
-def _run(path, repo, dry):
+def _run(path, repo, root, dry):
     parsed = read_plan(path, repo)
+    loaded = config.load(root)
     result = _plan_result(parsed, repo)
+    result["errors"] += [{"line": None, "message": e} for e in loaded.get("errors", [])]
     if not dry:
         result["done"] = []
     if result["errors"]:
@@ -1064,6 +1132,9 @@ def _run(path, repo, dry):
     observe, write = (_observe_add_target, _write_add_target) if parsed["kind"] == ADD_TARGET else (_observe, _write)
     try:
         state = observe(parsed, repo)
+        if parsed["kind"] != ADD_TARGET:
+            _observe_issue_types(parsed, state, repo, loaded)
+            result["issue_types"] = state["issue_types"]
         result["current"] = {"number": state["current"]["number"], "url": state["current"]["url"]} if state["current"] else None
         result["plan"] = {"number": state["plan"]["number"], "url": state["plan"]["url"]} if state.get("plan") else None
         result["current_plans"] = sorted(state["current_plans"])
@@ -1092,22 +1163,24 @@ def _run(path, repo, dry):
     return result
 
 
-def plan(path, repo):
-    """「示す」。計画案と GitHub の今の状態から、行う書き込みの一覧を返す。GitHub には書き込まない。
+def plan(path, repo, root):
+    """「示す」。計画案・設定ファイル・GitHub の今の状態から、行う書き込みの一覧を返す。GitHub には書き込まない。
+    root はリポジトリのルートで、設定ファイルを読む。計画案の形か設定ファイルに誤りがあれば、gh を実行しない。
 
     返り値は {"status", "draft", "repo", "kind", "target", "current" (今の計画 {number, url} か None), "plan" (作り済みの
     新しい計画 {number, url} か None), "current_plans" (ラベル current の付いた計画の番号の配列), "labels_to_create",
-    "actions" ({"step", "action", ...} の配列), "errors"}。
+    "issue_types" (作る Issue の分類の識別子から {"name", "reason"} への辞書。_observe_issue_types), "actions"
+    ({"step", "action", ...} の配列), "errors"}。
     """
-    return _run(path, repo, dry=True)
+    return _run(path, repo, root, dry=True)
 
 
-def apply(path, repo):
+def apply(path, repo, root):
     """「実行する」。plan と同じ確認をし、誤りが無ければ書き込む。返り値は plan の辞書に {"done", "releases"} を足したもの。
 
     gh が失敗したら、そこで止めて status を gh_failed にし、それまでの書き込みを done に入れる。
     """
-    return _run(path, repo, dry=False)
+    return _run(path, repo, root, dry=False)
 
 
 # --- 見直し (R8・R37・R50) とリリース Issue の状態 -------------------------------------------------------------
