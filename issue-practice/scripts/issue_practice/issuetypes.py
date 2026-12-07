@@ -1,8 +1,8 @@
 """既にある Issue に Issue type を付ける (スキル issue-type-apply と、サブコマンドのグループ issue-types)。
 
 スキル issue-type-apply は、開いている Issue のうち Issue type の無いものを対象にし、Issue type の無い Issue にだけ付ける
-(#344 の 3 つ目の PR の計画で決めたこと)。このモジュールは、開いている Issue を Issue type と一緒に読むことと、
-計画案の節「Issue type を付ける Issue」の表を読むことを扱う。
+(#344 の 3 つ目の PR の計画で決めたこと)。このモジュールは、開いている Issue を Issue type と一緒に読むこと、
+計画案の節「Issue type を付ける Issue」の表を読むこと、表の Issue に Issue type を付けること (示すと実行する) を扱う。
 
 節「Issue type を付ける Issue」の書式の SSOT は、文書 `issue-practice/skills/issue-type-apply/references/plan-format.md` と
 このモジュール。
@@ -11,7 +11,7 @@
 import os
 import re
 
-from issue_practice import bodies, categories, draft, gh
+from issue_practice import bodies, categories, config, draft, gh, issues
 
 # 一覧で読む Issue の数の上限 (gh issue list の --limit)。読めた件数がこれと同じなら、すべては読めていない可能性がある
 LIST_LIMIT = 1000
@@ -159,3 +159,80 @@ def read(path):
     errors += table["errors"]
     errors.sort(key=lambda e: (e["line"] is not None, e["line"] or 0))
     return {"file_name": name, "rows": table["rows"], "errors": errors}
+
+
+def plan(path, repo, root):
+    """「示す」。計画案 path の表・設定ファイル (リポジトリのルート root から読む)・リポジトリで使える Issue type・
+    開いている Issue を読み、表の Issue ごとに、付ける Issue type と行う書き込みを返す。GitHub には書き込まない。
+
+    返り値は {"status": "ok" | "unsatisfied" | "gh_failed", "draft", "repo", "items", "errors"} (gh_failed では
+    "gh_error" も持つ)。items の要素は {"number", "url", "title", "line", "category", "issue_type", "current", "actions"}。
+    issue_type は設定ファイルから引いた、付ける Issue type。current は今の Issue type (無ければ None)。url・title・current は、
+    開いている Issue の一覧に無ければ None。actions は {"action": "set-type", "type"} の配列で、既に目的の Issue type なら空。
+    計画案の形か設定ファイルに誤りがあるか、設定ファイル (かキー issue_types) が無ければ、gh を実行しない。
+    """
+    parsed = read(path)
+    loaded = config.load(root)
+    errors = parsed["errors"] + [{"line": None, "message": e} for e in loaded.get("errors", [])]
+    targets = {}
+    if "errors" not in loaded and loaded["unconfigured"] is not None:
+        errors.append({"line": None, "message": f"{loaded['unconfigured']} (付ける Issue type は、設定ファイルのキー "
+                                                "issue_types の、分類との対応で決める)"})
+    elif "errors" not in loaded:
+        for row in parsed["rows"]:
+            name, reason = config.issue_type(loaded, row["category"])
+            if name is None:
+                errors.append({"line": row["line"], "message": f"#{row['number']}: {reason}"})
+            else:
+                targets[row["number"]] = name
+    errors.sort(key=lambda e: (e["line"] is not None, e["line"] or 0))
+    out = {"draft": parsed["file_name"], "repo": repo, "items": [], "errors": errors}
+    if errors:
+        return {**out, "status": "unsatisfied"}
+    usable, failure = issues.fetch_issue_types(repo)
+    if failure:
+        return {**out, "status": "gh_failed", "gh_error": failure}
+    found, failure = fetch_open(repo)
+    if failure:
+        return {**out, "status": "gh_failed", "gh_error": failure}
+    by_number = {i["number"]: i for i in found}
+    for row in parsed["rows"]:
+        type_name, issue = targets[row["number"]], by_number.get(row["number"])
+        item = {"number": row["number"], "url": issue["url"] if issue else None, "title": issue["title"] if issue else None,
+                "line": row["line"], "category": row["category"], "issue_type": type_name,
+                "current": issue["issue_type"] if issue else None, "actions": []}
+        out["items"].append(item)
+        problems = []
+        if type_name not in usable:
+            problems.append(f"分類「{dict(categories.CATEGORIES)[row['category']]}」の Issue type {type_name!r} が、"
+                            "リポジトリで使えない (無いか、有効ではない)")
+        if issue is None:
+            problems.append("開いている Issue の一覧に無い (閉じているか、無いか、PR)")
+        elif issue["issue_type"] is not None and issue["issue_type"] != type_name:
+            problems.append(f"別の Issue type {issue['issue_type']!r} が付いている (上書きしない。分類を変えるときは、"
+                            "文書 issue-categories.md の節「分類を変えるとき」に従う)")
+        errors.extend({"line": row["line"], "message": f"#{row['number']}: {problem}"} for problem in problems)
+        if not problems and issue["issue_type"] is None:
+            item["actions"].append({"action": "set-type", "type": type_name})
+    return {**out, "status": "unsatisfied" if errors else "ok"}
+
+
+def apply(path, repo, root):
+    """「実行する」。plan と同じ一覧を作り、誤りが無ければ、表の上から順に `gh issue edit <URL> --type <名前>` で
+    Issue type を付ける。既に目的の Issue type が付いている Issue には何もしない (やり直せる)。記録のコメントは書かない。
+
+    返り値は plan の辞書に done ({"number", "url", "action", "type"} の配列) を足したもの。gh が失敗したら、残りの
+    Issue には付けずに中断し、status を gh_failed にして、それまでに付けた Issue を done に入れる。
+    """
+    result = plan(path, repo, root)
+    result["done"] = []
+    if result["status"] != "ok":
+        return result
+    for item in result["items"]:
+        for action in item["actions"]:
+            r = gh.run(["issue", "edit", item["url"], "--type", action["type"]], mutation=True)
+            if gh.failed(r):
+                return {**result, "status": "gh_failed", "gh_error": r}
+            result["done"].append({"number": item["number"], "url": item["url"], "action": action["action"],
+                                   "type": action["type"]})
+    return result

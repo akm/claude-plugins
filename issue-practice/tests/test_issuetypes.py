@@ -6,6 +6,7 @@ Issue type の付いた Issue・付いていない Issue・閉じた Issue・PR 
 (ファイル `issue-practice/tests/fakegithub.py`) で確認する。計画案の節「Issue type を付ける Issue」は、文字列と一時ファイルで確認する。
 """
 
+import json
 import os
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ from unittest import mock
 from fakegh_case import FakeGhCase, fixture_json
 from fakegithub import FakeGitHub
 
-from issue_practice import categories, gh, issuetypes  # noqa: E402
+from issue_practice import categories, config, gh, issuetypes  # noqa: E402
 
 SANDBOX2 = "akm/issue-practice-sandbox2"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -231,6 +232,182 @@ class DocTest(unittest.TestCase):
         self.assertIn(f"\n## {issuetypes.SECTION_TITLE}\n", example)
         columns = doc.split("| 列 | 書くこと | スクリプトが読むか |\n| --- | --- | --- |\n")[1].split("\n\n")[0]
         self.assertEqual(tuple(line.split("|")[1].strip() for line in columns.splitlines()), issuetypes.HEADER)
+
+
+DRAFT_NAME = "20261207-1200-issue-type-apply-open.md"
+ISSUE_TYPES = {"problem": "Problem", "request": "Request", "release": "Release"}
+
+
+def write_config(root, issue_types=ISSUE_TYPES, text=None):
+    path = config.config_path(root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text if text is not None else json.dumps({"issue_types": issue_types}))
+
+
+def write_plan(root, rows):
+    """表の行 ((番号, 分類の名前) の配列) から計画案を書き、パスを返す。表の行は 11 行目から。"""
+    table = "".join(f"| #{number} | 題 | {name} | 項目 |\n" for number, name in rows)
+    path = os.path.join(root, DRAFT_NAME)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(f"# 計画案: x\n\n## 元にした Issue\n\n- なし\n\n## {issuetypes.SECTION_TITLE}\n\n"
+                f"| {' | '.join(issuetypes.HEADER)} |\n| --- | --- | --- | --- |\n{table}")
+    return path
+
+
+class PlanApplyTest(unittest.TestCase):
+    """示すと実行する (関数 plan・apply)。状態を持つ偽の GitHub で、付けた後の状態を再度読み込んで確認する。"""
+
+    def setUp(self):
+        self.gh = FakeGitHub("o/r")
+        self.gh.issue_types = {"Problem": True, "Request": True, "Release": True, "Bug": True}
+        patcher = mock.patch.object(gh, "run", self.gh.run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        write_config(self.root)
+
+    def edits(self):
+        return [c["args"] for c in self.gh.calls if c["args"][:2] == ["issue", "edit"]]
+
+    def test_plan_shows_set_type_only_for_untyped(self):
+        untyped = self.gh.add_issue("付いていない")
+        typed = self.gh.add_issue("付いている")
+        self.gh.issues[typed]["issue_type"] = "Request"
+        result = issuetypes.plan(write_plan(self.root, [(untyped, "問題"), (typed, "要望")]), "o/r", self.root)
+        self.assertEqual((result["status"], result["errors"]), ("ok", []))
+        self.assertEqual([(i["number"], i["issue_type"], i["current"], i["actions"]) for i in result["items"]],
+                         [(untyped, "Problem", None, [{"action": "set-type", "type": "Problem"}]),
+                          (typed, "Request", "Request", [])], "既に目的の Issue type なら何もしない")
+        self.assertEqual(result["items"][0]["url"], self.gh.url(untyped))
+        self.assertEqual(self.edits(), [], "示すときは書き込まない")
+
+    def test_apply_sets_type_and_can_be_repeated(self):
+        first, second = self.gh.add_issue("一つ目"), self.gh.add_issue("二つ目")
+        path = write_plan(self.root, [(second, "リリース"), (first, "問題")])
+        result = issuetypes.apply(path, "o/r", self.root)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual([(d["number"], d["type"]) for d in result["done"]], [(second, "Release"), (first, "Problem")],
+                         "表の上から順に付ける")
+        self.assertEqual((self.gh.issues[first]["issue_type"], self.gh.issues[second]["issue_type"]), ("Problem", "Release"))
+        self.gh.calls.clear()
+        again = issuetypes.apply(path, "o/r", self.root)
+        self.assertEqual((again["status"], again["done"]), ("ok", []))
+        self.assertEqual(self.edits(), [])
+        self.assertFalse(any(c["args"][:2] == ["issue", "comment"] for c in self.gh.calls), "記録のコメントは書かない")
+
+    def test_other_type_and_not_open_are_errors(self):
+        typed, untyped = self.gh.add_issue("別の Issue type"), self.gh.add_issue("付いていない")
+        self.gh.issues[typed]["issue_type"] = "Bug"
+        closed = self.gh.add_issue("閉じた", state="CLOSED")
+        pr = self.gh.add_pr()
+        path = write_plan(self.root, [(untyped, "問題"), (typed, "問題"), (closed, "問題"), (pr, "問題"), (99, "問題")])
+        result = issuetypes.apply(path, "o/r", self.root)
+        self.assertEqual(result["status"], "unsatisfied")
+        self.assertEqual([e["line"] for e in result["errors"]], [12, 13, 14, 15])
+        self.assertIn("別の Issue type 'Bug' が付いている (上書きしない", result["errors"][0]["message"])
+        for error in result["errors"][1:]:
+            self.assertIn("開いている Issue の一覧に無い", error["message"])
+        self.assertEqual((self.edits(), result["done"]), ([], []), "誤りがあれば何も書き込まない")
+        self.assertEqual(self.gh.issues[typed]["issue_type"], "Bug")
+
+    def test_unusable_issue_type_is_error(self):
+        self.gh.issue_types["Problem"] = False
+        number = self.gh.add_issue("付いていない")
+        result = issuetypes.apply(write_plan(self.root, [(number, "問題")]), "o/r", self.root)
+        self.assertEqual([(e["line"], "リポジトリで使えない" in e["message"]) for e in result["errors"]], [(11, True)])
+        self.assertEqual(self.edits(), [])
+
+    def test_config_problems_are_errors_without_gh(self):
+        number = self.gh.add_issue("付いていない")
+        cases = [
+            ("設定ファイルが無い", None, [None], "が無い (付ける Issue type は"),
+            ("キー issue_types が無い", "{}", [None], "キー issue_types が無い"),
+            ("JSON ではない", "{", [None], "JSON として読めない"),
+            ("分類の対応が無い", json.dumps({"issue_types": {"request": "Request"}}), [11], "分類「問題」(problem) が無い"),
+        ]
+        for name, text, lines, message in cases:
+            with self.subTest(name=name):
+                os.remove(config.config_path(self.root))
+                if text is not None:
+                    write_config(self.root, text=text)
+                self.gh.calls.clear()
+                result = issuetypes.apply(write_plan(self.root, [(number, "問題")]), "o/r", self.root)
+                self.assertEqual(result["status"], "unsatisfied")
+                self.assertEqual([e["line"] for e in result["errors"]], lines)
+                self.assertIn(message, result["errors"][0]["message"])
+                self.assertEqual(self.gh.calls, [], "gh を実行しない")
+                write_config(self.root)
+
+    def test_malformed_plan_is_error_without_gh(self):
+        number = self.gh.add_issue("付いていない")
+        result = issuetypes.apply(write_plan(self.root, [(number, "不具合")]), "o/r", self.root)
+        self.assertEqual([e["line"] for e in result["errors"]], [11])
+        self.assertEqual(self.gh.calls, [])
+
+    def test_gh_failure_stops_and_retry_sets_the_rest(self):
+        first, second, third = (self.gh.add_issue(t) for t in ("一つ目", "二つ目", "三つ目"))
+        path = write_plan(self.root, [(first, "問題"), (second, "問題"), (third, "要望")])
+        self.gh.fail_when = lambda args: args[:3] == ["issue", "edit", self.gh.url(second)]
+        result = issuetypes.apply(path, "o/r", self.root)
+        self.assertEqual(result["status"], "gh_failed")
+        self.assertEqual([d["number"] for d in result["done"]], [first], "失敗した Issue の前までを返す")
+        self.assertEqual([self.gh.issues[n]["issue_type"] for n in (first, second, third)], ["Problem", None, None],
+                         "残りの Issue には付けない")
+        again = issuetypes.apply(path, "o/r", self.root)
+        self.assertEqual((again["status"], [d["number"] for d in again["done"]]), ("ok", [second, third]))
+
+
+class PlanApplyCliTest(FakeGhCase):
+    """サブコマンド issue-types plan・apply の出力と終了コード。"""
+
+    def setUp(self):
+        super().setUp()
+        write_config(self.root)
+        self.number = fixture_json("sandbox2-issue-list-open-types")[0]["number"]
+        self.path = write_plan(self.root, [(self.number, "問題")])
+
+    def github(self, edit=None):
+        types = [{"name": n, "isEnabled": True} for n in ISSUE_TYPES.values()]
+        entries = [{"prefix": ["api", "graphql"], "substring": "RepositoryIssueTypes",
+                    "stdout": {"data": {"repository": {"issueTypes": {"totalCount": len(types), "nodes": types}}}}},
+                   {"prefix": ["issue", "list"], "stdout": {"fixture": "sandbox2-issue-list-open-types"}}]
+        self.responses(entries + ([{"prefix": ["issue", "edit"], **edit}] if edit else []))
+
+    def test_plan(self):
+        self.github()
+        code, out, _ = self.cli("issue-types", "plan", self.path, "--repo", SANDBOX2, "--root", self.root)
+        self.assertEqual(code, 0)
+        self.assertEqual((out["draft"], out["errors"]), (DRAFT_NAME, []))
+        self.assertEqual(out["items"][0]["actions"], [{"action": "set-type", "type": "Problem"}])
+        self.assertFalse(any(args[:2] == ["issue", "edit"] for args in self.recorded()))
+
+    def test_apply(self):
+        self.github(edit={"stdout": ""})
+        code, out, _ = self.cli("issue-types", "apply", self.path, "--repo", SANDBOX2, "--root", self.root)
+        self.assertEqual(code, 0)
+        url = f"https://github.com/{SANDBOX2}/issues/{self.number}"
+        self.assertEqual(out["done"], [{"number": self.number, "url": url, "action": "set-type", "type": "Problem"}])
+        self.assertEqual(self.recorded()[-1], ["issue", "edit", url, "--type", "Problem"])
+
+    def test_apply_gh_failure(self):
+        self.github(edit={"exit": 1, "stderr": "HTTP 502: Bad Gateway"})
+        code, out, _ = self.cli("issue-types", "apply", self.path, "--repo", SANDBOX2, "--root", self.root)
+        self.assertEqual(code, 4)
+        self.assertEqual((out["done"], out["gh_error"]["args"][:2]), ([], ["issue", "edit"]))
+
+    def test_unsatisfied_without_gh(self):
+        os.remove(config.config_path(self.root))
+        for command in ("plan", "apply"):
+            with self.subTest(command=command):
+                code, out, _ = self.cli("issue-types", command, self.path, "--repo", SANDBOX2, "--root", self.root)
+                self.assertEqual(code, 3)
+                self.assertTrue(out["errors"])
+        code, out, _ = self.cli("issue-types", "plan", self.path, "--repo", "not-a-repo", "--root", self.root)
+        self.assertEqual(code, 3)
+        self.assertEqual(self.recorded(), [], "gh を実行しない")
 
 
 if __name__ == "__main__":

@@ -30,6 +30,8 @@
   issues plan <ファイル> --repo <owner/repo> --root <ルート>     計画案の節「作る Issue」から、行う書き込みの一覧を示す (示す)
   issues create <ファイル> --repo <owner/repo> --root <ルート> [--record-approval]   計画案の節「作る Issue」の Issue を作る (実行する)
   issue-types list --repo <owner/repo>           開いている Issue を Issue type と一緒に読む
+  issue-types plan <ファイル> --repo <owner/repo> --root <ルート>    計画案の Issue に付ける Issue type を示す (示す)
+  issue-types apply <ファイル> --repo <owner/repo> --root <ルート>   計画案の Issue に Issue type を付ける (実行する)
   sessions active --issue <管理 Issue>           管理セッションと、動いている作業セッションを記録のコメントから集める
   managing plan <ファイル> --repo <owner/repo> --root <ルート>   管理 Issue の計画案から、作業 Issue の作成と本文の書き換えを示す (示す)
   managing apply <ファイル> --repo <owner/repo> --root <ルート>  管理 Issue の計画案の作業 Issue を作り、本文を書き換える (実行する)
@@ -414,6 +416,20 @@ def cmd_issue_types_list(args):
         return EXIT_EXTERNAL_FAILED
     _emit({"repo": repo["repo_key"], **listed, "errors": []})
     return EXIT_OK
+
+
+def cmd_issue_types_plan(args):
+    repo = _issues_repo(args)
+    if repo is None:
+        return EXIT_UNSATISFIED
+    return _emit_issues(issuetypes.plan(args.file, repo, args.root))
+
+
+def cmd_issue_types_apply(args):
+    repo = _issues_repo(args)
+    if repo is None:
+        return EXIT_UNSATISFIED
+    return _emit_issues(issuetypes.apply(args.file, repo, args.root))
 
 
 # --- merge-plan ---------------------------------------------------------------------------------------------------
@@ -1029,6 +1045,37 @@ def build_parser():
              "  gh_error  gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
              _exit_help("読めた", "--repo の形が違う", "gh が失敗した (すべては読めていない可能性があるときも)"))
     p.add_argument("--repo", required=True, help="リポジトリ (owner/repo)")
+    types_output = (
+        "  draft     計画案のファイル名\n"
+        "  repo      リポジトリ (owner/repo)\n"
+        "  items     表の Issue {number, url, title, line, category, issue_type, current, actions} の配列 (表の順)。\n"
+        "            category は分類の識別子、issue_type は設定ファイルから引いた付ける Issue type、current は今の\n"
+        "            Issue type (無ければ null)。url・title・current は、開いている Issue の一覧に無ければ null。\n"
+        "            actions は行う書き込み {action: set-type, type} の配列で、既に目的の Issue type なら空\n"
+        "  errors    誤り {line (計画案の行番号。行に結び付かないものは null), message} の配列\n"
+        "  gh_error  gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
+    types_unsatisfied = ("計画案の形が違う・設定ファイルに誤りがあるか無い・GitHub の状態が計画案と合わない{}\n"
+                         "     (GitHub の状態: 開いている Issue の一覧に無い・別の Issue type が付いている・Issue type が\n"
+                         "     リポジトリで使えない)")
+    p = _add(g, "plan", cmd_issue_types_plan,
+             "計画案 (先頭の書式と節「Issue type を付ける Issue」。書式は文書 skills/issue-type-apply/references/plan-format.md)・\n"
+             "設定ファイル・リポジトリで使える Issue type・開いている Issue から、Issue ごとに付ける Issue type と行う書き込みを\n"
+             "返す (示す)。GitHub には書き込まない。計画案の形か設定ファイルに誤りがあるか、設定ファイルが無ければ gh を実行しない",
+             types_output, _exit_help("一覧を作れた", types_unsatisfied.format(""), "gh が失敗した"))
+    p.add_argument("file", help="計画案のファイルのパス")
+    p.add_argument("--repo", required=True, help="Issue type を付けるリポジトリ (owner/repo)。表の #番号 はこのリポジトリの Issue")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
+    p = _add(g, "apply", cmd_issue_types_apply,
+             "plan と同じ一覧を作り、誤りが無ければ、表の上から順に gh issue edit <URL> --type <名前> で Issue type を付ける\n"
+             "(実行する)。既に目的の Issue type が付いている Issue には何もしないので、途中で失敗しても同じ計画案でやり直せる。\n"
+             "記録のコメントは書かない",
+             types_output + "\n"
+             "  done      付けた Issue {number, url, action, type} の配列。gh が失敗したときは、中断する前までのもの",
+             _exit_help("すべて付けた (か、既に付いていた)", types_unsatisfied.format(" (何も書き込まない)"),
+                        "gh が失敗した (done までは書き込んだ)"))
+    p.add_argument("file", help="計画案のファイルのパス")
+    p.add_argument("--repo", required=True, help="Issue type を付けるリポジトリ (owner/repo)。表の #番号 はこのリポジトリの Issue")
+    p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
 
     g = groups.add_parser("close", help="閉じる前の検査をする").add_subparsers(dest="command", required=True)
     p = _add(g, "check", cmd_close_check,
