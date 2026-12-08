@@ -1,0 +1,13 @@
+Background (from the session that started this one):
+プラグイン disk-usage-triage 1.0.0 の通し確認 (Issue #310 の U13) で、アーカイブ後に残された worktree を、スキルの手順と MCP ツール `mcp__ccd_host__discard_kept_worktree` で消す流れを確かめる。Claude Desktop は、コミットしていない変更があるセッションをアーカイブすると、その worktree を残す。そのため、このセッションにコミットしていないファイルを 1 つ作らせ、利用者がこのセッションをアーカイブして、残された worktree を作る。消すのは起動元のセッションで、利用者の同意とアプリの承認のカードを経てから行う。会話は日本語で行う。
+
+Task:
+確認用のセッションです。次のことだけを行って、ターンを終えてください。
+
+1. この作業ツリーのルートに、ファイル `kept-worktree-check.txt` を Write ツールで作る。中身は 1 行 `U13 の確認用。コミットしない。` にする。
+2. `git status --short --branch --untracked-files=normal` と `git check-ignore -v kept-worktree-check.txt` を実行する。このファイルが追跡していないファイルとして示され、git に無視されていないことを確かめる。
+3. 最後の返答に、作業ツリーの絶対パス・ブランチ名・手順 2 の出力をそのまま書く。
+
+してはいけないこと: コミット・push・ブランチの切り替え。ほかのファイルを作ったり変えたりすること。何かを消すこと。手順 3 の後には何もしない。このセッションは、利用者がこの後アーカイブする。
+
+Shared notes folder for this group of sessions (outside the repo; read siblings' notes there, leave hand-over notes or large findings there instead of pasting them into messages): /Users/akima/Library/Application Support/Claude/side-session-notes/local_ae54f5cb-583b-4103-a374-0b32a2d62192
