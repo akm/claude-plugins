@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01UvpT7xMUq7x6SSyCgw5F4J",
+  "agent_id": "aa0ff26ad6d336786",
+  "subagent_type": "general-purpose",
+  "task_description": "題名だけで区別させる",
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 66638,
+    "cache_read_tokens": 0,
+    "output_tokens": 2075,
+    "api_call_count": 1
+  },
+  "started_at": "2026-12-08T06:48:13.865627+09:00",
+  "completed_at": "2026-12-08T06:48:32.98673+09:00"
+}

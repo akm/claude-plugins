@@ -1,0 +1,14 @@
+{
+  "tool_use_id": "toolu_01Czu2aBmPkmPpzbFUoABERE",
+  "agent_id": "a4115be71430b8ddb",
+  "task_description": "Issue 17 件の分類の案 (1)",
+  "token_usage": {
+    "input_tokens": 74,
+    "cache_creation_tokens": 217682,
+    "cache_read_tokens": 5892549,
+    "output_tokens": 48613,
+    "api_call_count": 37
+  },
+  "started_at": "2026-12-07T22:24:02.542776+09:00",
+  "completed_at": "2026-12-07T22:31:54.266956+09:00"
+}

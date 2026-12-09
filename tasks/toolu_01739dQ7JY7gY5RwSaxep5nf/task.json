@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01739dQ7JY7gY5RwSaxep5nf",
+  "agent_id": "abb12429ad15d7d4a",
+  "subagent_type": "general-purpose",
+  "task_description": "題名と本文で 6 つに区別させる",
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 70725,
+    "cache_read_tokens": 0,
+    "output_tokens": 3289,
+    "api_call_count": 1
+  },
+  "started_at": "2026-12-08T06:48:14.166097+09:00",
+  "completed_at": "2026-12-08T06:48:42.150232+09:00"
+}
