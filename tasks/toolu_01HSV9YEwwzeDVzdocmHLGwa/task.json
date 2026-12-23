@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01HSV9YEwwzeDVzdocmHLGwa",
+  "agent_id": "a514eae6c6ac7c225",
+  "subagent_type": "general-purpose",
+  "task_description": "commit-squash を実行 (壊れていない履歴)",
+  "token_usage": {
+    "input_tokens": 14,
+    "cache_creation_tokens": 91357,
+    "cache_read_tokens": 505141,
+    "output_tokens": 6605,
+    "api_call_count": 7
+  },
+  "started_at": "2026-12-23T16:55:11.609694+09:00",
+  "completed_at": "2026-12-23T16:56:11.872983+09:00"
+}
