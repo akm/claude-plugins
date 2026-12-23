@@ -52,7 +52,7 @@ description: 指定された範囲の未 push のコミットを、同じ関心�
    ```bash
    # 例: draft という語の出現数が途中で増えて最後に減っていないか
    for c in $(git log --format=%h --reverse <起点>..HEAD -- <ファイル>); do
-     printf '  %s 出現=%s\n' "$c" "$(git show $c:<ファイル> | grep -c '<語>')"
+     printf '  %s 出現=%s\n' "$c" "$(git show "${c}:<ファイル>" | grep -c '<語>')"
    done
    ```
 
