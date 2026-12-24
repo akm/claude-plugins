@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01AjA3C43DHzUVqgcu7LP3Ho",
+  "agent_id": "ae5bb59c835fb2e7b",
+  "subagent_type": "general-purpose",
+  "task_description": "作業ログの記録 (リポジトリ a)",
+  "token_usage": {
+    "input_tokens": 20,
+    "cache_creation_tokens": 94995,
+    "cache_read_tokens": 700780,
+    "output_tokens": 5280,
+    "api_call_count": 9
+  },
+  "started_at": "2026-12-24T12:27:37.669727+09:00",
+  "completed_at": "2026-12-24T12:28:04.906034+09:00"
+}

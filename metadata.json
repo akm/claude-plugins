@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01MAK2E0AVZQA19MDNTXG10HNP",
+  "strategy": "manual-commit",
+  "branch": "fix/370-work-log-approval",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "work-log-gh-comment/skills/work-log-gh-comment/SKILL.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 86,
+    "cache_creation_tokens": 203536,
+    "cache_read_tokens": 8277256,
+    "output_tokens": 32945,
+    "api_call_count": 38,
+    "subagent_tokens": {
+      "input_tokens": 30,
+      "cache_creation_tokens": 187735,
+      "cache_read_tokens": 1034888,
+      "output_tokens": 8523,
+      "api_call_count": 14
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 33,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 23,
+      "key_context": 8,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
