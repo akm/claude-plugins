@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01CZKeRRmUNt2urcBUW8zWzF",
+  "agent_id": "a677c2b78142d2fc1",
+  "subagent_type": "review-triage:fix-stage",
+  "task_description": "effort=xhigh の確認",
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 68182,
+    "cache_read_tokens": 0,
+    "output_tokens": 61,
+    "api_call_count": 1
+  },
+  "started_at": "2026-12-24T22:26:29.378849+09:00",
+  "completed_at": "2026-12-24T22:26:31.031568+09:00"
+}

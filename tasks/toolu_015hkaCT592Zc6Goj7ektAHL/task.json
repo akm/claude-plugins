@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_015hkaCT592Zc6Goj7ektAHL",
+  "agent_id": "af1ddff134db61064",
+  "subagent_type": "review-triage:fix-stage",
+  "task_description": "effort=low の確認",
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 68186,
+    "cache_read_tokens": 0,
+    "output_tokens": 61,
+    "api_call_count": 1
+  },
+  "started_at": "2026-12-24T22:26:29.37858+09:00",
+  "completed_at": "2026-12-24T22:26:31.030444+09:00"
+}
