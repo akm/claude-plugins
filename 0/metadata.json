@@ -1,0 +1,299 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01MAM1HN9194QJXQ4X09K4G8CS",
+  "session_id": "722108d1-e5e2-429e-9b09-aadf65cc92ec",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-24T12:48:52.243175Z",
+  "branch": "fix/371-triage-description",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "disk-usage-triage/skills/triage/SKILL.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-5-6",
+  "turn_id": "89c0707c4377",
+  "checkpoint_transcript_start": 1987,
+  "transcript_lines_at_start": 1987,
+  "compact_transcript_start": 162,
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 17235,
+    "cache_read_tokens": 1779057,
+    "output_tokens": 6046,
+    "api_call_count": 10
+  },
+  "session_token_usage": {
+    "input_tokens": 246,
+    "cache_creation_tokens": 976013,
+    "cache_read_tokens": 22070003,
+    "output_tokens": 107383,
+    "api_call_count": 108,
+    "subagent_tokens": {
+      "input_tokens": 68,
+      "cache_creation_tokens": 419973,
+      "cache_read_tokens": 2180172,
+      "output_tokens": 28648,
+      "api_call_count": 32
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 55,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 38,
+      "key_context": 15,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-review-triage:review-rally-2026-12-24T03:30:28.80398Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "review-triage:review-rally"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "c5cb81c7b8e1",
+      "timestamp": "2026-12-24T03:30:28.80398Z",
+      "native": {
+        "command": "/review-triage:review-rally"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/review-triage:review-rally",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_018xkrjF87whMctGVZdcpVfb",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d7142254b16f",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1096,
+        "end": 1097,
+        "entry_ids": [
+          "cdcc2cad-e7e3-4260-a9f9-251383da56f1"
+        ],
+        "tool_use_id": "toolu_018xkrjF87whMctGVZdcpVfb"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_018xkrjF87whMctGVZdcpVfb"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01KVFqj2PziBhCALVKt4N2PC",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d7142254b16f",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1184,
+        "end": 1185,
+        "entry_ids": [
+          "6ef552a8-0e5e-426f-b61c-ce8d38edcb70"
+        ],
+        "tool_use_id": "toolu_01KVFqj2PziBhCALVKt4N2PC"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01KVFqj2PziBhCALVKt4N2PC"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01RvzkJBo8vuWLYpdEf6Tyk3",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage-fix"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d7142254b16f",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1296,
+        "end": 1297,
+        "entry_ids": [
+          "9afe21ac-223f-44ba-a325-70af4dc4268a"
+        ],
+        "tool_use_id": "toolu_01RvzkJBo8vuWLYpdEf6Tyk3"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01RvzkJBo8vuWLYpdEf6Tyk3"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage-fix",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_016wimQPL91veyRqJNihBmDv",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "doc-dag:doc-dag"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d7142254b16f",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1389,
+        "end": 1390,
+        "entry_ids": [
+          "73695a53-b9cd-471d-afff-3edc4f8cb332"
+        ],
+        "tool_use_id": "toolu_016wimQPL91veyRqJNihBmDv"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_016wimQPL91veyRqJNihBmDv"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: doc-dag:doc-dag",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01RRxKger9uPTj1x99J33Dew",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "mermaid-preview:mermaid-preview"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d7142254b16f",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1407,
+        "end": 1408,
+        "entry_ids": [
+          "2628a339-2c5d-4b49-beae-b0d7dd62df49"
+        ],
+        "tool_use_id": "toolu_01RRxKger9uPTj1x99J33Dew"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01RRxKger9uPTj1x99J33Dew"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: mermaid-preview:mermaid-preview",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01Kn8paTdVQAu7t68T94gfFb",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "d7142254b16f",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1464,
+        "end": 1465,
+        "entry_ids": [
+          "764e0664-1edd-4e3c-bd6d-e81b8325c0ca"
+        ],
+        "tool_use_id": "toolu_01Kn8paTdVQAu7t68T94gfFb"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01Kn8paTdVQAu7t68T94gfFb"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01Pp9ncMDsCKntUa7k12DTia",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-triage"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "0835ef048d90",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 1528,
+        "end": 1529,
+        "entry_ids": [
+          "0c672ffc-03fb-477a-b2a7-8b9dee9ef6d6"
+        ],
+        "tool_use_id": "toolu_01Pp9ncMDsCKntUa7k12DTia"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01Pp9ncMDsCKntUa7k12DTia"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-triage",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 20
+  }
+}
