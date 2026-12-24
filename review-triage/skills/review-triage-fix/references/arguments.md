@@ -49,7 +49,7 @@ review-triage-fix [<記録 YAML のパス>] [--threshold <N>] [--stage <フェ�
 - `threshold_rounds` は 1 以上の整数。0 以下や整数でない値は、手順を始めずにエラーとして報告する。
 - `--stage` の `<フェーズ>` は `investigate` / `plan` / `fix` のいずれか。
 - `--stage` の `<値>` は `session` か `<model>[:<effort>]` (`<model>` は空でない)。
-- effort (`--stage` の `:<effort>`、設定の `stages.<フェーズ>.effort`) は `low` / `medium` / `high` / `xhigh` / `max` のいずれか。それ以外 (例: `--stage investigate=sonnet:ultra`) は、手順を始めずにエラーとして報告する。**検査するのは表記だけ。** 実効モデルがその effort に対応しているかは検出できない (限界の SSOT は [stage-subagent.md](stage-subagent.md) の「effort の渡し方」)。
+- effort (`--stage` の `:<effort>`、設定の `stages.<フェーズ>.effort`) は `low` / `medium` / `high` / `xhigh` / `max` のいずれか。それ以外 (例: `--stage investigate=sonnet:ultra`) は、手順を始めずにエラーとして報告する。**指定があるのに、Agent ツールに引数 `effort` が無いとき (Claude Code v2.1.292 より古い版) も、同じくエラーとして報告する。** 渡さずに実行すると、指定と違う effort で実行されるため。実効モデルがその effort に対応しているかは検出できない (限界の SSOT は [stage-subagent.md](stage-subagent.md) の「effort の渡し方」)。
 - 設定の `stages.<フェーズ>.subagent` は真偽値 (JSON の `true` / `false`)。文字列や空は未設定と読まず、エラーとして報告する。
 - モデルの指定 (`--stage` の `<model>`、設定の `stages.<フェーズ>.model`) は、実効モデルに解決できること。解決の規則と、解決できないときに中断する規則の SSOT は [stage-subagent.md](stage-subagent.md) の「実効モデルの解決」。**解決も手順を始める前に 3 つのフェーズについて行う。** 修正フェーズの指定が解決できないことに調査フェーズ・立案フェーズを実行した後で気づくと、その実行が無駄になる。
 - `subagent` が `false` に決まったフェーズ (引数 `session` を含む) の `model` / `effort` は採る値ではないので検査しない。
