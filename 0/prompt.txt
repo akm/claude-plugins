@@ -1,0 +1,8 @@
+<cross-session-message from="local_235b9f49-25ea-4b94-8d83-65d7437c41ea" from-name="review-rally 20261224-2238-fix-372 のレビュー">
+review-rally 20261224-2238-fix-372-single-fix-stage-agent 20261224-2243-fix-372-single-fix-stage-agent-2-code-review-sonnet: done /Users/akima/workspace/claude-plugins/.claude/worktrees/review-rally-2b6316/tmp/review-rally/20261224-2238-fix-372-single-fix-stage-agent/review-20261224-2243-fix-372-single-fix-stage-agent-2-code-review-sonnet.yaml
+- skill: 呼んだ (Skill ツールで code-review、引数は "high 7ae0dc9d..0e1b8a55")。
+- effort: high を渡した。
+- モデル: Skill ツールにはモデルを指定する引数が無いので、skill には渡していない。このセッションのモデル (claude-sonnet-5-6、依頼の sonnet に当たる) で、sub-agent を起動せずに実行した。
+- HEAD と作業ツリー: レビューの前も結果を書き出した後も HEAD は 0e1b8a558827b4e8f3eb5ba1ac236baa214b63aa で、git status --porcelain は空。直していない。作ったのは結果のファイル 1 つだけ。
+- 指摘: 1 件 (severity nit、confidence medium)。residual は無し。
+</cross-session-message>
