@@ -258,7 +258,7 @@ claude plugin update commit-rules-guard@akm-claude-plugins --scope project
 │   └── README.md
 └── review-triage/                # skill 型 + 同梱ツール
     ├── .claude-plugin/plugin.json
-    ├── agents/                    # フェーズを sub-agent で実行する effort ごとの agent 定義
+    ├── agents/                    # フェーズを sub-agent で実行するときの agent 定義
     ├── skills/review-request/     # レビューの依頼文の生成
     ├── skills/review-triage/      # SKILL.md と references/
     ├── skills/review-triage-fix/

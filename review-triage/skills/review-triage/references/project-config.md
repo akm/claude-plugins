@@ -124,7 +124,7 @@
 | `stages` | フェーズごとの実行方法。キーはフェーズの名前で、`investigate` (調査フェーズ)・`plan` (立案フェーズ)・`fix` (修正フェーズ) がある。フェーズの中身と手順の対応の SSOT は [review-triage-fix の SKILL.md](../../review-triage-fix/SKILL.md) の「手順」の冒頭 | 3 つのフェーズともセッション内 (下の各キーの既定) |
 | `stages.<フェーズ>.subagent` | そのフェーズを sub-agent で実行するか (真偽値) | `false` — セッション内で実行する |
 | `stages.<フェーズ>.model` | sub-agent で実行するときのモデルの指定 (文字列)。`subagent` が `false` なら使わない | 空 — 実効モデルは呼び出し元 (このセッションが動いているモデル) になる (指定から実効モデルへの解決の SSOT は [review-triage-fix の stage-subagent.md](../../review-triage-fix/references/stage-subagent.md) の「実効モデルの解決」) |
-| `stages.<フェーズ>.effort` | sub-agent で実行するときの effort の指定 (文字列)。値は `low` / `medium` / `high` / `xhigh` / `max` のいずれか。`subagent` が `false` なら使わない | 空 — セッションの effort を継承する agent 定義を使う (effort と定義名の対応の SSOT は [review-triage-fix の stage-subagent.md](../../review-triage-fix/references/stage-subagent.md) の「effort と定義名の対応」) |
+| `stages.<フェーズ>.effort` | sub-agent で実行するときの effort の指定 (文字列)。値は `low` / `medium` / `high` / `xhigh` / `max` のいずれか。`subagent` が `false` なら使わない | 空 — effort を渡さない (渡し方の SSOT は [review-triage-fix の stage-subagent.md](../../review-triage-fix/references/stage-subagent.md) の「effort の渡し方」) |
 
 **`threshold_rounds` は記録の回番号で数える。** `max_rounds` が「この起動で回した回数」を数えるのと違い、`review-triage-fix` は記録しか見ないので、単独で実行してもループから呼ばれても同じ回で同じ振る舞いになる。上限は収束しないループを停止させるための値、閾値は人間が立案に関与し始める回を決める値で、別のものである。
 

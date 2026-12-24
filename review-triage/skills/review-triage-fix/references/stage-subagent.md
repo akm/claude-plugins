@@ -1,6 +1,6 @@
 # フェーズを sub-agent で実行する
 
-**このファイルが、`review-triage-fix` のフェーズ (調査 / 立案 / 修正。定義と手順との対応の SSOT は [SKILL.md](../SKILL.md) の「手順」の冒頭) を sub-agent で実行するときの、実行方法の決定・依頼文・呼び出し元の検証の SSOT。** フェーズの中身の規範 (調査の 2 方向・束ねる基準・順序・検証の観点 A〜F・機械検査の関門・1 問題 1 コミット) は [SKILL.md](../SKILL.md) の手順と references/ 配下の各文書が SSOT で、ここでは言い直さない。sub-agent で実行しても、そのフェーズの規範は変わらない。設定と引数の様式・優先順位・値の検査は [arguments.md](arguments.md) と [project-config.md](../../review-triage/references/project-config.md) の「`fix`」が SSOT。effort ごとの agent 定義 (`review-triage/agents/` の 6 ファイル) の中身は各定義が SSOT。
+**このファイルが、`review-triage-fix` のフェーズ (調査 / 立案 / 修正。定義と手順との対応の SSOT は [SKILL.md](../SKILL.md) の「手順」の冒頭) を sub-agent で実行するときの、実行方法の決定・依頼文・呼び出し元の検証の SSOT。** フェーズの中身の規範 (調査の 2 方向・束ねる基準・順序・検証の観点 A〜F・機械検査の関門・1 問題 1 コミット) は [SKILL.md](../SKILL.md) の手順と references/ 配下の各文書が SSOT で、ここでは言い直さない。sub-agent で実行しても、そのフェーズの規範は変わらない。設定と引数の様式・優先順位・値の検査は [arguments.md](arguments.md) と [project-config.md](../../review-triage/references/project-config.md) の「`fix`」が SSOT。agent 定義 (`review-triage/agents/fix-stage.md`。フェーズにも effort にもよらず、この 1 つを使う) の中身はその定義が SSOT。
 
 ## なぜフェーズごとに sub-agent に出せるか
 
@@ -8,7 +8,7 @@
 - **フェーズごとに model と effort を選べる。** 調査は広く読むフェーズ、修正はコミットまで行うフェーズで、向く model と effort が違う。
 - **既定はどのフェーズもセッション内** (現行と同じ)。sub-agent に出すのは、設定か引数で選んだフェーズだけ。
 
-モデルを指す語は [review-invocation.md](../../review-triage-loop/references/review-invocation.md) の「実効モデル」と同じ 2 つだけ。**指定** (設定 `fix.stages.<フェーズ>.model` / 引数 `--stage` に書かれた生の表記) と **実効モデル** (指定を解決した後、呼び出し時に `model` に渡す値) である。effort も同じ形で、**指定** (設定 `fix.stages.<フェーズ>.effort` / 引数の `:<effort>`) と **定義名** (指定から下の対応表で決めた agent 定義の名前) の 2 つで扱う。
+モデルを指す語は [review-invocation.md](../../review-triage-loop/references/review-invocation.md) の「実効モデル」と同じ 2 つだけ。**指定** (設定 `fix.stages.<フェーズ>.model` / 引数 `--stage` に書かれた生の表記) と **実効モデル** (指定を解決した後、呼び出し時に `model` に渡す値) である。effort の**指定** (設定 `fix.stages.<フェーズ>.effort` / 引数の `:<effort>`) は別の値に解決せず、下の「effort の渡し方」のとおり渡す。
 
 ## フェーズと手順・文書の対応
 
@@ -24,29 +24,26 @@
 
 ## 実行方法の決定
 
-フェーズごとに「セッション内か sub-agent か」を決め、sub-agent なら定義名と実効モデルを決める。値の優先順位 (引数 > 設定 > 既定) と値の検査の SSOT は [arguments.md](arguments.md)。ここは決定の結果を求める規則だけを持つ。
+フェーズごとに「セッション内か sub-agent か」を決め、sub-agent なら渡す effort と実効モデルを決める。値の優先順位 (引数 > 設定 > 既定) と値の検査の SSOT は [arguments.md](arguments.md)。ここは決定の結果を求める規則だけを持つ。
 
 1. **セッション内か sub-agent か**: 引数 `--stage <フェーズ>` があれば、値が `session` ならセッション内、それ以外は sub-agent。無ければ設定 `fix.stages.<フェーズ>.subagent` (`true` なら sub-agent)。どちらにも無ければセッション内。
-2. **定義名** (sub-agent のとき): effort の指定から下の「effort と定義名の対応」で決める。
+2. **渡す effort** (sub-agent のとき): effort の指定から下の「effort の渡し方」で決める。
 3. **実効モデル** (sub-agent のとき): モデルの指定から下の「実効モデルの解決」で決める。
 4. **N+1 回目以降の立案フェーズは、この決定を使わない。** 手順 4 の「立案者の選択」の回答が優先する。設定 `fix.stages.plan` と引数 `--stage plan` は使わず、指定があれば「使わなかった」と報告に書く。調査フェーズと修正フェーズの決定は回の番号に関わらず使う。
 
 **決定は手順 1 で 3 つのフェーズについてまとめて行い、報告 (手順 8) に書く。** フェーズの直前に決めると、後のフェーズの設定や引数の誤りに前のフェーズを実行した後で気づく。
 
-### effort と定義名の対応 (SSOT)
+### effort の渡し方 (SSOT)
 
-| effort の指定 | 定義名 (Agent ツールの `subagent_type` に渡す値) |
+| effort の指定 | Agent ツールの引数 `effort` |
 | --- | --- |
-| 未設定 (空) — セッションの effort を継承する | `review-triage:fix-stage` |
-| `low` | `review-triage:fix-stage-low` |
-| `medium` | `review-triage:fix-stage-medium` |
-| `high` | `review-triage:fix-stage-high` |
-| `xhigh` | `review-triage:fix-stage-xhigh` |
-| `max` | `review-triage:fix-stage-max` |
+| 未設定 (空) | 渡さない。effort は Claude Code が決める (呼び出し元と同じモデルなら、セッションの effort になる) |
+| `low` / `medium` / `high` / `xhigh` / `max` | 指定をそのまま渡す |
 
-**この表はここにしか置かない。** 6 つの定義の違いは effort だけで、どのフェーズを行うかは依頼文が指示し、モデルは呼び出し時に渡す。**報告の effort は、この表を逆に引いて、使った定義名から導く。** sub-agent は自分の effort を確認できないので、自己申告を根拠にしない。
+- 立案者の選択で指定された effort は、上の表に無い値か、Agent ツールに引数 `effort` が無ければ、渡せないとする。渡せないときの扱いは、[SKILL.md](../SKILL.md) の手順 4 の B と C。
+- **報告の effort は、渡した値を書く** (渡さなかったら「指定なし」)。sub-agent は自分の effort を確認できないので、自己申告を根拠にしない。
 
-**限界**: 検査するのは指定が 5 値のいずれかであること (表記) だけ。実効モデルがその effort に対応していない (受け付けない、または別の値として扱われる) ことは検出できない。
+**限界**: 値の検査では、実効モデルがその effort に対応していない (受け付けない、または別の値として扱われる) ことは検出できない。環境変数 `CLAUDE_CODE_EFFORT_LEVEL` があれば、渡した値よりそれが優先されることも検出できない。
 
 ### 実効モデルの解決
 
@@ -63,7 +60,7 @@ Agent ツールの `model` は、モデルの別名 (`opus` / `sonnet` のよう
 
 ## 起動の形
 
-- **Agent ツール**で、`subagent_type` に定義名、`model` に実効モデル、`prompt` に依頼文 (下の雛形を埋めたもの) を渡す。
+- **Agent ツール**で、`subagent_type` に `review-triage:fix-stage`、`model` に実効モデル、`prompt` に依頼文 (下の雛形を埋めたもの) を渡す。effort の指定があれば、`effort` に渡す (「effort の渡し方」)。
 - **`run_in_background: false` を明示して渡す。** 省略すると background で実行され、結果が返るまで待機せずに次に進んでしまう。結果が返り、検証が通るまで次のフェーズに進まない。
 - **フェーズは逐次で、同時に実行する sub-agent は 1 つ。** 記録 YAML を複数の sub-agent が同時に書くと、後から書いた sub-agent が先の結果を消す。
 - **`isolation` は渡さない。** フェーズは呼び出し元と同じ作業ツリーで実行される。修正フェーズのコミットと記録の更新が呼び出し元の HEAD に載る必要があり、agent 定義が `isolation` を持たないのも同じ理由。
@@ -87,7 +84,6 @@ Agent ツールの `model` は、モデルの別名 (`opus` / `sonnet` のよう
 | `{{consider_design_change}}` | 設計・仕様変更を含めて検討するか (`true` / `false`)。N+1 回目以降の立案フェーズなら `true`、それ以外 (調査フェーズ・修正フェーズと、N 回目までの立案フェーズ) は `false`。**N+1 回目以降かどうかを sub-agent に計算させない。** N の決め方は呼び出し元にしか無い |
 | `{{skill_md_path}}` / `{{record_schema_path}}` / `{{project_config_path}}` / `{{stage_references}}` | 読ませる文書の絶対パス (「フェーズと手順・文書の対応」)。**プラグインの展開先の絶対パスで書く。** 依頼文を書くセッションは自分のスキルの配置先 (この SKILL.md を読んだディレクトリ) を知っている。相対パスは sub-agent の作業ディレクトリ (リポジトリ) から解決できない |
 | `{{human_decides_all}}` | すべての問題について人間が決めるか (`true` / `false`)。手順 4 で立案者 C を選んだ回の立案フェーズなら `true`、それ以外は `false`。`true` のときの規則の SSOT は [SKILL.md](../SKILL.md) の手順 5。**C を選んだかどうかを sub-agent に判断させない。** 立案者の選択は呼び出し元にしか無い |
-| `{{agent_name}}` | 定義名 (「effort と定義名の対応」)。sub-agent は自分の定義名を知らないので、報告に写させるために書く |
 | `{{stage_prohibitions}}` | 下の「フェーズごとの禁止事項」の該当するフェーズの項目 |
 
 ### 運ばないもの
@@ -139,7 +135,6 @@ Agent ツールの `model` は、モデルの別名 (`opus` / `sonnet` のよう
 - 対象: {{targets}}
 - 設計・仕様変更を含めて検討する: {{consider_design_change}} — この値をそのまま使う。回の番号から自分で判断しない。
 - すべての問題について人間が決める: {{human_decides_all}} — この値をそのまま使う。`true` なら、修正方法を決めず、対象のすべての問題について `options` に案とトレードオフを書いて `status: awaiting-human` にする。
-- 定義名: `{{agent_name}}` — 報告にこの値をそのまま写す。
 
 ## 読む文書 (絶対パス)
 
@@ -156,9 +151,8 @@ Agent ツールの `model` は、モデルの別名 (`opus` / `sonnet` のよう
 
 ## 報告の様式
 
-最後に、次の 8 項目をこの順で、地の文ではなく箇条書きで返す。**項目を足さず、省かない。** 分からない項目は「不明」と書き、推測で埋めない。
+最後に、次の 7 項目をこの順で、地の文ではなく箇条書きで返す。**項目を足さず、省かない。** 分からない項目は「不明」と書き、推測で埋めない。
 
-- 定義名: (上の「値」の定義名をそのまま)
 - 動いているモデル: (自分がどのモデルで動いているか。環境が与える情報から書く。推測しない)
 - フェーズ: {{stage_name}}
 - 書いた問題: (回と `problem_id` と、進めた状態。調査フェーズは書いた `plan_ref` も)
@@ -179,7 +173,7 @@ Agent ツールの `model` は、モデルの別名 (`opus` / `sonnet` のよう
 1. **報告が様式のとおりか** — 項目の不足・様式に無い項目・「不明」の項目。
 2. **記録 YAML を再度読み込み、パッチを作る問題があれば作ってから、設定の `triage_check_command` を実行する** (パッチを作るのは、立案フェーズが `status: awaiting-human` にした問題と、修正フェーズでパッチが当たらずに選択待ちに戻った問題。作り方の SSOT は [SKILL.md](../SKILL.md) の「案のパッチ」)。パッチを作る前に実行すると、sub-agent がパッチを書かないことによる報告で失敗する (未設定なら実行していないことを報告に書く。[project-config.md](../../review-triage/references/project-config.md) を参照)。
 3. **モデルの突き合わせ** — 報告の「動いているモデル」が実効モデルの指すモデルと同じか。比べ方の SSOT は [review-invocation.md](../../review-triage-loop/references/review-invocation.md) の「モデルの名前の比べ方」。**一致しなければ人間に報告する** ([review-request.md](../../review-triage/references/review-request.md) の「値で明記し、報告させる」の規則と同じ。sub-agent で変わった値を、依頼どおりの値として報告しないため)。
-4. **effort** — 報告には、使った定義名から導いた effort を書く (「effort と定義名の対応」を逆に引く)。
+4. **effort** — 報告には、渡した effort を書く (「effort の渡し方」)。
 
 フェーズごとに確認すること:
 
@@ -211,4 +205,4 @@ Agent ツールの `model` は、モデルの別名 (`opus` / `sonnet` のよう
 
 ## フェーズの実行情報は報告に書き、記録には残さない
 
-手順 8 の報告に、フェーズごとに「セッション内か sub-agent か」を書き、sub-agent なら定義名・effort (定義名から導く)・実効モデル (と sub-agent が申告したモデル) を書く。**記録 YAML には書かない。** 記録の様式を変えないため。セッションが切れた後の再開では実行方法の出所が失われるが、再開は記録の状態から新しいフェーズとして始め、N+1 回目以降なら立案者の選択を再度求める (SKILL.md の手順 1) ので、判断には影響しない。
+手順 8 の報告に、フェーズごとに「セッション内か sub-agent か」を書き、sub-agent なら effort (渡した値)・実効モデル (と sub-agent が申告したモデル) を書く。**記録 YAML には書かない。** 記録の様式を変えないため。セッションが切れた後の再開では実行方法の出所が失われるが、再開は記録の状態から新しいフェーズとして始め、N+1 回目以降なら立案者の選択を再度求める (SKILL.md の手順 1) ので、判断には影響しない。

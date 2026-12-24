@@ -1,6 +1,6 @@
 ---
 name: fix-stage
-description: スキル review-triage-fix がフェーズ (調査 / 立案 / 修正) を指示する依頼文と一緒に呼ぶ専用の agent 定義。effort はセッションの effort を継承する。review-triage-fix の依頼文を伴わない用途では選ばない。
+description: スキル review-triage-fix がフェーズ (調査 / 立案 / 修正) を指示する依頼文と一緒に呼ぶ専用の agent 定義。review-triage-fix の依頼文を伴わない用途では選ばない。
 ---
 
 # review-triage-fix のフェーズを 1 つ、記録 YAML だけを入出力にして実行する

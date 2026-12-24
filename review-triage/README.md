@@ -108,7 +108,7 @@ HTML のファイルに書いたマークのコメントを、記録 YAML の案
 
 ## 同梱の agent 定義
 
-`agents/` に、`review-triage-fix` がフェーズを sub-agent で実行するときに使う汎用の agent 定義を 6 つ同梱しています。`fix-stage` (effort をセッションから継承) と `fix-stage-low` / `fix-stage-medium` / `fix-stage-high` / `fix-stage-xhigh` / `fix-stage-max` です。参照名は `review-triage:fix-stage-high` の形です。Claude Code は sub-agent の effort を agent 定義の frontmatter でしか受けず、呼び出し時に上書きできないため、effort ごとに定義を分けています。定義の違いは effort だけで、どのフェーズを行うかは `review-triage-fix` が依頼文で指示し、model は呼び出し時に渡します (実行方法・依頼文・検証の SSOT は [stage-subagent.md](skills/review-triage-fix/references/stage-subagent.md))。**`review-triage-fix` の依頼文を伴わない用途では使いません。**
+`agents/` に、`review-triage-fix` がフェーズを sub-agent で実行するときに使う汎用の agent 定義 `fix-stage` (参照名は `review-triage:fix-stage`) を同梱しています。どのフェーズを行うかは `review-triage-fix` が依頼文で指示し、model と effort は呼び出し時に渡します (実行方法・依頼文・検証の SSOT は [stage-subagent.md](skills/review-triage-fix/references/stage-subagent.md))。effort の指定には、Claude Code v2.1.292 以降が必要です。**`review-triage-fix` の依頼文を伴わない用途では使いません。**
 
 ## 併用すると役に立つプラグイン
 

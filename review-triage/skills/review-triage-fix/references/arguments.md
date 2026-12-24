@@ -28,7 +28,7 @@ review-triage-fix [<記録 YAML のパス>] [--threshold <N>] [--stage <フェ�
 
 - **`--stage` は、そのフェーズの 3 つのキー (`subagent` / `model` / `effort`) をまとめて上書きする。** `=` 以降を省いた形は「sub-agent で、モデルと effort は未設定」を指定したことになり、設定にそのフェーズの `model` / `effort` があっても使わない。
 - **フェーズごとに 1 つ。** 同じフェーズに 2 つ以上あれば、手順を始めずにエラーとして報告する。
-- 未設定のモデル・effort をどう解決するか (実効モデル・agent 定義の名前) の SSOT は [stage-subagent.md](stage-subagent.md) の「実行方法の決定」。**N+1 回目以降の立案フェーズ (`plan`) には、引数も設定も適用されない。** その回の立案フェーズは立案者の選択 (SKILL.md の手順 4) で決まる。指定があっても使わず、使わなかったことを報告に書く。
+- 未設定のモデル・effort をどう解決するか (実効モデルと、渡す effort) の SSOT は [stage-subagent.md](stage-subagent.md) の「実行方法の決定」。**N+1 回目以降の立案フェーズ (`plan`) には、引数も設定も適用されない。** その回の立案フェーズは立案者の選択 (SKILL.md の手順 4) で決まる。指定があっても使わず、使わなかったことを報告に書く。
 
 ## 設定と引数の優先順位
 
@@ -49,7 +49,7 @@ review-triage-fix [<記録 YAML のパス>] [--threshold <N>] [--stage <フェ�
 - `threshold_rounds` は 1 以上の整数。0 以下や整数でない値は、手順を始めずにエラーとして報告する。
 - `--stage` の `<フェーズ>` は `investigate` / `plan` / `fix` のいずれか。
 - `--stage` の `<値>` は `session` か `<model>[:<effort>]` (`<model>` は空でない)。
-- effort (`--stage` の `:<effort>`、設定の `stages.<フェーズ>.effort`) は `low` / `medium` / `high` / `xhigh` / `max` のいずれか。それ以外 (例: `--stage investigate=sonnet:ultra`) は、手順を始めずにエラーとして報告する。**検査するのは表記だけ。** 実効モデルがその effort に対応しているかは検出できない (限界の SSOT は [stage-subagent.md](stage-subagent.md) の「effort と定義名の対応」)。
+- effort (`--stage` の `:<effort>`、設定の `stages.<フェーズ>.effort`) は `low` / `medium` / `high` / `xhigh` / `max` のいずれか。それ以外 (例: `--stage investigate=sonnet:ultra`) は、手順を始めずにエラーとして報告する。**指定があるのに、Agent ツールに引数 `effort` が無いとき (Claude Code v2.1.292 より古い版) も、同じくエラーとして報告する。** 渡さずに実行すると、指定と違う effort で実行されるため。実効モデルがその effort に対応しているかは検出できない (限界の SSOT は [stage-subagent.md](stage-subagent.md) の「effort の渡し方」)。
 - 設定の `stages.<フェーズ>.subagent` は真偽値 (JSON の `true` / `false`)。文字列や空は未設定と読まず、エラーとして報告する。
 - モデルの指定 (`--stage` の `<model>`、設定の `stages.<フェーズ>.model`) は、実効モデルに解決できること。解決の規則と、解決できないときに中断する規則の SSOT は [stage-subagent.md](stage-subagent.md) の「実効モデルの解決」。**解決も手順を始める前に 3 つのフェーズについて行う。** 修正フェーズの指定が解決できないことに調査フェーズ・立案フェーズを実行した後で気づくと、その実行が無駄になる。
 - `subagent` が `false` に決まったフェーズ (引数 `session` を含む) の `model` / `effort` は採る値ではないので検査しない。
