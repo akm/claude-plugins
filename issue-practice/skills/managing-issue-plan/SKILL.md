@@ -27,7 +27,7 @@ Issue の番号・URL・マイルストーンの名前は、文から読み取�
    - `gh repo view --json nameWithOwner -q .nameWithOwner` でリポジトリ (`owner/repo`) を、`git rev-parse --show-toplevel` でリポジトリのルートの絶対パスを得る。
    - `issue_practice.py body show --issue <Issue>` で本文とハッシュ値 (`sha256`) を、`gh issue view <Issue> --json milestone,subIssues` でマイルストーンと sub-issue を読む。
    - 計画を変えるときは、`issue_practice.py merge-plan show --issue <Issue>` で今の PR マージ計画を、`issue_practice.py records list --issue <Issue>` で承認と変更の記録を読む。
-3. **ブランチの構成と PR をマージする人を質問する**: 構成 1・2・3 (違いは [merge-plan.md](references/merge-plan.md) の節「ブランチの構成」) と、PR をマージする人 (利用者か管理セッション) を、計画を立てるたびに利用者に質問する。前の計画の値を、質問せずに使わない (R32・KD8)。自己管理 Issue は構成 1 にする。
+3. **ブランチの構成と PR をマージする人を質問する**: 構成 1・2・3 (違いは [merge-plan.md](references/merge-plan.md) の節「ブランチの構成」) と、PR をマージする人 (利用者か管理セッション) を、計画を立てるたびに利用者に質問する。PR をマージする人が管理セッションなら、マージの方法 (マージコミット・squash・rebase) も質問する。選択肢には、リポジトリが許可している方法 (`gh repo view <owner/repo> --json mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed`) だけを出す。プロジェクトの規約 (`CLAUDE.md` など) が方法を定めていれば、それを勧める。前の計画の値を、質問せずに使わない (R32・KD8)。自己管理 Issue は構成 1 にする。
 4. **計画案を書く**:
    1. `issue_practice.py draft path --root <ルート> --skill managing-issue-plan --target <Issue の番号>` でパスを得る。終了コードが 3 で、ディレクトリが git に無視されていないとあるときは、計画案を書かずに中断し、`tmp/` を `.gitignore` に足すよう利用者に案内する (R5)。
    2. [merge-plan.md](references/merge-plan.md) の節「管理 Issue の計画案」の形で書く。節「元にした Issue」には、計画する Issue の URL と手順 2 の `sha256` を書く。作業 Issue の項目「この Issue を依存先とする Issue」に Issue を書くときは、その Issue の URL と `issue_practice.py body show --issue <Issue>` の出力の `sha256` も書く。
@@ -45,7 +45,7 @@ Issue の番号・URL・マイルストーンの名前は、文から読み取�
 
 ## このスキルがしないこと
 
-- ブランチの構成と PR をマージする人を、利用者に質問せずに決めること。
+- ブランチの構成・PR をマージする人・マージの方法を、利用者に質問せずに決めること。
 - 承認の無いまま、作業 Issue を作ることや本文を書き換えること。
 - PR マージ計画の図を手で書くこと。図は `managing apply` と `merge-plan set-pr` が表から作る。
 - 作業セッションを起動すること。それはスキル `managing-issue-run` が行う。
