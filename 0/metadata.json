@@ -39,14 +39,14 @@
     "subagent_tokens_complete": true
   },
   "redaction": {
-    "replacements": 98,
+    "replacements": 100,
     "layers": {
       "betterleaks": 0,
       "connection_string": 0,
       "credential_key": 0,
       "credential_value": 2,
       "credentialed_uri": 0,
-      "entropy": 69,
+      "entropy": 71,
       "key_context": 27,
       "provider_token": 0,
       "shell_stdin": 0
@@ -622,6 +622,37 @@
       "collapse": {
         "target": "tool_pair",
         "label": "Skill: review-triage:review-triage-fix",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_01FXuu6FTUDgnr5t76G6niPJ",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "95156a902e58",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 4445,
+        "end": 4446,
+        "entry_ids": [
+          "101c8c1b-17a8-447a-b7e8-5377369bb14a"
+        ],
+        "tool_use_id": "toolu_01FXuu6FTUDgnr5t76G6niPJ"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01FXuu6FTUDgnr5t76G6niPJ"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
         "default_collapsed": true
       }
     }
