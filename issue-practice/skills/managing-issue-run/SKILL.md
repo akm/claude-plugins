@@ -60,7 +60,7 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
 
 3. 必要なら、作業セッションに、判断の結果をメッセージで知らせる。メッセージは作業セッションの名前に宛てる。
 
-PR をマージする人が管理セッションのときは、PR のマージの前に `issue_practice.py close check --issue <作業 Issue> --role working --managing <管理 Issue>` で PR 以外の項目を確認する。確認した後、PR の URL・マージ先・マージの方法 (PR マージ計画の設定の項目「マージの方法」) を示して利用者の承認を得てから、その方法を指定して `gh pr merge` でマージする (マージコミットは `--merge`、squash は `--squash`、rebase は `--rebase`)。項目「マージの方法」が無ければ、自分で選ばずに、利用者に質問する。マージした後は、スキル `managing-issue-close` で、着手できるようになった PR を作業セッションに知らせ、作業 Issue を閉じる。
+PR をマージする人が管理セッションのときは、PR のマージの前に `issue_practice.py close check --issue <作業 Issue> --role working --managing <管理 Issue>` で PR 以外の項目を確認する。確認した後、PR の URL・マージ先・マージの方法 (PR マージ計画の設定の項目「マージの方法」) を示して利用者の承認を得てから、その方法を指定して `gh pr merge` でマージする (マージコミットは `--merge`、squash は `--squash`、rebase は `--rebase`)。項目「マージの方法」が無ければ、自分で選ばずに、利用者に質問する。承認を求めたときに利用者がほかの方法を選んだら、その方法でマージする。マージした後は、スキル `managing-issue-close` で、着手できるようになった PR を作業セッションに知らせ、作業 Issue を閉じる。
 
 ## D. 管理セッションを交代する
 
