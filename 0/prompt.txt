@@ -1,0 +1,9 @@
+<cross-session-message from="local_174eada1-d865-4958-983a-a66b2c365402" from-name="review-rally 20261225-2109-fix-369-merge-method のレビュー">
+review-rally 20261225-2109-fix-369-merge-method 20261225-2116-fix-369-merge-method-2-code-review-sonnet: done /Users/akima/workspace/claude-plugins/.claude/worktrees/review-rally-00d776/tmp/review-rally/20261225-2109-fix-369-merge-method/review-20261225-2116-fix-369-merge-method-2-code-review-sonnet.yaml
+- skill: code-review を Skill ツールで実際に呼んだ
+- effort: high を引数で渡した
+- モデル: sonnet。Skill ツールにモデルの引数は無いので渡していない。このセッション (claude-sonnet-5-6) の中で実行し、sub-agent は起動していない
+- HEAD: 開始時・終了時とも 335232424ca00e36917b88e09064a659087f356c (ブランチ claude/review-rally-00d776)
+- 作業ツリー: 終了時の git status --porcelain は空。作ったファイルは結果の YAML 1 つ (.gitignore の tmp/ で無視される)。テストは実行していない
+- 指摘 1 件 (P3)、residual 2 件
+</cross-session-message>
