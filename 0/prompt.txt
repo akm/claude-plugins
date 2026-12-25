@@ -1,0 +1,11 @@
+/review-triage:review-rally code-review sonnet high 下限 should
+
+---
+
+<cross-session-message from="local_174eada1-d865-4958-983a-a66b2c365402" from-name="review-rally 20261225-2109-fix-369-merge-method のレビュー">
+review-rally 20261225-2109-fix-369-merge-method 20261225-2110-fix-369-merge-method-1-code-review-sonnet: done /Users/akima/workspace/claude-plugins/.claude/worktrees/review-rally-00d776/tmp/review-rally/20261225-2109-fix-369-merge-method/review-20261225-2110-fix-369-merge-method-1-code-review-sonnet.yaml
+skill: code-review を実際に呼びました (ツール Skill、args は "high 2370f59c..deedc8c4")。
+effort: high を渡しました。モデル: ツール Skill にはモデルを渡していません。このセッションのモデル (Sonnet 5.6、claude-sonnet-5-6) で実行しました。
+指摘: 3 件 (どれも important)、residual 1 件。
+HEAD と作業ツリー: レビューの前後で HEAD は deedc8c41ec47cfc46d9f99b7e24daba065eb163 のままで、git status --porcelain の出力は空です。書いたのは出力先の 1 ファイルだけです。確認のための python3 は -B で実行しました。YAML の読み取りの確認には uv run --with pyyaml を使ったので、作業ツリーの外の uv のキャッシュは使われています。
+</cross-session-message>
