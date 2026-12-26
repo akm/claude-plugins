@@ -1,0 +1,85 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01MARWXKRF38BDQNZ6TMAZ10BM",
+  "strategy": "manual-commit",
+  "branch": "fix/368-close-wording",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "issue-practice/README.md",
+    "issue-practice/references/closing-conditions.md",
+    "issue-practice/references/issue-bodies.md",
+    "issue-practice/references/issue-categories.md",
+    "issue-practice/references/record-comments.md",
+    "issue-practice/references/release-plan-table.md",
+    "issue-practice/references/scenarios.md",
+    "issue-practice/references/start-instruction.md",
+    "issue-practice/references/terms.md",
+    "issue-practice/references/workflow.md",
+    "issue-practice/scripts/issue_practice.py",
+    "issue-practice/scripts/issue_practice/closecheck.py",
+    "issue-practice/scripts/issue_practice/issues.py",
+    "issue-practice/scripts/issue_practice/issuetypes.py",
+    "issue-practice/scripts/issue_practice/records.py",
+    "issue-practice/scripts/issue_practice/releaseops.py",
+    "issue-practice/scripts/issue_practice/releaseplan.py",
+    "issue-practice/skills/issue-type-apply/SKILL.md",
+    "issue-practice/skills/managing-issue-close/SKILL.md",
+    "issue-practice/skills/managing-issue-plan/SKILL.md",
+    "issue-practice/skills/managing-issue-plan/references/merge-plan.md",
+    "issue-practice/skills/managing-issue-run/SKILL.md",
+    "issue-practice/skills/new-issue/SKILL.md",
+    "issue-practice/skills/release-close/SKILL.md",
+    "issue-practice/skills/release-issue-plan/SKILL.md",
+    "issue-practice/skills/release-issue-plan/references/release-issue.md",
+    "issue-practice/skills/release-plan/SKILL.md",
+    "issue-practice/skills/release-plan/references/release-plan-issue.md",
+    "issue-practice/skills/release-run/SKILL.md",
+    "issue-practice/skills/working-issue/SKILL.md",
+    "issue-practice/tests/fixtures/gh/README.md",
+    "issue-practice/tests/test_closecheck.py",
+    "issue-practice/tests/test_issues.py",
+    "issue-practice/tests/test_issuetypes.py",
+    "issue-practice/tests/test_managing.py",
+    "issue-practice/tests/test_releaseops.py",
+    "issue-practice/tests/test_releaseplan.py",
+    "issue-practice/tests/test_sessions.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 72,
+    "cache_creation_tokens": 140753,
+    "cache_read_tokens": 7853169,
+    "output_tokens": 26646,
+    "api_call_count": 28,
+    "subagent_tokens": {
+      "input_tokens": 4,
+      "cache_creation_tokens": 15346,
+      "cache_read_tokens": 5532,
+      "output_tokens": 2235,
+      "api_call_count": 2
+    },
+    "subagent_tokens_complete": true
+  },
+  "redaction": {
+    "replacements": 141,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 101,
+      "key_context": 38,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
