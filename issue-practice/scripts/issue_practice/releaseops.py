@@ -256,7 +256,7 @@ def parse_plan(text, name, repo):
             continue
         seen[number] = line
         if number in by_number:
-            errors.append({"line": line, "message": f"#{number} は表のリリース Issue (リリース Issue にマイルストーンは設定しない。R42)"})
+            errors.append({"line": line, "message": f"#{number} は表のリリース Issue (リリース Issue にマイルストーンは設定しない)"})
             continue
         release = None
         if value not in (UNDECIDED, EXCLUDED):
@@ -1510,13 +1510,13 @@ def _issue_plan_run(path, dry):
             if parsed["change"] is not None:
                 errors.append({"line": None, "message": f"計画の承認の前 (題名に {releaseplan.DRAFT_MARK} がある) は、節「{CHANGE_SECTION}」を書かない"})
             if removed and not mine:
-                errors.append({"line": None, "message": f"別の計画案の draft-removed の記録があるのに、題名に {releaseplan.DRAFT_MARK} がある (R8)"})
+                errors.append({"line": None, "message": f"別の計画案の draft-removed の記録があるのに、題名に {releaseplan.DRAFT_MARK} がある"})
         else:
             if parsed["change"] is None:
                 errors.append({"line": None, "message": f"計画を承認した後 (題名に {releaseplan.DRAFT_MARK} が無い) に変えるときは、"
-                                                        f"節「{CHANGE_SECTION}」に何を変えたか・理由・決めた人を書く (R46)"})
+                                                        f"節「{CHANGE_SECTION}」に何を変えたか・理由・決めた人を書く"})
             if not removed:
-                errors.append({"line": None, "message": f"題名に {releaseplan.DRAFT_MARK} が無いのに、記録のコメント draft-removed が無い (R8)"})
+                errors.append({"line": None, "message": f"題名に {releaseplan.DRAFT_MARK} が無いのに、記録のコメント draft-removed が無い"})
         created_from = next((line for line in reversed((issue["body"] or "").splitlines())
                              if line.strip() and issues.created_from(line)), None)
         new_body = parsed["body"] + (f"\n\n{created_from.strip()}" if created_from else "") + "\n"
@@ -1529,7 +1529,7 @@ def _issue_plan_run(path, dry):
             errors.append({"line": None, "message": f"{ref['key']} の本文が、計画案を作ったときから変わった (計画案を直す)"})
         if approve and not title["draft"] and result["body_state"] == "pending":
             errors.append({"line": None, "message": f"この計画案で承認を書き終えた後に、本文が計画案と違う。承認の後に変えるときは、"
-                                                    f"新しい計画案に節「{CHANGE_SECTION}」を書く (R46)"})
+                                                    f"新しい計画案に節「{CHANGE_SECTION}」を書く"})
         if errors:
             return {**result, "status": "unsatisfied"}
         file_name = parsed["file_name"]

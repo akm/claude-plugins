@@ -5,7 +5,7 @@ description: 管理セッションとして、PR がマージされたら、着�
 
 # issue-practice:managing-issue-close: 確認して閉じる
 
-作業 Issue・管理 Issue・自己管理 Issue を、閉じる前の検査をしてから閉じる (計画の R20・R22・R23・R50・R51 と #344)。作業 Issue は利用者の承認を得ずに閉じ、管理 Issue と自己管理 Issue は承認を得てから閉じる (KD10)。
+作業 Issue・管理 Issue・自己管理 Issue を、閉じる前の検査をしてから閉じる。作業 Issue は利用者の承認を得ずに閉じ、管理 Issue と自己管理 Issue は承認を得てから閉じる。
 
 用語は [terms.md](../../references/terms.md) にある。閉じる前に検査することは [closing-conditions.md](../../references/closing-conditions.md) の節「閉じ方」、記録のコメントの 1 行目は [record-comments.md](../../references/record-comments.md) にある。
 
@@ -18,25 +18,25 @@ description: 管理セッションとして、PR がマージされたら、着�
 | 4 | `gh` が失敗して検査できなかった。出力の `gh_error` を利用者に示して中断する。満たさないものとして扱わない |
 | 1・2 | スクリプトの不具合。出力をそのまま利用者に示して中断する |
 
-Issue の番号・URL は、文から読み取らず、スクリプトの出力の値をそのまま使う (計画の R52)。記録のコメントの 1 行目は `issue_practice.py records format <種類> <キー>=<値> ...` で作り、出力の JSON の `line` の値だけを書く (JSON をそのまま書かない)。
+Issue の番号・URL は、文から読み取らず、スクリプトの出力の値をそのまま使う。記録のコメントの 1 行目は `issue_practice.py records format <種類> <キー>=<値> ...` で作り、出力の JSON の `line` の値だけを書く (JSON をそのまま書かない)。
 
 ## 閉じた後にすること
 
 Issue を閉じたら、どの種類の Issue でも次のことをする。
 
 1. **記録する**: 閉じた Issue に、記録のコメント `close-check` (1 行目は `issue_practice.py records format close-check result=pass`) を書く。本文には、確認した項目と、`close check` の出力の `evidence` (根拠の URL) を書く。
-2. **依存先とする Issue に知らせる**: `issue_practice.py dependents plan --issue <閉じた Issue>` で書き込みを確認し、`issue_practice.py dependents resolve --issue <閉じた Issue>` で、閉じた Issue を依存先とする開いた Issue に記録のコメント `dependency-resolved` を書き、節「依存先」から項目を消す (R50)。依存先が無くなった Issue に着手するかは、利用者に質問する。
+2. **依存先とする Issue に知らせる**: `issue_practice.py dependents plan --issue <閉じた Issue>` で書き込みを確認し、`issue_practice.py dependents resolve --issue <閉じた Issue>` で、閉じた Issue を依存先とする開いた Issue に記録のコメント `dependency-resolved` を書き、節「依存先」から項目を消す。依存先が無くなった Issue に着手するかは、利用者に質問する。
 
 ## 手順
 
 ### 作業 Issue
 
 1. **作業 Issue を決める**: マージされた PR から、PR マージ計画の表 (`issue_practice.py merge-plan show --issue <管理 Issue>` の `rows[].pr_url`) で表の行と作業 Issue (`rows[].work`) を決める。表に無い PR は、PR の本文にある作業 Issue へのリンクで作業 Issue を決め、その作業 Issue に記録のコメント `unplanned-pr` (キー `pr` がその PR) があることを `issue_practice.py records list --issue <作業 Issue> --kind unplanned-pr` で確認する。無ければ、利用者に示して質問する。
-2. **着手できるようになった PR を知らせる**: 表の行のうち、`after` にマージされた PR の行の順番を含み、先にマージが要る PR がすべてマージされた行 (`gh pr view <URL> --json state` で確認する) を探す (#344)。その行の作業 Issue に動いている作業セッション (`issue_practice.py sessions active --issue <管理 Issue>` の `sessions`) があれば、その作業セッションの名前に宛てて、着手できる行の順番をメッセージで知らせる。作業セッションが無い作業 Issue は、スキル `managing-issue-run` の手順 B で起動の候補にする。
+2. **着手できるようになった PR を知らせる**: 表の行のうち、`after` にマージされた PR の行の順番を含み、先にマージが要る PR がすべてマージされた行 (`gh pr view <URL> --json state` で確認する) を探す。その行の作業 Issue に動いている作業セッション (`issue_practice.py sessions active --issue <管理 Issue>` の `sessions`) があれば、その作業セッションの名前に宛てて、着手できる行の順番をメッセージで知らせる。作業セッションが無い作業 Issue は、スキル `managing-issue-run` の手順 B で起動の候補にする。
 3. **検査する**: `issue_practice.py close check --issue <作業 Issue> --role working --managing <管理 Issue>` を実行する。
-   - 終了コードが 0 なら、利用者の承認を得ずに `gh issue close <作業 Issue の URL> --reason completed` で閉じる (R22)。チェックを入れるセッション (作業セッション) と閉じるセッションを分けて、確認の漏れに気づけるようにするため。
+   - 終了コードが 0 なら、利用者の承認を得ずに `gh issue close <作業 Issue の URL> --reason completed` で閉じる。チェックを入れるセッション (作業セッション) と閉じるセッションを分けて、確認の漏れに気づけるようにするため。
    - 終了コードが 3 で、満たさない項目 (`unsatisfied`) が、その作業 Issue の後の行の PR がまだ無いかマージされていないこと (`kind` が `pr`) だけで、作業セッションが動いているなら、閉じずに次の PR のマージを待機する。利用者には質問しない。
-   - それ以外で終了コードが 3 なら、閉じない。満たさない項目を利用者に示し、どうするか (作業セッションにチェックや根拠を足してもらう・条件を変えるなど) を質問する。PR がマージされずに閉じられて作り直されたときは、表の URL を書き換え (スキル `managing-issue-run` の報告 `pr` と同じ手順)、作業セッションに、閉じた PR を根拠にしていたチェックを確認し直してもらう (R34)。
+   - それ以外で終了コードが 3 なら、閉じない。満たさない項目を利用者に示し、どうするか (作業セッションにチェックや根拠を足してもらう・条件を変えるなど) を質問する。PR がマージされずに閉じられて作り直されたときは、表の URL を書き換え (スキル `managing-issue-run` の報告 `pr` と同じ手順)、作業セッションに、閉じた PR を根拠にしていたチェックを確認し直してもらう。
 4. **閉じた後にすること** (上の節) をする。
 5. **作業セッションを片付ける**: 作業セッションをアーカイブするかを利用者に質問し、承認を得てから `archive_session` でアーカイブする。
 
@@ -44,21 +44,21 @@ Issue を閉じたら、どの種類の Issue でも次のことをする。
 
 作業 Issue がすべて閉じたら、管理 Issue を閉じる。
 
-1. **管理 Issue の PR (構成 2・3)**: 構成 2 では、draft の PR を ready にするかを利用者に質問する。構成 3 では、ここで管理 Issue の PR を作り (題名は `merge-plan show` の出力の `settings.managing_pr_name`。本文に `Closes` を書かず、管理 Issue へのリンクを書く)、違う題名にしたときは、管理 Issue に記録のコメント `pr-name-change` を書き (本文の形は [record-comments.md](../../references/record-comments.md) の節「PR の名前を変えた理由の記録」)、`issue_practice.py merge-plan set-pr --issue <管理 Issue> --pr <URL> --expect-sha256 <merge-plan show の sha256>` で書く。マージ先を「管理 Issue のブランチのマージ先」と違うブランチにしたときは、管理 Issue に記録のコメント `base-change` を書く (本文の形は [record-comments.md](../../references/record-comments.md) の節「計画と異なる PR の記録」。#344)。PR をマージする人がマージするまで待機する。PR をマージする人が管理セッションなら、スキル `managing-issue-run` の節「C. 報告を受ける」と同じく、マージの方法を示して利用者の承認を得てからマージする。
+1. **管理 Issue の PR (構成 2・3)**: 構成 2 では、draft の PR を ready にするかを利用者に質問する。構成 3 では、ここで管理 Issue の PR を作り (題名は `merge-plan show` の出力の `settings.managing_pr_name`。本文に `Closes` を書かず、管理 Issue へのリンクを書く)、違う題名にしたときは、管理 Issue に記録のコメント `pr-name-change` を書き (本文の形は [record-comments.md](../../references/record-comments.md) の節「PR の名前を変えた理由の記録」)、`issue_practice.py merge-plan set-pr --issue <管理 Issue> --pr <URL> --expect-sha256 <merge-plan show の sha256>` で書く。マージ先を「管理 Issue のブランチのマージ先」と違うブランチにしたときは、管理 Issue に記録のコメント `base-change` を書く (本文の形は [record-comments.md](../../references/record-comments.md) の節「計画と異なる PR の記録」)。PR をマージする人がマージするまで待機する。PR をマージする人が管理セッションなら、スキル `managing-issue-run` の節「C. 報告を受ける」と同じく、マージの方法を示して利用者の承認を得てからマージする。
 2. **管理 Issue 自身の条件にチェックを入れる**: マーク `closing-conditions` の中の管理 Issue 自身の条件 (作業 Issue がすべて閉じている・管理 Issue の PR がマージされたなど) を確認し、`issue_practice.py checkboxes check --issue <管理 Issue> --line <行番号> --evidence <根拠の URL> --expect-sha256 <checkboxes list の sha256>` で入れる。根拠は、作業 Issue の `close-check` の記録のコメントや PR の URL。
 3. **検査する**: `issue_practice.py close check --issue <管理 Issue> --role managing` を実行する。
-4. **承認を得て閉じる**: 確認の結果 (満たした項目と根拠の URL・作業 Issue の一覧) を利用者に示し、承認を得てから `gh issue close <管理 Issue の URL> --reason completed` で閉じる (R23)。終了コードが 3 なら、満たさない項目を示して質問する。出力の `unplanned` に計画に無い sub-issue があれば、満たさない項目ではないが、利用者に示す (#344)。
+4. **承認を得て閉じる**: 確認の結果 (満たした項目と根拠の URL・作業 Issue の一覧) を利用者に示し、承認を得てから `gh issue close <管理 Issue の URL> --reason completed` で閉じる。終了コードが 3 なら、満たさない項目を示して質問する。出力の `unplanned` に計画に無い sub-issue があれば、満たさない項目ではないが、利用者に示す。
 5. **閉じた後にすること** (上の節) をする。
 
 ### 自己管理 Issue
 
 1. `issue_practice.py close check --issue <自己管理 Issue> --role self-managing` を実行する。
-2. 確認の結果を利用者に示し、承認を得てから閉じる (R23)。
+2. 確認の結果を利用者に示し、承認を得てから閉じる。
 3. **閉じた後にすること** (上の節) をする。
 
 ## 閉じた Issue が開き直されたとき
 
-閉じた作業 Issue が開き直されたときは、チェックを外すか・管理 Issue も開き直すか・マイルストーンをどうするか・作業セッションを起動し直すかを、利用者に質問する (R51)。
+閉じた作業 Issue が開き直されたときは、チェックを外すか・管理 Issue も開き直すか・マイルストーンをどうするか・作業セッションを起動し直すかを、利用者に質問する。
 
 ## このスキルがしないこと
 

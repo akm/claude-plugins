@@ -521,7 +521,7 @@ def release_check(ref):
         if title["draft"]:
             _unsatisfied(result, "draft", f"題名に {releaseplan.DRAFT_MARK} がある (計画が承認されていない)")
         elif "draft-removed" not in kinds:
-            result["errors"].append(f"題名に {releaseplan.DRAFT_MARK} が無いのに、記録のコメント draft-removed が無い (R8)")
+            result["errors"].append(f"題名に {releaseplan.DRAFT_MARK} が無いのに、記録のコメント draft-removed が無い")
         if "release-start" not in kinds:
             _unsatisfied(result, "release-start", "記録のコメント release-start が無い (実行を始めていない)")
         passed = [r for r in listed["records"] if r["kind"] == "close-check" and r["values"].get("result") == "pass"]
@@ -561,7 +561,7 @@ def release_check(ref):
             else:
                 result["evidence"].append(data.get("url"))
             if issue["url"] not in (data.get("body") or ""):
-                _unsatisfied(result, "pr-link", "PR の本文に、リリース Issue の URL が無い (R47)", url=data.get("url"))
+                _unsatisfied(result, "pr-link", "PR の本文に、リリース Issue の URL が無い", url=data.get("url"))
         section = bodies.find_section(issue["body"], DONE_SECTION)
         if "error" in section:
             result["errors"].append(f"本文の{section['error']}")

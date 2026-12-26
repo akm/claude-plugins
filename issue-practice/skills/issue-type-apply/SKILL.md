@@ -5,7 +5,7 @@ description: GitHub のリポジトリの開いている Issue のうち Issue t
 
 # issue-practice:issue-type-apply: 既にある Issue に Issue type を付ける
 
-開いている Issue のうち Issue type の無いものの分類を決め、分類の Issue type を付ける (#344)。用語は [terms.md](../../references/terms.md) にある。分類の定義と決め方の SSOT は [issue-categories.md](../../references/issue-categories.md)、分類と Issue type の対応の書き方は [project-config.md](../../references/project-config.md)、計画案の先頭の書式と保存先は [draft-plan.md](../../references/draft-plan.md)、計画案の節「Issue type を付ける Issue」の書式は [plan-format.md](references/plan-format.md) にある。
+開いている Issue のうち Issue type の無いものの分類を決め、分類の Issue type を付ける。用語は [terms.md](../../references/terms.md) にある。分類の定義と決め方の SSOT は [issue-categories.md](../../references/issue-categories.md)、分類と Issue type の対応の書き方は [project-config.md](../../references/project-config.md)、計画案の先頭の書式と保存先は [draft-plan.md](../../references/draft-plan.md)、計画案の節「Issue type を付ける Issue」の書式は [plan-format.md](references/plan-format.md) にある。
 
 このスキル (issue-type-apply) は、サブコマンド `issue-types list`・`issue-types plan`・`issue-types apply` を順に実行する。名前が似ているので、この文書では「スキル」と「サブコマンド」を添えて区別する。
 

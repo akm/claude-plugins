@@ -390,5 +390,5 @@ def current_and_next(repo, target=None, carve_out=False):
         return unsatisfied(*errors)
     if carve_out and out["current"] and out["current"]["running"]:
         out["current"]["selectable"] = False
-        out["current"]["reason"] = "リリースの実行中に切り出すときは、今のリリースを選べない (計画の R13)"
+        out["current"]["reason"] = "リリースの実行中に切り出すときは、今のリリースを選べない"
     return {**out, "status": "ok"}

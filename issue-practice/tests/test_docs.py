@@ -10,6 +10,7 @@
   ディレクトリ `issue-practice/skills/` のスキルをすべて挙げている (計画の U5)
 - 入口 (ファイル `issue-practice/scripts/issue_practice.py`) の docstring のサブコマンドの一覧と、サブコマンドごとの --help が、
   引数・出力・終了コードを示す (計画の KTD2・KTD10)
+- スキルと文書と --help に、インストールした利用者が内容を調べられない番号 (計画の番号と、リポジトリの分からない #344) が無い
 """
 
 import os
@@ -174,6 +175,36 @@ def run_entry(*args):
     return subprocess.run([sys.executable, ENTRY, *args], capture_output=True, text=True)
 
 
+# 計画の番号と、リンクの無い #344。計画の文書は、インストールしたプラグインに入らない。#344 は、スキルを実行したリポジトリの Issue と
+# 読める。R52 のような単独の番号は、リリースの例の番号 (R285 など) と区別できないので対象にしない
+UNRESOLVABLE_REF = re.compile(r"計画の (?:R|U)[0-9]|(?<![A-Za-z0-9])KT?D[0-9]|(?<!Issue )#344(?![0-9])")
+
+
+class UnresolvableRefTest(unittest.TestCase):
+
+    def assert_no_refs(self, name, text):
+        found = [f"{name}:{n}: {line.strip()}" for n, line in enumerate(text.splitlines(), 1)
+                 if UNRESOLVABLE_REF.search(line)]
+        self.assertEqual(found, [], "番号の代わりに、必要な理由を文で書くこと")
+
+    def test_skills_and_references(self):
+        root = os.path.join(HERE, "..")
+        paths = [os.path.join(directory, name)
+                 for top in ("skills", "references")
+                 for directory, _, names in os.walk(os.path.join(root, top))
+                 for name in names if name.endswith(".md")]
+        self.assertTrue(paths)
+        for path in sorted(paths):
+            with self.subTest(path=os.path.relpath(path, root)), open(path, encoding="utf-8") as f:
+                self.assert_no_refs(os.path.relpath(path, root), f.read())
+
+    def test_help(self):
+        self.assert_no_refs("--help", run_entry("--help").stdout)
+        for group, command in entry_subcommands():
+            with self.subTest(command=f"{group} {command}"):
+                self.assert_no_refs(f"{group} {command} --help", run_entry(group, command, "--help").stdout)
+
+
 class EntryHelpTest(unittest.TestCase):
 
     def test_docstring_lists_every_subcommand(self):
@@ -204,7 +235,7 @@ class EntryHelpTest(unittest.TestCase):
     def test_docstring_exit_codes(self):
         with open(ENTRY, encoding="utf-8") as f:
             doc = f.read().split('"""')[1]
-        exit_section = doc.split("終了コード (計画の KTD10):\n", 1)[1]
+        exit_section = doc.split("終了コード:\n", 1)[1]
         self.assertEqual(re.findall(r"^  ([0-9])  ", exit_section, re.MULTILINE), ["0", "3", "4"])
 
     def test_argument_error_is_exit_2(self):
