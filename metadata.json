@@ -1,0 +1,68 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01MARMB87DGJ9YGYYK0QGMSY80",
+  "strategy": "manual-commit",
+  "branch": "fix/367-plan-refs",
+  "checkpoints_count": 7,
+  "files_touched": [
+    "issue-practice/references/closing-conditions.md",
+    "issue-practice/references/draft-plan.md",
+    "issue-practice/references/issue-bodies.md",
+    "issue-practice/references/issue-categories.md",
+    "issue-practice/references/record-comments.md",
+    "issue-practice/references/release-plan-table.md",
+    "issue-practice/references/scenarios.md",
+    "issue-practice/references/start-instruction.md",
+    "issue-practice/references/terms.md",
+    "issue-practice/references/workflow.md",
+    "issue-practice/scripts/issue_practice.py",
+    "issue-practice/scripts/issue_practice/closecheck.py",
+    "issue-practice/scripts/issue_practice/managing.py",
+    "issue-practice/scripts/issue_practice/releaseops.py",
+    "issue-practice/scripts/issue_practice/releaseplan.py",
+    "issue-practice/skills/issue-type-apply/SKILL.md",
+    "issue-practice/skills/managing-issue-close/SKILL.md",
+    "issue-practice/skills/managing-issue-plan/SKILL.md",
+    "issue-practice/skills/managing-issue-plan/references/merge-plan.md",
+    "issue-practice/skills/managing-issue-run/SKILL.md",
+    "issue-practice/skills/new-issue/SKILL.md",
+    "issue-practice/skills/release-close/SKILL.md",
+    "issue-practice/skills/release-issue-plan/SKILL.md",
+    "issue-practice/skills/release-issue-plan/references/release-issue.md",
+    "issue-practice/skills/release-plan/SKILL.md",
+    "issue-practice/skills/release-plan/references/release-plan-issue.md",
+    "issue-practice/skills/release-run/SKILL.md",
+    "issue-practice/skills/working-issue/SKILL.md",
+    "issue-practice/tests/test_docs.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 82,
+    "cache_creation_tokens": 586430,
+    "cache_read_tokens": 9057002,
+    "output_tokens": 38402,
+    "api_call_count": 33
+  },
+  "redaction": {
+    "replacements": 123,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 88,
+      "key_context": 33,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
