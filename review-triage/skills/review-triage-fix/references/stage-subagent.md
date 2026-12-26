@@ -37,13 +37,13 @@
 
 | effort の指定 | Agent ツールの引数 `effort` |
 | --- | --- |
-| 未設定 (空) | 渡さない。effort は Claude Code が決める (呼び出し元と同じモデルなら、環境変数 `CLAUDE_CODE_SUBAGENT_EFFORT` があればその値、無ければセッションの effort になる) |
+| 未設定 (空) | 渡さない。effort は Claude Code が決める。環境変数 `CLAUDE_CODE_SUBAGENT_EFFORT` やセッションの effort などから決まり、順序と条件は、公式ドキュメントの [Choose an effort level](https://code.claude.com/docs/en/sub-agents#choose-an-effort-level) にある |
 | `low` / `medium` / `high` / `xhigh` / `max` | 指定をそのまま渡す |
 
 - 立案者の選択で指定された effort は、上の表に無い値か、Agent ツールに引数 `effort` が無ければ、渡せないとする。渡せないときの扱いは、[SKILL.md](../SKILL.md) の手順 4 の B と C。
 - **報告の effort は、渡した値を書く** (渡さなかったら「指定なし」)。sub-agent は自分の effort を確認できないので、自己申告を根拠にしない。
 
-**限界**: 値の検査では、実効モデルがその effort に対応していない (受け付けない、または別の値として扱われる) ことは検出できない。環境変数 `CLAUDE_CODE_EFFORT_LEVEL` があれば、渡した値や、渡さなかったときの上の値よりそれが優先されることも検出できない。
+**限界**: 値の検査では、実効モデルがその effort に対応していない (受け付けない、または別の値として扱われる) ことは検出できない。環境変数 `CLAUDE_CODE_EFFORT_LEVEL` があれば、渡した値や、渡さなかったときに Claude Code が決める値よりそれが優先されることも検出できない。
 
 ### 実効モデルの解決
 
