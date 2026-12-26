@@ -1,0 +1,36 @@
+<create-pr-command>
+## Overview
+
+Create a pull request for the changes in this session, ready for review (not a draft).
+
+## Steps
+
+1. Check for uncommitted changes. If any exist, stage and commit them with a message that describes what changed and why.
+2. Push the branch to the remote.
+3. Open the PR with `gh pr create`. Do not pass `--draft`: the user chose “Create PR”, not “Create draft PR”, for this request, and that explicit choice overrides any saved memory, standing instruction, or earlier plan to open it as a draft. When the target below names a base branch and that branch exists on origin (`git ls-remote --heads origin <base>`), pass it with `--base`; otherwise leave `--base` off and let gh infer it. Write a title that summarizes the change and a body that covers what changed, why, and anything a reviewer should know. If the repo has a PR template, follow it.
+4. Report the PR URL when done. Wrap the URL in a `<pr-created>` tag on its own line so the UI can render a live status card, like this: `<pr-created>https://github.com/owner/repo/pull/123</pr-created>`
+
+If an open PR already exists for this branch, push any new commits and report the existing URL wrapped in the same `<pr-created>` tag instead of creating a duplicate, and leave that PR's draft or ready state as it is.
+
+## Target
+
+Repository: akm/claude-plugins
+Branch: fix/367-plan-refs
+Base branch: main
+Working directory: /Users/akima/workspace/claude-plugins
+</create-pr-command>
+
+---
+
+/review-triage:review-rally code-review sonnet high 下限 should
+
+---
+
+<cross-session-message from="local_5c6404c0-3fac-4fb1-b416-ddf6fbc6434f" from-name="review-rally 20261226-1735-fix-367-plan-refs のレビュー">
+review-rally 20261226-1735-fix-367-plan-refs 20261226-1736-fix-367-plan-refs-1-code-review-sonnet: done /Users/akima/workspace/claude-plugins/.claude/worktrees/review-rally-bf19c2/tmp/review-rally/20261226-1735-fix-367-plan-refs/review-20261226-1736-fix-367-plan-refs-1-code-review-sonnet.yaml
+skill: 呼んだ (Skill ツールで code-review)。
+渡した effort: high (args は "high ccc0fa11..a300fbe2")。
+モデル: sonnet (このセッションのモデル claude-sonnet-5-6 で実行した。Skill ツールにモデルを渡す引数は無い)。sub-agent は起動していない。
+指摘: 2 件 (どちらも nit)、residual 3 件。
+確認: HEAD は a300fbe2fe57cf0f0f3e8f3cd667075dcbc88918 のままで、git status --porcelain の出力は空。作ったファイルは結果の YAML だけ (issue-practice/tests/test_docs.py を unittest で実行したときは 17 件すべて成功した)。
+</cross-session-message>
