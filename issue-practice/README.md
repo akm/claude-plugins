@@ -26,12 +26,12 @@ GitHub の Issue の使い方 (Issue の分類と本文の形・リリースの�
 | [issue-type-apply](skills/issue-type-apply/SKILL.md) | 開いている Issue のうち Issue type の無いものの分類を決め、計画案で承認を得てから、分類の Issue type を付ける。付いている Issue type・本文・題名は変えない |
 | [managing-issue-plan](skills/managing-issue-plan/SKILL.md) | 管理 Issue を作業 Issue に分ける計画 (クローズ条件・ブランチの構成・PR マージ計画の表と図) を計画案で調整し、承認を得てから作業 Issue を作って管理 Issue の本文に書く。1 つのセッションで進められる Issue は自己管理 Issue として計画する |
 | [managing-issue-run](skills/managing-issue-run/SKILL.md) | 管理セッションとして、作業セッションを最初の指示を渡して起動し、報告を受けて PR マージ計画の表を書き換え、管理セッションの交代を扱う |
-| [managing-issue-close](skills/managing-issue-close/SKILL.md) | 作業 Issue・管理 Issue・自己管理 Issue を、閉じる前の検査をしてから閉じ、依存先とする Issue に片付いたことを書く |
+| [managing-issue-close](skills/managing-issue-close/SKILL.md) | 作業 Issue・管理 Issue・自己管理 Issue を、クローズする前の検査をしてからクローズし、依存先とする Issue に片付いたことを書く |
 | [working-issue](skills/working-issue/SKILL.md) | 作業セッションとして作業 Issue を進め、PR を作り、チェックと根拠のリンクを入れて、管理セッションに報告する |
 | [release-plan](skills/release-plan/SKILL.md) | リリースの順番と各リリースに含める Issue を計画案で調整し、承認を得てから、リリース計画 Issue・リリース Issue・リリースマイルストーンを作って、ラベル `current` を付け替える。取りやめたリリース・急ぎのリリースの追加・2 つ目のリリース対象の追加も扱う |
 | [release-issue-plan](skills/release-issue-plan/SKILL.md) | リリース Issue 1 つの計画 (7 つの項目) を計画案で調整し、承認を得てから本文に書いて、題名の `[DRAFT]` を外す |
 | [release-run](skills/release-run/SKILL.md) | リリースの実行を始めたことと実行の記録を書き、リリースの PR とリリース Issue にお互いの URL を書く。実行中の計画の変更と切り出しも扱う |
-| [release-close](skills/release-close/SKILL.md) | リリース Issue を、閉じる前の条件を確認してから、利用者の承認を得てリリースマイルストーンと同時に閉じる |
+| [release-close](skills/release-close/SKILL.md) | リリース Issue を、クローズする前の条件を確認してから、利用者の承認を得てリリースマイルストーンと同時にクローズする |
 
 ## 今あるもの
 
@@ -40,7 +40,7 @@ GitHub の Issue の使い方 (Issue の分類と本文の形・リリースの�
 | [skills/](skills/) | スキル (上の表) |
 | [references/](references/) | 使い方の文書 (上の節「使い方」) と、すべてのスキルが参照する、用語と書式の文書 (下の表) |
 | [scripts/issue_practice.py](scripts/issue_practice.py) | 検査のスクリプトの入口。GitHub の状態を読み、決めた形になっているかを判定する。サブコマンドの引数・出力・終了コードは `--help` で確認する |
-| [scripts/issue_practice/](scripts/issue_practice/) | 検査のスクリプトのパッケージ (`gh` の実行・識別子・記録のコメント・計画案・本文の範囲・クローズ条件のチェックボックス・リリース計画 Issue の順番の表・分類・設定ファイルの読み込み・Issue の作成・既にある Issue への Issue type の設定・PR マージ計画・管理 Issue の計画案の書き込み・閉じる前の検査・リリースの書き込み) |
+| [scripts/issue_practice/](scripts/issue_practice/) | 検査のスクリプトのパッケージ (`gh` の実行・識別子・記録のコメント・計画案・本文の範囲・クローズ条件のチェックボックス・リリース計画 Issue の順番の表・分類・設定ファイルの読み込み・Issue の作成・既にある Issue への Issue type の設定・PR マージ計画・管理 Issue の計画案の書き込み・クローズする前の検査・リリースの書き込み) |
 | [tests/](tests/) | 検査のスクリプトの自動テスト。偽の `gh` と固定データで実行する |
 
 共有の references:

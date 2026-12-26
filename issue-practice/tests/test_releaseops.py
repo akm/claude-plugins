@@ -335,8 +335,8 @@ class AddTargetTest(ReleaseOpsCase):
 
     def setUp(self):
         super().setUp()
-        self.old_plan = self.gh.add_issue(releaseplan.plan_title("20261001"), state="CLOSED")  # 表に無い閉じた計画
-        self.r0, self.m0 = self.released("前の計画で閉じた", done=True)  # 今の計画の表に無い閉じたリリース
+        self.old_plan = self.gh.add_issue(releaseplan.plan_title("20261001"), state="CLOSED")  # 表に無いクローズした計画
+        self.r0, self.m0 = self.released("前の計画でクローズした", done=True)  # 今の計画の表に無いクローズしたリリース
         self.gh.issues[self.r0]["state"] = "CLOSED"
         self.gh.milestones[self.m0]["state"] = "closed"
         self.r1, self.m1 = self.released("バックアップ", done=True)
@@ -378,18 +378,18 @@ class AddTargetTest(ReleaseOpsCase):
         label = "release-target:platform"
         plan = self.gh.issues[self.plan]
         self.assertEqual((plan["title"], plan["labels"]), ("📅 リリース計画 platform 20261101", ["current", label]))
-        self.assertEqual(self.gh.issues[self.r1]["title"], f"🔖 リリース R{self.r1} platform (バックアップ)", "表の閉じたリリースも変える")
+        self.assertEqual(self.gh.issues[self.r1]["title"], f"🔖 リリース R{self.r1} platform (バックアップ)", "表のクローズしたリリースも変える")
         self.assertEqual(self.gh.issues[self.r2]["title"], f"[DRAFT] 🔖 リリース R{self.r2} platform (絞り込み)")
         for number in (self.r1, self.r2):
             self.assertEqual(self.gh.issues[number]["labels"], [label])
         self.assertEqual(self.gh.milestones[self.m1]["title"], f"R{self.r1} platform (バックアップ)")
         self.assertEqual(self.gh.milestones[self.m2]["title"], f"R{self.r2} platform (絞り込み)")
         self.assertEqual(self.gh.issues[self.wish]["milestone"], self.m2, "マイルストーンの名前を変えても、Issue の設定は残る")
-        # 表に無い閉じた Issue とマイルストーンは変えない
+        # 表に無いクローズした Issue とマイルストーンは変えない
         self.assertEqual((self.gh.issues[self.old_plan]["title"], self.gh.issues[self.old_plan]["labels"]),
                          (releaseplan.plan_title("20261001"), []))
-        self.assertEqual(self.gh.issues[self.r0]["title"], releaseplan.release_title(self.r0, "前の計画で閉じた", draft=False))
-        self.assertEqual(self.gh.milestones[self.m0]["title"], releaseplan.milestone_title(self.r0, "前の計画で閉じた"))
+        self.assertEqual(self.gh.issues[self.r0]["title"], releaseplan.release_title(self.r0, "前の計画でクローズした", draft=False))
+        self.assertEqual(self.gh.milestones[self.m0]["title"], releaseplan.milestone_title(self.r0, "前の計画でクローズした"))
         comments = [c["body"] for c in self.gh.comments[self.plan]]
         self.assertEqual([c.split("\n")[0] for c in comments],
                          [f"issue-practice: approval draft={ADD_NAME}", f"issue-practice: plan-change draft={ADD_NAME}"])
@@ -837,7 +837,7 @@ class CloseTest(ReleaseOpsCase):
         self.assertIn("## 会話で確認したこと\n\n手順はすべて行った", record)
 
     def test_satisfied_with_pr_name_of_plan(self):
-        """計画の PR の名前を書き換えずに残したまま閉じられる。検査のスクリプトは、実際の PR の題名と比べない。"""
+        """計画の PR の名前を書き換えずに残したままクローズできる。検査のスクリプトは、実際の PR の題名と比べない。"""
         body = self.gh.issues[self.r]["body"]
         self.gh.issues[self.r]["body"] = body.replace("- PR: ", "- PR の名前 (計画時の案): 🔖 計画の名前\n- PR: ", 1)
         self.assertEqual(releaseops.show(self.ref)["pr_name"], "🔖 計画の名前")
@@ -850,7 +850,7 @@ class CloseTest(ReleaseOpsCase):
         self.assertEqual((self.gh.issues[self.r]["state"], self.gh.milestones[self.m]["state"]), ("CLOSED", "open"))
         result = releaseops.close_apply(self.ref, "")
         self.assertEqual(result["status"], "ok", result["errors"])
-        self.assertEqual([d["action"] for d in result["done"]], ["close-milestone"], "残りだけを閉じる")
+        self.assertEqual([d["action"] for d in result["done"]], ["close-milestone"], "残りだけをクローズする")
 
     def test_unsatisfied(self):
         self.gh.add_issue("残り", milestone=self.m)

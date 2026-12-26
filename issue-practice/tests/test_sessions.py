@@ -112,7 +112,7 @@ class ActiveSessionsTest(FakeGhCase):
         self.assertEqual((out["managing"]["session"], out["managing"]["previous"], out["managing"]["name"]),
                          ("local_m2", "local_m1", "r#10 管理: x"))
         self.assertFalse([a for a in self.recorded() if a[:2] == ["api", f"repos/{REPO}/issues/14/comments"]],
-                         "閉じた作業 Issue のコメントは読まない")
+                         "クローズした作業 Issue のコメントは読まない")
         self.assertEqual(out["unplanned"], [{"number": 17, "url": issue_url(17), "title": "#17"}],
                          "承認の記録が無い sub-issue は、計画に無い sub-issue (投稿者が違う approval は読まない)")
 

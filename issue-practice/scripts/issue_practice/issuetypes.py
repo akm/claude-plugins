@@ -207,7 +207,7 @@ def plan(path, repo, root):
             problems.append(f"分類「{dict(categories.CATEGORIES)[row['category']]}」の Issue type {type_name!r} が、"
                             "リポジトリで使えない (無いか、有効ではない)")
         if issue is None:
-            problems.append("開いている Issue の一覧に無い (閉じているか、無いか、PR)")
+            problems.append("開いている Issue の一覧に無い (クローズされているか、無いか、PR)")
         elif issue["issue_type"] is not None and issue["issue_type"] != type_name:
             problems.append(f"別の Issue type {issue['issue_type']!r} が付いている (上書きしない。分類を変えるときは、"
                             "文書 issue-categories.md の節「分類を変えるとき」に従う)")

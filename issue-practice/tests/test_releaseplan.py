@@ -77,7 +77,7 @@ class DecideTest(unittest.TestCase):
 
     def test_first_closed_and_second_draft(self):
         self.assertEqual(self.decide([(10, "CLOSED", "a"), (11, "OPEN", "[DRAFT] b"), (12, "OPEN", "[DRAFT] c")]),
-                         (None, 11), "「今」が無いときは、閉じていない最初のリリース Issue が「次」")
+                         (None, 11), "「今」が無いときは、クローズされていない最初のリリース Issue が「次」")
 
     def test_next_skips_closed_rows(self):
         self.assertEqual(self.decide([(10, "OPEN", "a"), (11, "CLOSED", "b"), (12, "OPEN", "[DRAFT] c")]), (10, 12))

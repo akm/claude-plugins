@@ -28,7 +28,7 @@ Issue の番号・URL・マイルストーンの名前は、文から読み取�
 3. **見直す**: 次のことを利用者に示し、それぞれ質問する。
    - `release show` の `memos` (メモのコメント): メモごとに、計画に取り込むか・Issue に切り出すか (スキル `new-issue`)・次のリリースに回すかを質問する。回答は、計画案の節「メモの扱い」に書く。
    - `issue_practice.py release review --repo <owner/repo>` の `unassigned` (マイルストーンの無い開いた Issue): このリリースに入れるかを質問する。入れる Issue は、承認の後に `gh issue edit <Issue> --milestone <release show の milestone.title>` で設定する。
-   - 同じ出力の `dependencies` (節「依存先」に閉じた Issue が残っている Issue): `issue_practice.py dependents resolve --issue <閉じた Issue>` で片付いたことを書くかと、その Issue に着手するかを質問する。
+   - 同じ出力の `dependencies` (節「依存先」にクローズした Issue が残っている Issue): `issue_practice.py dependents resolve --issue <クローズした Issue>` で片付いたことを書くかと、その Issue に着手するかを質問する。
    - このリリースに含める Issue (`gh issue list --milestone "<release show の milestone.title>" --state all --json number,title,state`) と、その依存先。
 4. **リリースの手順の文書の場所を質問する**: 手順の文書のパスを、計画を立てるたびに利用者に質問する。前の計画の値を、質問せずに使わない。文書があれば、`gh api repos/<owner>/<repo>/commits/<ブランチ> --jq .sha` でコミットを得て、`https://github.com/<owner>/<repo>/blob/<コミット>/<パス>` の URL を作り、手順ごとに行うか省くかと理由を利用者と決める。文書が無ければ、このリリースの手順を利用者と決める。
    - 決めた手順でリリースに PR が要るなら、その PR の名前を決める。書き方は [release-issue.md](references/release-issue.md) の節「リリースの PR の名前」にある。

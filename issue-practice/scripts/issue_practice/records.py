@@ -313,7 +313,7 @@ def read_sub_issues(managing_ref, closed=False):
     """管理 Issue の sub-issue と、それぞれの記録のコメントを読む。
 
     記録のコメント approval がある sub-issue が作業 Issue で、無い sub-issue は計画に無い sub-issue (#344)。closed が偽なら、
-    閉じた sub-issue の記録のコメントは読まない (records と approved を None にする)。
+    クローズした sub-issue の記録のコメントは読まない (records と approved を None にする)。
     返り値は ([{"number", "url", "state", "title", "records", "approved"}], None) か (None, 失敗した gh の結果)。
     """
     subs, failure = fetch_sub_issues(managing_ref)
@@ -356,7 +356,7 @@ def _session_entry(record):
 def active_sessions(managing_ref):
     """管理 Issue の管理セッションと、作業 Issue (管理 Issue の sub-issue) の動いている作業セッションを、記録のコメントから集める。
 
-    作業 Issue ごとに、最後の session の記録 (role=working) を使う。閉じた作業 Issue・session の記録が無い作業 Issue・
+    作業 Issue ごとに、最後の session の記録 (role=working) を使う。クローズした作業 Issue・session の記録が無い作業 Issue・
     最後の session の記録と同じセッションの abandon の記録がある作業 Issue は除く。開いている sub-issue のうち、記録の
     コメント approval が無いものは、計画に無い sub-issue として unplanned に入れる (#344)。
     返り値は ({"managing", "sessions", "excluded", "unplanned"}, None) か (None, 失敗した gh の結果)。managing は管理 Issue の
