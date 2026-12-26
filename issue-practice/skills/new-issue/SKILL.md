@@ -37,7 +37,7 @@ Issue の番号・URL・マイルストーンの名前は、文から読み取�
    2. 先頭を [draft-plan.md](../../references/draft-plan.md) の形で書く。節「元にした Issue」には、切り出しのときの元の Issue と、項目「この Issue を依存先とする Issue」に書く Issue を、URL と `issue_practice.py body show --issue <Issue>` の出力の `sha256` で書く。どちらも無ければ `- なし`。
    3. 節「作る Issue」を [issue-bodies.md](../../references/issue-bodies.md) の書式で書き、項目「分類」に手順 1 で決めた分類を書く。見出し `### <キー>: <題名>` の題名は、[issue-categories.md](../../references/issue-categories.md) の、その分類の定義の項目「題名に書くこと」の形で書く (例: 問題とバグは、節「問題とバグの題名」の「〜してしまう」の形)。分類は、Issue type のほかに、題名の形と本文の節からも読み取れるようにしているため (同じ文書の節「分類の表し方」)。本文は、分類のテンプレート ([issue-bodies.md](../../references/issue-bodies.md) の節「分類ごとの本文」) の節の見出しで書き、必ず書く節を省かない。切り出しなら、節「切り出すときに足す節」の 2 つの節も書く。問題・バグ・要望は、まず問題か要望として書く。解決策を書くときは、案として節「解決策の案」に書く。クローズ条件は、分かる範囲で書く。依存先が Issue なら項目「依存先の Issue」にも書き、PR と人の判断は本文の節「依存先」だけに書く。作る Issue を依存先とする既にある Issue があれば、項目「この Issue を依存先とする Issue」に書く。管理 Issue の sub-issue にするなら、項目「親 Issue」に管理 Issue を書く。
    4. `issue_practice.py draft parse <ファイル>` で先頭の書式を確認する。
-5. **書き込みを示す**: `issue_practice.py issues plan <ファイル> --repo <owner/repo> --root <ルート>` を実行する。終了コードが 3 なら、誤りの行番号を見て計画案を直すか、GitHub の状態 (閉じた依存先・無いマイルストーンなど) を利用者に示して質問する。
+5. **書き込みを示す**: `issue_practice.py issues plan <ファイル> --repo <owner/repo> --root <ルート>` を実行する。終了コードが 3 なら、誤りの行番号を見て計画案を直すか、GitHub の状態 (クローズした依存先・無いマイルストーンなど) を利用者に示して質問する。
 6. **承認を得る**:
    - **1 件のとき**: 題名・分類 (と、手順 1 で当てはまった分類の決め方の項目)・設定する Issue type・本文・マイルストーン・ラベル・親 Issue・依存先の Issue・この Issue を依存先とする Issue を会話で示し、利用者の承認を得る。
    - **何件かのとき**: 計画案のファイルのパスを示して読んでもらい、Issue ごとの分類と当てはまった分類の決め方の項目・設定する Issue type を会話で示して、調整する。調整したら計画案を直し、手順 5 からやり直す。

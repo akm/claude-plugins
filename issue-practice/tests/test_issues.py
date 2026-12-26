@@ -236,7 +236,7 @@ class IssuesPlanTest(IssuesCliCase):
 
     def test_github_state_errors(self):
         cases = {
-            "閉じた依存先": item("a", "x", blocked="#13"),
+            "クローズした依存先": item("a", "x", blocked="#13"),
             "番号が PR の依存先": item("a", "x", blocked="#7"),
             "無いマイルストーン": item("a", "x", milestone="R99 (無い)"),
             "無いラベル": item("a", "x", labels="無いラベル"),
@@ -579,7 +579,7 @@ class IssuesDependentsTest(IssuesCliCase):
         cases = {
             "節「元にした Issue」に無い": (item("a", "x", blocking="#50"), "- なし", self.existing(), 9, "元にした Issue」に無い"),
             "PR": (item("a", "x", blocking="#7"), dep_source(7), self.existing(number=7), 9, "PR"),
-            "閉じている": (item("a", "x", blocking="#50"), dep_source(), self.existing(state="CLOSED"), 9, "閉じている"),
+            "クローズされている": (item("a", "x", blocking="#50"), dep_source(), self.existing(state="CLOSED"), 9, "クローズされている"),
             "本文が変わった": (item("a", "x", blocking="#50"), dep_source(), self.existing(body=changed), 5, "変わった"),
             "書く場所が決まらない": (item("a", "x", blocking="#50"), dep_source(body="## 依存先\n\n## 依存先\n"),
                                      self.existing(body="## 依存先\n\n## 依存先\n"), 5, "書き込めない"),

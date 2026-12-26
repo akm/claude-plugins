@@ -480,7 +480,7 @@ def build(items, state, file_name, loaded, sources):
 
     for item in items:
         if item["milestone"] and item["milestone"] not in state["milestones"]:
-            error(item, f"マイルストーン {item['milestone']!r} が無いか、閉じている")
+            error(item, f"マイルストーン {item['milestone']!r} が無いか、クローズされている")
         for label in item["labels"]:
             if label.lower() in state["labels"] or any(label == l["name"] for l in labels_to_create):
                 continue
@@ -496,14 +496,14 @@ def build(items, state, file_name, loaded, sources):
             if "/pull/" in data["url"]:
                 error(item, f"{role} {ref['key']} は PR (blocked by と sub-issue は Issue どうしの関係)")
             elif data.get("state") != "OPEN":
-                error(item, f"{role} {ref['key']} が閉じている")
+                error(item, f"{role} {ref['key']} がクローズされている")
             ref["url"] = data["url"]
         for ref in item["blocking"]:
             data = state["dependents"][ref["key"].lower()]["issue"]
             if "/pull/" in data["url"]:
                 error(item, f"この Issue を依存先とする Issue {ref['key']} は PR (blocked by は Issue どうしの関係)")
             elif data.get("state") != "OPEN":
-                error(item, f"この Issue を依存先とする Issue {ref['key']} が閉じている")
+                error(item, f"この Issue を依存先とする Issue {ref['key']} がクローズされている")
             elif not _source(sources, ref):
                 error(item, f"この Issue を依存先とする Issue {ref['key']} が、計画案の節「元にした Issue」に無い "
                             "(本文の節「依存先」を書き換えるので、URL と本文の SHA-256 を書く)")

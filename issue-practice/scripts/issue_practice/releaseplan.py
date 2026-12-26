@@ -204,7 +204,7 @@ def find_milestone(milestones, number, target):
         found.append(milestone)
     if not found:
         return {"error": f"リリース Issue #{number} のリリースマイルストーン (R{number} "
-                         f"{target + ' ' if target else ''}(主題)) が無いか、閉じている"}
+                         f"{target + ' ' if target else ''}(主題)) が無いか、クローズされている"}
     if len(found) > 1:
         return {"error": f"リリース Issue #{number} のリリースマイルストーンが複数ある "
                          f"({', '.join(repr(m.get('title')) for m in found)})"}

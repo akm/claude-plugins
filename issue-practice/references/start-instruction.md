@@ -92,7 +92,7 @@ issue-practice: session role=managing session=<新しい ID> previous=<前の ID
 3. 記録のコメント `session` (`previous=` 付き) を書く
 4. 管理セッションが替わったときは、検査のスクリプトのサブコマンド `sessions active` で動いている作業セッションを集め、それぞれに、新しい管理セッションの名前と ID をメッセージで送る
 
-作業 Issue を閉じずに作業セッションを終えるときは、理由を書いた記録のコメント `abandon` を作業 Issue に書きます。`sessions active` は、`abandon` の記録がある作業セッションと、閉じた作業 Issue を、動いている作業セッションから除きます。
+作業 Issue をクローズせずに作業セッションを終えるときは、理由を書いた記録のコメント `abandon` を作業 Issue に書きます。`sessions active` は、`abandon` の記録がある作業セッションと、クローズした作業 Issue を、動いている作業セッションから除きます。
 
 ## 報告
 

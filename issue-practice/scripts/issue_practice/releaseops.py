@@ -4,7 +4,7 @@
 計画案の書式と名前の形の SSOT は、文書 `issue-practice/skills/release-plan/references/release-plan-issue.md` と
 このモジュールの定数。テスト (ファイル `issue-practice/tests/test_releaseops.py`) が、文書の表と定数が一致することを確認する。
 
-種類「新しい計画」の「実行する」は、計画の R38 の 6 つの手順の順に書き、続けて取りやめたリリースを閉じる (R39)。
+種類「新しい計画」の「実行する」は、計画の R38 の 6 つの手順の順に書き、続けて取りやめたリリースをクローズする (R39)。
 
 1. 新しいリリース計画 Issue を作る (ラベル current は付けない) と、記録のコメント approval を書く
 2. まだ無いリリース Issue (題名に [DRAFT]) とリリースマイルストーンを作ってお互いの URL を書き、Issue の入れ先の
@@ -12,9 +12,9 @@
 3. 新しい計画にラベル current を付ける
 4. 古い計画からラベル current を外す
 5. 新しい計画に記録のコメント current-swap を書く
-6. 古い計画を閉じる
+6. 古い計画をクローズする
 7. 取りやめたリリースのメモをコピーし、記録のコメント plan-change を書いて、リリース Issue (not planned) と
-   マイルストーンを閉じる
+   マイルストーンをクローズする
 
 どの手順も、GitHub の今の状態を読んで、済んでいないものだけを行う。途中で失敗しても、同じ計画案でやり直せる
 (作り済みの Issue は、本文の最後の行 created-from で見つける。計画の KTD5)。種類「急ぎのリリースの追加」(R40) は、
@@ -482,7 +482,7 @@ def _observe(parsed, repo):
         if "/pull/" in issue["url"]:
             errors.append({"line": dest["line"], "message": f"{where} は PR"})
         elif issue["state"] != "OPEN":
-            errors.append({"line": dest["line"], "message": f"{where} が閉じている"})
+            errors.append({"line": dest["line"], "message": f"{where} がクローズされている"})
         elif releaseplan.parse_plan_title(issue["title"]) or releaseplan.parse_release_title(issue["title"]):
             errors.append({"line": dest["line"], "message": f"{where} は、リリース計画 Issue かリリース Issue"})
         elif dest["release"] is not None and issues.NO_RELEASE_LABEL in issue["labels"]:
@@ -490,7 +490,7 @@ def _observe(parsed, repo):
         if dest["release"] is not None:
             release = releases[dest["release"]["number"] or dest["release"]["key"]]
             if release.get("closed"):
-                errors.append({"line": dest["line"], "message": f"{where} の入れ先のリリース Issue が閉じている"})
+                errors.append({"line": dest["line"], "message": f"{where} の入れ先のリリース Issue がクローズされている"})
     state["dests"] = dests
     # 取りやめるリリース
     cancels = {}
@@ -556,7 +556,7 @@ def _known_release(issue, row, state, target, errors):
         return out
     out["milestone"] = found[0]
     if not out["closed"] and found[0].get("state") != "open":
-        errors.append({"line": row["line"], "message": f"{where} は開いているのに、リリースマイルストーンが閉じている"})
+        errors.append({"line": row["line"], "message": f"{where} は開いているのに、リリースマイルストーンがクローズされている"})
     return out
 
 
@@ -635,7 +635,7 @@ def _check_plans(parsed, state, errors, repo):
             errors.append({"line": None, "message": f"ラベル current の付いた計画が、今の計画 #{old} だけではない: "
                                                     f"{sorted(numbers) or NONE_VALUE}"})
         elif current["state"] != "OPEN":
-            errors.append({"line": None, "message": f"今の計画 #{old} が閉じている"})
+            errors.append({"line": None, "message": f"今の計画 #{old} がクローズされている"})
         if current and current["table"] is not None:
             new_numbers = [r["number"] for r in parsed["rows"] if r["number"]]
             old_numbers = [r["number"] for r in current["table"]]
@@ -651,7 +651,7 @@ def _check_plans(parsed, state, errors, repo):
             errors.append({"line": None, "message": f"ラベル current の付いた計画が、計画案の項目「今の計画」と違う: "
                                                     f"{sorted(numbers) or NONE_VALUE}"})
         elif current and current["state"] != "OPEN":
-            errors.append({"line": None, "message": f"今の計画 #{old} が閉じている"})
+            errors.append({"line": None, "message": f"今の計画 #{old} がクローズされている"})
     else:
         allowed = {n for n in (old, new) if n}
         if not numbers <= allowed:
@@ -659,7 +659,7 @@ def _check_plans(parsed, state, errors, repo):
         elif new not in numbers and old is not None and old not in numbers:
             errors.append({"line": None, "message": f"新しい計画 #{new} にも今の計画 #{old} にもラベル current が無い (決めた形が崩れている)"})
         elif current and current["state"] != "OPEN" and new not in numbers:
-            errors.append({"line": None, "message": f"今の計画 #{old} が閉じているのに、新しい計画 #{new} にラベル current が無い"})
+            errors.append({"line": None, "message": f"今の計画 #{old} がクローズされているのに、新しい計画 #{new} にラベル current が無い"})
     if current and current["table"] is not None:
         in_new = {r["number"] for r in parsed["rows"] if r["number"]}
         cancelled = {c["number"] for c in parsed["cancels"]}
@@ -780,7 +780,7 @@ def _write(parsed, state, repo, writer):
                 f"- {r['url'] or r['key']}" for r in made_releases)
             writer.act(4, "record-plan-change", lambda: _comment(holder_url, f"{line}\n\n{text}\n"), url=holder_url)
         return {"plan": None, "releases": made_releases}
-    # 手順 3〜6: ラベル current の付け替えと、古い計画を閉じる
+    # 手順 3〜6: ラベル current の付け替えと、古い計画をクローズする
     current = state["current"]
     numbers = set(state["current_plans"])
     new_number = holder["number"] if holder else None
@@ -932,7 +932,7 @@ def _write_cancel(cancel, state, parsed, plan_url, writer, made):
 #
 # リリース対象が 1 つ (ラベル release-target:<名前> が無い) のリポジトリに 2 つ目のリリース対象を足すとき、既にある
 # リリース対象に名前を付ける。名前を付けるのは、開いているリリース計画 Issue とリリース Issue のすべてと、今の計画の表の
-# 閉じたリリース Issue と、それらのリリースマイルストーン (閉じたものも含む)。表に無い閉じた Issue (前の計画など) は変えない。
+# クローズしたリリース Issue と、それらのリリースマイルストーン (クローズしたものも含む)。表に無いクローズした Issue (前の計画など) は変えない。
 
 def _title_target(title):
     """題名がリリース計画 Issue かリリース Issue の形なら (True, リリース対象の名前か None)、そうでなければ (False, None)。"""
@@ -1029,7 +1029,7 @@ def _observe_add_target(parsed, repo):
             if "errors" in table:
                 errors.append({"line": None, "message": f"今の計画 {ref['key']} の表: " + "・".join(table["errors"])})
             else:
-                # 表の閉じたリリース Issue にも名前を付ける (今のリリースと次のリリースを決めるときに、表のすべての行を読むため)
+                # 表のクローズしたリリース Issue にも名前を付ける (今のリリースと次のリリースを決めるときに、表のすべての行を読むため)
                 for row in table["rows"]:
                     if row["number"] in items or row["number"] in open_named:
                         continue  # 開いているものは、上で確認した
@@ -1206,7 +1206,7 @@ def unassigned(open_issues):
 
 
 def _resolved_dependencies(repo, open_issues):
-    """本文の節「依存先」に、閉じた blocked by の Issue が残っている開いた Issue (片付いた記録を書き損ねたもの。R50)。"""
+    """本文の節「依存先」に、クローズした blocked by の Issue が残っている開いた Issue (片付いた記録を書き損ねたもの。R50)。"""
     out = []
     for issue in open_issues:
         body = issue.get("body") or ""
@@ -1249,7 +1249,7 @@ def _release_state(issue, target, milestones, listed, errors, where):
         out["milestone"] = {"number": milestone.get("number"), "title": milestone.get("title"),
                             "url": milestone.get("html_url"), "state": milestone.get("state")}
         if issue["state"] == "OPEN" and milestone.get("state") != "open":
-            error("開いているのに、リリースマイルストーンが閉じている")
+            error("開いているのに、リリースマイルストーンがクローズされている")
         for problem in releaseplan.check_links(issue, milestone):
             error(problem)
     if listed["invalid"]:
@@ -1487,7 +1487,7 @@ def _issue_plan_run(path, dry):
             errors.append({"line": None, "message": f"{ref['key']} の題名が、リリース Issue の形ではない: {issue['title']!r}"})
             return {**result, "status": "unsatisfied"}
         if issue["state"] != "OPEN":
-            errors.append({"line": None, "message": f"{ref['key']} が閉じている"})
+            errors.append({"line": None, "message": f"{ref['key']} がクローズされている"})
         milestones = _need(releaseplan.fetch_open_milestones(repo, state="all"))
         found = _milestones_of(milestones, issue["number"], title["target"])
         if len(found) != 1:
@@ -1583,15 +1583,15 @@ def issue_apply(path):
     return _issue_plan_run(path, dry=False)
 
 
-# --- リリース Issue とリリースマイルストーンを閉じる (R48) ---------------------------------------------------------
+# --- リリース Issue とリリースマイルストーンをクローズする (R48) ---------------------------------------------------------
 
-CLOSE_TEXT = "閉じる前の確認の結果。すべての条件を満たした。"
+CLOSE_TEXT = "クローズする前の確認の結果。すべての条件を満たした。"
 
 
 def _close_body(check, notes):
     prs = ", ".join(p["url"] for p in check["prs"]) or "PR は無い"
     total = check["issues_total"]
-    issues_text = f"{total} 件。すべて閉じている" if total else "0 件 (このリリースに含める Issue は無かった)"
+    issues_text = f"{total} 件。すべてクローズされている" if total else "0 件 (このリリースに含める Issue は無かった)"
     done = check["checkboxes"]
     done_text = ("、".join(u for u in check["evidence"] if u not in {p["url"] for p in check["prs"]}) or "なし") if done else "なし"
     lines = [CLOSE_TEXT, "",
@@ -1645,14 +1645,14 @@ def _close_run(ref, notes, dry):
 
 
 def close_plan(ref):
-    """「示す」。リリース Issue を閉じる前の検査 (closecheck.release_check) と、行う書き込みの一覧を返す。書き込まない。"""
+    """「示す」。リリース Issue をクローズする前の検査 (closecheck.release_check) と、行う書き込みの一覧を返す。書き込まない。"""
     return _close_run(ref, None, dry=True)
 
 
 def close_apply(ref, notes):
-    """「実行する」。検査を満たせば、記録のコメント close-check を書き、リリース Issue とリリースマイルストーンを閉じる。
+    """「実行する」。検査を満たせば、記録のコメント close-check を書き、リリース Issue とリリースマイルストーンをクローズする。
 
     notes は、利用者に確認した共通の条件 1・4 の結果 (記録のコメントの節「会話で確認したこと」に書く)。済んだ書き込みは
-    行わないので、片方だけ閉じた状態からやり直すと、残りだけを閉じる。
+    行わないので、片方だけクローズした状態からやり直すと、残りだけをクローズする。
     """
     return _close_run(ref, notes, dry=False)

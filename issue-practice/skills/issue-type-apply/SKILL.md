@@ -1,6 +1,6 @@
 ---
 name: issue-type-apply
-description: GitHub のリポジトリの開いている Issue のうち Issue type の無いものについて、分類 (問題・バグ・要望・タスク・成果物など 12 の分類) を決め方の順に決め、計画案のファイルで利用者の承認を得てから、分類の Issue type を付ける。既に Issue type の付いている Issue・閉じた Issue・本文・題名は変えない。設定ファイルに分類と Issue type の対応を書いた後に、それより前に作った Issue に Issue type を付けるときに使う。「既にある Issue に Issue type を付けて」「Issue type の無い Issue を分類して」「issue-type-apply を実行して」のような依頼で使う。
+description: GitHub のリポジトリの開いている Issue のうち Issue type の無いものについて、分類 (問題・バグ・要望・タスク・成果物など 12 の分類) を決め方の順に決め、計画案のファイルで利用者の承認を得てから、分類の Issue type を付ける。既に Issue type の付いている Issue・クローズした Issue・本文・題名は変えない。設定ファイルに分類と Issue type の対応を書いた後に、それより前に作った Issue に Issue type を付けるときに使う。「既にある Issue に Issue type を付けて」「Issue type の無い Issue を分類して」「issue-type-apply を実行して」のような依頼で使う。
 ---
 
 # issue-practice:issue-type-apply: 既にある Issue に Issue type を付ける
@@ -33,7 +33,7 @@ Issue の番号・URL・題名・Issue type の名前は、文から読み取ら
    2. 先頭を [draft-plan.md](../../references/draft-plan.md) の形で書く。節「元にした Issue」は `- なし` にする (本文を書き換えないため)。
    3. 節「Issue type を付ける Issue」を [plan-format.md](references/plan-format.md) の書式で書く。列「題名」には、手順 2 の出力の `title` を書く。
    - Issue が多くて、1 つの計画案では利用者が確認しにくいときは、計画案を分けてよい (例: 番号の範囲ごと)。承認は計画案ごとに得る。1 つの Issue は、どれか 1 つの計画案にだけ書く。
-5. **書き込みを示す**: `issue_practice.py issue-types plan <ファイル> --repo <owner/repo> --root <ルート>` を実行する。終了コードが 3 なら、計画案の誤りは行番号を見て直し、GitHub の状態 (閉じた Issue・別の Issue type が付いた Issue・リポジトリで使えない Issue type) と設定ファイルの誤りは、利用者に示して質問する。
+5. **書き込みを示す**: `issue_practice.py issue-types plan <ファイル> --repo <owner/repo> --root <ルート>` を実行する。終了コードが 3 なら、計画案の誤りは行番号を見て直し、GitHub の状態 (クローズした Issue・別の Issue type が付いた Issue・リポジトリで使えない Issue type) と設定ファイルの誤りは、利用者に示して質問する。
 6. **承認を得る**: 計画案のファイルのパスを示して読んでもらい、Issue ごとの分類・当てはまった分類の決め方の項目・付ける Issue type (出力の `items` の `issue_type`) を会話で示して、調整する。調整したら計画案を直し、手順 5 からやり直す。承認は、このセッションの会話で利用者から直接得る。
 7. **付ける**: `issue_practice.py issue-types apply <ファイル> --repo <owner/repo> --root <ルート>` を実行する。承認の記録のコメントは書かない (理由は [draft-plan.md](../../references/draft-plan.md) の節「承認の記録」)。
    - 終了コードが 4 なら、出力の `done` (それまでに付けた Issue) と `gh_error` を利用者に示し、やり直すかを質問する。やり直すときは、同じ計画案で同じコマンドを実行する。付け済みの Issue には何もしない。
@@ -43,7 +43,7 @@ Issue の番号・URL・題名・Issue type の名前は、文から読み取ら
 ## このスキルがしないこと
 
 - 既に Issue type の付いている Issue の Issue type を変えること。分類を変えるときは、[issue-categories.md](../../references/issue-categories.md) の節「分類を変えるとき」に従って変える。
-- 閉じた Issue と PR に Issue type を付けること。
+- クローズした Issue と PR に Issue type を付けること。
 - Issue の本文・題名・ラベルを変えること。分類ごとの必ず書く節の検査もしない。
 - 承認の記録のコメントを書くこと。
 - 承認の無いまま Issue type を付けること。

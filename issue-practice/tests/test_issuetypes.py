@@ -2,7 +2,7 @@
 """既にある Issue に Issue type を付けるサブコマンドのグループ issue-types のテスト (#344 の 3 つ目の PR)。
 
 開いている Issue の一覧は、偽の gh (ファイル `issue-practice/tests/fake-gh`) で、確認用のリポジトリで取った固定データを返して読む。
-Issue type の付いた Issue・付いていない Issue・閉じた Issue・PR が混ざる場合は、状態を持つ偽の GitHub
+Issue type の付いた Issue・付いていない Issue・クローズした Issue・PR が混ざる場合は、状態を持つ偽の GitHub
 (ファイル `issue-practice/tests/fakegithub.py`) で確認する。計画案の節「Issue type を付ける Issue」は、文字列と一時ファイルで確認する。
 """
 
@@ -110,12 +110,12 @@ class ListOpenTest(unittest.TestCase):
         untyped = self.gh.add_issue("付いていない")
         typed = self.gh.add_issue("付いている")
         self.gh.issues[typed]["issue_type"] = "Bug"
-        self.gh.add_issue("閉じた", state="CLOSED")
+        self.gh.add_issue("クローズした", state="CLOSED")
         self.gh.add_pr()
         listed, failure = issuetypes.list_open("o/r")
         self.assertIsNone(failure)
         self.assertEqual([(i["number"], i["issue_type"]) for i in listed["issues"]], [(untyped, None), (typed, "Bug")],
-                         "閉じた Issue と PR は含めない")
+                         "クローズした Issue と PR は含めない")
         self.assertEqual(listed["untyped"], [untyped])
 
 
@@ -301,7 +301,7 @@ class PlanApplyTest(unittest.TestCase):
     def test_other_type_and_not_open_are_errors(self):
         typed, untyped = self.gh.add_issue("別の Issue type"), self.gh.add_issue("付いていない")
         self.gh.issues[typed]["issue_type"] = "Bug"
-        closed = self.gh.add_issue("閉じた", state="CLOSED")
+        closed = self.gh.add_issue("クローズした", state="CLOSED")
         pr = self.gh.add_pr()
         path = write_plan(self.root, [(untyped, "問題"), (typed, "問題"), (closed, "問題"), (pr, "問題"), (99, "問題")])
         result = issuetypes.apply(path, "o/r", self.root)

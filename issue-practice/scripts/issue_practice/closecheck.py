@@ -1,7 +1,7 @@
-"""閉じる前の検査・共通の条件のコピーの比較・依存先が片付いたことの書き込み (計画の U3・KTD9・KTD10・R19・R20・R22・R49・R50 と #344)。
+"""クローズする前の検査・共通の条件のコピーの比較・依存先が片付いたことの書き込み (計画の U3・KTD9・KTD10・R19・R20・R22・R49・R50 と #344)。
 
 検査することと見出しの SSOT は、文書 `issue-practice/references/closing-conditions.md` の節「管理 Issue の条件」と
-「閉じ方」と、このモジュールの定数。
+「クローズの仕方」と、このモジュールの定数。
 
 関数は、結果の辞書を返す。gh が失敗したら、結果の status を gh_failed にし、gh_error に失敗した gh の結果を入れる。
 例外は送出しない。
@@ -238,15 +238,15 @@ def _check_working(result, ref, issue, meta, items, managing_ref):
 
 
 def _check_managing(result, ref, issue):
-    # 作業 Issue は、管理 Issue の sub-issue のうち、記録のコメント approval があるもの (#344)。閉じた sub-issue は、
-    # 承認の記録を読まずに作業 Issue として数える (閉じた理由は問わない)
+    # 作業 Issue は、管理 Issue の sub-issue のうち、記録のコメント approval があるもの (#344)。クローズした sub-issue は、
+    # 承認の記録を読まずに作業 Issue として数える (クローズした理由は問わない)
     for sub in _need(records.read_sub_issues(ref)):
         if sub["state"] == "OPEN" and not sub["approved"]:
             result["unplanned"].append({"number": sub["number"], "url": sub["url"], "title": sub["title"]})
             continue
         result["work_issues"].append({"number": sub["number"], "url": sub["url"], "state": sub["state"]})
         if sub["state"] != "CLOSED":
-            _unsatisfied(result, "work-issue", f"作業 Issue #{sub['number']} が閉じていない", url=sub["url"])
+            _unsatisfied(result, "work-issue", f"作業 Issue #{sub['number']} がクローズされていない", url=sub["url"])
     plan = _read_plan(result, issue["body"], "")
     if plan is None:
         return
@@ -273,7 +273,7 @@ def _check_self(result, ref, issue):
 
 
 def check(ref, role, managing_ref=None):
-    """閉じる前の検査。role は ROLES のどれか。role が working なら managing_ref (管理 Issue の参照) が要る。
+    """クローズする前の検査。role は ROLES のどれか。role が working なら managing_ref (管理 Issue の参照) が要る。
 
     返り値は {"status" (ok・unsatisfied・gh_failed), "issue", "url", "role", "managing", "satisfied", "unsatisfied"
     ({"kind", "message", "line", "url"} の配列), "evidence" (根拠の URL の配列。同じ URL は現れた順に 1 回だけ), "pr" (_pr_info の
@@ -288,7 +288,7 @@ def check(ref, role, managing_ref=None):
         result["blocking"] = open_blocking(meta)
         result["blocked_by"] = open_blocked_by(meta)
         for node in result["blocked_by"]:
-            _unsatisfied(result, "blocked-by", f"依存先の Issue (blocked by) {node['url']} が閉じていない", url=node["url"])
+            _unsatisfied(result, "blocked-by", f"依存先の Issue (blocked by) {node['url']} がクローズされていない", url=node["url"])
         items = _check_checkboxes(result, issue["body"], exclude_common=(role == "managing"))
         if role == "working":
             _check_working(result, ref, issue, meta, items, managing_ref)
@@ -309,7 +309,7 @@ def common_copies(managing_ref):
     コピーを比べる。
 
     返り値は {"status", "issue", "url", "common" (管理 Issue の共通の項目), "outdated" ({"number", "url", "expected",
-    "actual"} の配列), "up_to_date", "skipped" (閉じた作業 Issue), "unplanned" (開いている、計画に無い sub-issue
+    "actual"} の配列), "up_to_date", "skipped" (クローズした作業 Issue), "unplanned" (開いている、計画に無い sub-issue
     {"number", "url", "title"} の配列。比べない), "errors"}。
     """
     result = {"status": "ok", "issue": managing_ref["key"], "url": None, "common": [], "outdated": [], "up_to_date": [],
@@ -357,10 +357,10 @@ def _reference_patterns(closed_ref, base_repo):
 
 
 def remove_dependency(body, closed_ref, base_repo):
-    """本文の節「依存先」から、閉じた Issue (closed_ref) を指す箇条書きの項目を消す。base_repo は本文の Issue のリポジトリ。
+    """本文の節「依存先」から、クローズした Issue (closed_ref) を指す箇条書きの項目を消す。base_repo は本文の Issue のリポジトリ。
 
-    項目は、行頭の箇条書きの行と、その下の字下げした行。閉じた Issue の URL か `owner/repo#番号` を含む項目と、
-    base_repo が閉じた Issue と同じリポジトリなら `#番号` を含む項目を消す。項目が無くなったら、節ごと消す。
+    項目は、行頭の箇条書きの行と、その下の字下げした行。クローズした Issue の URL か `owner/repo#番号` を含む項目と、
+    base_repo がクローズした Issue と同じリポジトリなら `#番号` を含む項目を消す。項目が無くなったら、節ごと消す。
     返り値は {"body", "removed" (消した行の配列), "section_removed"}。節が無ければ本文を変えずに返す。
     """
     section = bodies.find_section(body, DEPENDENCIES_SECTION)
@@ -397,12 +397,12 @@ def _issue_value(closed_ref, dependent_ref):
     return closed_ref["key"]
 
 
-RESOLVED_TEXT = "依存先の Issue {url} が閉じた。"
+RESOLVED_TEXT = "依存先の Issue {url} がクローズされた。"
 REMOVED_TEXT = "この Issue の節「依存先」から、その項目を消した。"
 
 
 def dependents_plan(ref):
-    """閉じる Issue (ref) を依存先とする開いた Issue への書き込みを示す (示す)。GitHub には書き込まない。
+    """クローズする Issue (ref) を依存先とする開いた Issue への書き込みを示す (示す)。GitHub には書き込まない。
 
     返り値は {"status", "issue", "url", "state", "dependents" ({"number", "url", "sha256", "actions", "new_body"} の配列),
     "errors"}。actions は {"action": "comment", "line"} と {"action": "edit-dependencies", "removed", "section_removed"}。
@@ -436,7 +436,7 @@ def dependents_plan(ref):
 
 
 def dependents_resolve(ref):
-    """dependents_plan の書き込みを行う (実行する)。ref が閉じていなければ書かない。
+    """dependents_plan の書き込みを行う (実行する)。ref がクローズされていなければ書かない。
 
     返り値は dependents_plan の辞書に {"done" ({"number", "action", "url"} の配列)} を足したもの。gh が失敗したら、そこで
     止めて status を gh_failed にし、それまでの書き込みを done に入れる。もう一度実行すると、書いた記録と消した項目は
@@ -447,7 +447,7 @@ def dependents_resolve(ref):
     if result["status"] != "ok":
         return result
     if result["state"] != "CLOSED":
-        result["errors"].append(f"{ref['key']} が閉じていない (閉じてから実行する)")
+        result["errors"].append(f"{ref['key']} がクローズされていない (クローズしてから実行する)")
         result["status"] = "unsatisfied"
         return result
     for dependent in result["dependents"]:
@@ -465,14 +465,14 @@ def dependents_resolve(ref):
     return result
 
 
-# --- リリース Issue の閉じる前の検査 (R48) -------------------------------------------------------------------------
+# --- リリース Issue のクローズする前の検査 (R48) -------------------------------------------------------------------------
 
 # どのリリースにも共通する条件 (文書 skills/release-issue-plan/references/release-issue.md の節「項目「完了の条件」」)。
 # 1 と 4 は GitHub の状態から判定できないので、スキル release-close が利用者に確認し、記録のコメント close-check に書く
 RELEASE_COMMON = (
     "行うと決めたリリースの手順を、最後まで行った",
     "リリースに PR が要るなら、その PR がマージされた",
-    "リリースマイルストーンを設定した Issue が、すべて閉じている",
+    "リリースマイルストーンを設定した Issue が、すべてクローズされている",
     "実行の中で見つかった、このリリースでは直さない問題を、Issue に切り出した",
 )
 RELEASE_MANUAL = (RELEASE_COMMON[0], RELEASE_COMMON[3])
@@ -481,7 +481,7 @@ RELEASE_PR_FIELDS = PR_FIELDS + ",body"
 
 
 def fetch_milestone_issues(repo, number):
-    """マイルストーンを設定した Issue (PR を除く。開いたものも閉じたものも) を読む。REST の issue の配列を返す。"""
+    """マイルストーンを設定した Issue (PR を除く。開いたものもクローズしたものも) を読む。REST の issue の配列を返す。"""
     result = gh.run(["api", f"repos/{repo}/issues?milestone={number}&state=all&per_page=100", "--paginate", "--slurp"],
                     expect_json=True)
     if gh.failed(result):
@@ -493,7 +493,7 @@ def fetch_milestone_issues(repo, number):
 
 
 def release_check(ref):
-    """リリース Issue を閉じる前の検査 (R48)。読むだけ。
+    """リリース Issue をクローズする前の検査 (R48)。読むだけ。
 
     返り値は {"status", "issue", "url", "state", "satisfied", "unsatisfied" ({"kind", "message", "line", "url"} の配列。kind は
     draft・release-start・pr・pr-link・milestone-issue・checkbox のどれか), "evidence", "manual" (利用者に確認する共通の条件),
@@ -542,7 +542,7 @@ def release_check(ref):
                 if item.get("state") != "closed":
                     result["issues_open"].append({"number": item.get("number"), "url": item.get("html_url"),
                                                   "title": item.get("title")})
-                    _unsatisfied(result, "milestone-issue", f"マイルストーンの Issue #{item.get('number')} が閉じていない",
+                    _unsatisfied(result, "milestone-issue", f"マイルストーンの Issue #{item.get('number')} がクローズされていない",
                                  url=item.get("html_url"))
         for url in releaseplan.references(issue["body"])["prs"]:
             pr = refs.parse_ref(url)

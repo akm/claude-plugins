@@ -53,9 +53,9 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 | `draft-removed` | `date` | `draft` | リリース Issue の計画を承認して、題名の `[DRAFT]` を外した |
 | `current-swap` | `date` | `old` | ラベル `current` を新しいリリース計画 Issue に付け替えた。新しく作ったリリース Issue とマイルストーンは本文に書く |
 | `release-start` | なし | なし | リリースの実行を始めた |
-| `dependency-resolved` | `issue` | なし | 依存先の Issue が閉じた |
-| `close-check` | `result` | なし | 閉じる前の確認の結果。確認した項目と根拠の URL は本文に書く |
-| `abandon` | `session` | なし | 作業 Issue を閉じずに作業セッションを終えた。理由は本文に書く |
+| `dependency-resolved` | `issue` | なし | 依存先の Issue がクローズされた |
+| `close-check` | `result` | なし | クローズする前の確認の結果。確認した項目と根拠の URL は本文に書く |
+| `abandon` | `session` | なし | 作業 Issue をクローズせずに作業セッションを終えた。理由は本文に書く |
 
 ## キー
 

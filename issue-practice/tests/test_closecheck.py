@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""閉じる前の検査 (close check)・共通の条件のコピーの比較 (checkboxes common)・依存先が片付いたことの書き込み
+"""クローズする前の検査 (close check)・共通の条件のコピーの比較 (checkboxes common)・依存先が片付いたことの書き込み
 (dependents plan・dependents resolve) のテスト (計画の U3・KTD9・KTD10・R19・R20・R22・R49・R50 と #344)。
 
 偽の gh (ファイル `issue-practice/tests/fake-gh`) で、管理 Issue・作業 Issue・PR を返す。
@@ -45,7 +45,7 @@ def merge_plan_region(rows, settings=("ブランチの構成: 1", "PR をマー�
     return f"## PR マージ計画\n\n<!-- issue-practice:merge-plan -->\n\n{content}\n\n<!-- /issue-practice:merge-plan -->\n"
 
 
-def managing_body(rows, own="- [x] 作業 Issue がすべて閉じている (根拠: https://github.com/o/r/issues/10#issuecomment-1)",
+def managing_body(rows, own="- [x] 作業 Issue がすべてクローズされている (根拠: https://github.com/o/r/issues/10#issuecomment-1)",
                   settings=("ブランチの構成: 1", "PR をマージする人: 利用者"), common=COMMON, header=mergeplan.HEADER):
     return (f"## 問題\n\n本文\n\n## クローズ条件\n\n<!-- issue-practice:closing-conditions -->\n\n"
             f"### 管理 Issue (#10) 自身のクローズ条件\n\n期待する状態:\n\n{own}\n\n{common}\n\n"
@@ -130,7 +130,7 @@ class WorkingCheckTest(CloseCase):
         self.assertIn(pr_url(20), out["evidence"])
         self.assertIn("https://github.com/o/r/issues/12#issuecomment-5", out["evidence"])
         self.assertIn("https://github.com/o/r/issues/30", out["evidence"], "切り出し済みの項目は満たすとして数える")
-        self.assertEqual([b["number"] for b in out["blocking"]], [40], "閉じる Issue を依存先とする開いた Issue を返す")
+        self.assertEqual([b["number"] for b in out["blocking"]], [40], "クローズする Issue を依存先とする開いた Issue を返す")
 
     def test_evidence_has_no_duplicates(self):
         same = "https://github.com/o/r/issues/12#issuecomment-5"
@@ -154,7 +154,7 @@ class WorkingCheckTest(CloseCase):
                 self.assertEqual([(u["kind"], u["line"]) for u in out["unsatisfied"]], [("checkbox", 21)])
 
     def test_pr_not_merged(self):
-        for name, kwargs in {"マージされていない": {"pr_state": "OPEN"}, "閉じた": {"pr_state": "CLOSED"},
+        for name, kwargs in {"マージされていない": {"pr_state": "OPEN"}, "クローズした": {"pr_state": "CLOSED"},
                              "別のブランチにマージした": {"pr_base": "dev"}}.items():
             with self.subTest(name):
                 code, out, _ = self.working(**kwargs)
@@ -314,7 +314,7 @@ class ManagingCheckTest(CloseCase):
         self.assertEqual([u["kind"] for u in out["unsatisfied"]], ["blocked-by"])
 
     def test_own_condition_unchecked(self):
-        code, out, _ = self.managing(managing_body(ROWS, own="- [ ] 作業 Issue がすべて閉じている"))
+        code, out, _ = self.managing(managing_body(ROWS, own="- [ ] 作業 Issue がすべてクローズされている"))
         self.assertEqual(code, 3)
         self.assertEqual([u["kind"] for u in out["unsatisfied"]], ["checkbox"])
 
@@ -394,7 +394,7 @@ class CommonCopiesTest(CloseCase):
         self.assertEqual(code, 3, err)
         self.assertEqual([o["number"] for o in out["outdated"]], [12], "表に行の無い作業 Issue #14 も、sub-issue なので比べる")
         self.assertEqual(out["outdated"][0]["expected"][0], {"group": "expected", "text": "自動テストがあり、CI で成功する"})
-        self.assertEqual([s["number"] for s in out["skipped"]], [13], "閉じた作業 Issue は比べない")
+        self.assertEqual([s["number"] for s in out["skipped"]], [13], "クローズした作業 Issue は比べない")
         self.assertEqual([u["number"] for u in out["unplanned"]], [15], "承認の記録が無い sub-issue は比べない")
 
     def test_all_up_to_date(self):
@@ -454,7 +454,7 @@ class DependentsTest(CloseCase):
         self.setup()
         code, out, err = self.cli("dependents", "plan", "--issue", f"{REPO}#12")
         self.assertEqual(code, 0, err)
-        self.assertEqual([d["number"] for d in out["dependents"]], [40], "閉じた Issue は対象にしない")
+        self.assertEqual([d["number"] for d in out["dependents"]], [40], "クローズした Issue は対象にしない")
         actions = [a["action"] for a in out["dependents"][0]["actions"]]
         self.assertEqual(actions, ["comment", "edit-dependencies"])
         self.assertEqual(out["dependents"][0]["actions"][0]["line"], "issue-practice: dependency-resolved issue=#12")
@@ -492,7 +492,7 @@ class FixtureShapeTest(unittest.TestCase):
         merged = fixture_json("pr-view-273")
         self.assertEqual(sorted(merged), sorted(closecheck.PR_FIELDS.split(",")))
         self.assertTrue(closecheck.pr_merged(merged))
-        self.assertFalse(closecheck.pr_merged(fixture_json("pr-view-48")), "閉じたがマージされていない PR")
+        self.assertFalse(closecheck.pr_merged(fixture_json("pr-view-48")), "クローズされたがマージされていない PR")
 
     def test_blocking(self):
         data = fixture_json("sandbox-issue-view-blocking")

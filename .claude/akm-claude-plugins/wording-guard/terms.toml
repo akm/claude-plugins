@@ -324,6 +324,13 @@ reason = "array を「列」と書くと、表の列 (column) と読めてしま
 decided_in = "https://github.com/akm/claude-plugins/pull/115"
 exceptions = ["表の列", "の列挙"]
 
+[[terms]]
+pattern = "/(?:Issue|PR|マイルストーン)(?: ?#\\d+)? ?(?:を|が|は|も|、)+(?:すべて)?閉じ|閉じ(?:る|た|ている|ていない)(?:リリース|作業|管理)? ?(?:Issue|PR|マイルストーン)/"
+verdict = "avoid"
+replacements = ["クローズする", "クローズした", "クローズされている"]
+reason = "GitHub の Close の操作を指す。「クローズ条件」という語と、GitHub の日本語のドキュメントの「issue をクローズする」に合わせる"
+decided_in = "https://github.com/akm/claude-plugins/issues/368"
+
 # ---- 英語を直訳した訓読みの語 (#135) ----
 #
 # 語を選ぶ優先順は #135 の本文のとおり。識別子・正式な用語・手順書に書かれうるものはそのまま使い、

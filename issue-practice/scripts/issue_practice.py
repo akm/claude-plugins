@@ -25,8 +25,8 @@
   release apply <ファイル> --repo <owner/repo> --root <ルート>   リリース計画の計画案を GitHub に書く (実行する)
   release issue-plan <ファイル>                 リリース Issue の計画案から、行う書き込みの一覧を示す (示す)
   release issue-apply <ファイル>                リリース Issue の計画案を書き、承認なら題名の [DRAFT] を外す (実行する)
-  release close-plan --issue <リリース Issue>    リリース Issue を閉じる前の検査をし、行う書き込みを示す (示す)
-  release close --issue <リリース Issue> --notes-file <ファイル>   検査を満たせば、記録を書いてリリース Issue とマイルストーンを閉じる (実行する)
+  release close-plan --issue <リリース Issue>    リリース Issue をクローズする前の検査をし、行う書き込みを示す (示す)
+  release close --issue <リリース Issue> --notes-file <ファイル>   検査を満たせば、記録を書いてリリース Issue とマイルストーンをクローズする (実行する)
   issues plan <ファイル> --repo <owner/repo> --root <ルート>     計画案の節「作る Issue」から、行う書き込みの一覧を示す (示す)
   issues create <ファイル> --repo <owner/repo> --root <ルート> [--record-approval]   計画案の節「作る Issue」の Issue を作る (実行する)
   issue-types list --repo <owner/repo>           開いている Issue を Issue type と一緒に読む
@@ -36,9 +36,9 @@
   managing plan <ファイル> --repo <owner/repo> --root <ルート>   管理 Issue の計画案から、作業 Issue の作成と本文の書き換えを示す (示す)
   managing apply <ファイル> --repo <owner/repo> --root <ルート>  管理 Issue の計画案の作業 Issue を作り、本文を書き換える (実行する)
   merge-plan show --issue <参照>                 管理 Issue の PR マージ計画の表を読み、表から作った図と本文の図を比べる
-  close check --issue <参照> --role <種類> [--managing <管理 Issue>]   閉じる前の検査をする
-  dependents plan --issue <参照>                 閉じる Issue を依存先とする Issue への書き込みを示す (示す)
-  dependents resolve --issue <参照>              閉じた Issue を依存先とする Issue に記録を書き、節「依存先」から消す (実行する)
+  close check --issue <参照> --role <種類> [--managing <管理 Issue>]   クローズする前の検査をする
+  dependents plan --issue <参照>                 クローズする Issue を依存先とする Issue への書き込みを示す (示す)
+  dependents resolve --issue <参照>              クローズした Issue を依存先とする Issue に記録を書き、節「依存先」から消す (実行する)
   merge-plan set-pr --issue <参照> [--work <作業 Issue>] --pr <URL> --expect-sha256 <値>   表の列「PR の URL」か、管理 Issue の PR を書く
 
 終了コード:
@@ -815,14 +815,14 @@ def build_parser():
              "リリースを見直す。読むだけ。決めた形の崩れ (ラベル current の付いた計画が 3 つ以上・表の形・題名の形・\n"
              "リリースマイルストーンが無い・お互いの URL が無い・draft-removed の記録が無いのに [DRAFT] が無い) と、\n"
              "マイルストーンの無い開いた Issue (リリース計画 Issue・リリース Issue・ラベル no-release の付いた Issue を除く) と、\n"
-             "本文の節「依存先」に閉じた blocked by の Issue が残っている開いた Issue を返す",
+             "本文の節「依存先」にクローズした blocked by の Issue が残っている開いた Issue を返す",
              "  repo・target・targets  リポジトリ・--target の値・リリース対象の名前の配列\n"
              "  plans      ラベル current の付いたリリース計画 Issue {number, url, title, created_at} の配列\n"
              "  plan       表を読んだリリース計画 Issue {number, url, title} (2 つあれば後に作られたほう)。無ければ null\n"
              "  swapping   ラベル current の付いた計画が 2 つある (付け替えの途中) なら true\n"
              f"  releases   表のリリース Issue の状態 {{order, {release_state[1:]}\n"
              "  unassigned マイルストーンの無い開いた Issue {number, url, title} の配列\n"
-             "  dependencies  節「依存先」に閉じた Issue が残っている開いた Issue {number, url, title, resolved [{number, url}]}\n"
+             "  dependencies  節「依存先」にクローズした Issue が残っている開いた Issue {number, url, title, resolved [{number, url}]}\n"
              "  errors     決めた形の崩れの配列\n"
              "  gh_error   gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
              _exit_help("決めた形の崩れが無い (unassigned と dependencies はあってもよい)",
@@ -921,12 +921,12 @@ def build_parser():
         "  satisfied   検査を満たすか\n"
         "  unsatisfied 満たさない項目 {kind, message, line, url} の配列。kind は draft ([DRAFT] がある)・release-start\n"
         "              (実行を始めた記録が無い)・pr (PR がマージされていない)・pr-link (PR の本文にリリース Issue の URL が無い)・\n"
-        "              milestone-issue (マイルストーンの Issue が閉じていない)・checkbox (項目「完了の条件」) のどれか\n"
+        "              milestone-issue (マイルストーンの Issue がクローズされていない)・checkbox (項目「完了の条件」) のどれか\n"
         "  evidence    根拠の URL (マージされた PR・完了の条件のチェックの根拠) の配列\n"
         "  manual      スクリプトでは判定できず、利用者に確認する共通の条件 (1 と 4) の文の配列\n"
         "  milestone   リリースマイルストーン {number, title, url, state}\n"
         "  prs         本文の節「参照」の PR {url, state, merged, base} の配列\n"
-        "  issues_total・issues_open  マイルストーンを設定した Issue の数 (PR を除く) と、閉じていない Issue {number, url, title}\n"
+        "  issues_total・issues_open  マイルストーンを設定した Issue の数 (PR を除く) と、クローズされていない Issue {number, url, title}\n"
         "  checkboxes  項目「完了の条件」のチェックボックスの {counts, unsatisfied}\n"
         "  close_check 記録のコメント close-check result=pass の URL (無ければ null)\n"
         "  blocking    このリリース Issue を依存先とする、開いている Issue {number, url, title, state} の配列\n"
@@ -934,15 +934,15 @@ def build_parser():
         "  errors      決めた形の崩れ (題名・draft-removed の記録・マイルストーン・お互いの URL・項目「完了の条件」が無い) の配列\n"
         "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
     p = _add(g, "close-plan", cmd_release_close_plan,
-             "リリース Issue を閉じる前の検査 (どのリリースにも共通する 4 つの条件のうち、2 の PR のマージと 3 のマイルストーンの\n"
-             "Issue が閉じていること。本文の項目「完了の条件」のチェックと根拠) をし、行う書き込みを示す (示す)。書き込まない。\n"
+             "リリース Issue をクローズする前の検査 (どのリリースにも共通する 4 つの条件のうち、2 の PR のマージと 3 のマイルストーンの\n"
+             "Issue がクローズされていること。本文の項目「完了の条件」のチェックと根拠) をし、行う書き込みを示す (示す)。書き込まない。\n"
              "共通の条件の 1 と 4 は判定せず、manual で返す",
              close_output, _exit_help("検査を満たす", "満たさない項目がある・決めた形の崩れ", "gh が失敗した (検査できなかった)"))
     _add_issue_args(p)
     p = _add(g, "close", cmd_release_close,
              "close-plan と同じ検査をし、満たせば書き込む (実行する)。記録のコメント close-check result=pass (本文に確認の結果と、\n"
              "--notes-file の中身を節「会話で確認したこと」として書く) を書き、リリース Issue (completed) とリリースマイルストーンを\n"
-             "閉じる。済んだ書き込みは行わないので、片方だけ閉じた状態からやり直すと、残りだけを閉じる。--notes-file を開けない\n"
+             "クローズする。済んだ書き込みは行わないので、片方だけクローズした状態からやり直すと、残りだけをクローズする。--notes-file を開けない\n"
              "ときは、例外で終了する (終了コード 1)",
              close_output + "\n  done        行った書き込み (actions と同じ形) の配列。gh が失敗したときは、失敗する前までのもの",
              _exit_help("書き込んだ (か、書き込み済みだった)", "満たさない項目がある・決めた形の崩れ・close-check を書くのに\n"
@@ -1028,7 +1028,7 @@ def build_parser():
              "  common      管理 Issue の共通の項目 {group, text} の配列\n"
              "  outdated    コピーが古い作業 Issue {number, url, expected, actual} の配列\n"
              "  up_to_date  コピーが同じ作業 Issue {number, url} の配列\n"
-             "  skipped     閉じているので比べなかった作業 Issue {number, url} の配列\n"
+             "  skipped     クローズされているので比べなかった作業 Issue {number, url} の配列\n"
              "  unplanned   比べなかった、開いている計画に無い sub-issue (記録のコメント approval が無いもの) {number, url, title} の配列\n"
              "  errors      クローズ条件の形の誤りの配列\n"
              "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
@@ -1081,9 +1081,9 @@ def build_parser():
     p.add_argument("--repo", required=True, help="Issue type を付けるリポジトリ (owner/repo)。表の #番号 はこのリポジトリの Issue")
     p.add_argument("--root", required=True, help=ROOT_CONFIG_HELP)
 
-    g = groups.add_parser("close", help="閉じる前の検査をする").add_subparsers(dest="command", required=True)
+    g = groups.add_parser("close", help="クローズする前の検査をする").add_subparsers(dest="command", required=True)
     p = _add(g, "check", cmd_close_check,
-             "Issue を閉じる前の検査をする。読むだけ。検査することは文書 references/closing-conditions.md の節「閉じる前の検査」。\n"
+             "Issue をクローズする前の検査をする。読むだけ。検査することは文書 references/closing-conditions.md の節「クローズする前の検査」。\n"
              "--role working は作業 Issue (--managing に管理 Issue)、managing は管理 Issue、self-managing は自己管理 Issue",
              "  issue・url  Issue の参照と URL\n"
              "  role        --role の値\n"
@@ -1099,7 +1099,7 @@ def build_parser():
              "  managing_pr 管理 Issue の PR (構成 2・3 の managing のときだけ。形は pr の要素と同じ)\n"
              "  checkboxes  チェックボックスの {counts, unsatisfied}。managing では共通の条件の項目を数えない\n"
              "  work_issues 作業 Issue {number, url, state} の配列 (managing のときだけ)。管理 Issue の sub-issue のうち、\n"
-             "              記録のコメント approval がある開いたものと、閉じたもの\n"
+             "              記録のコメント approval がある開いたものと、クローズしたもの\n"
              "  unplanned   計画に無い sub-issue (記録のコメント approval が無い、開いた sub-issue) {number, url, title} の\n"
              "              配列 (managing のときだけ)。満たさない項目には数えない\n"
              "  blocking    この Issue を依存先とする、開いている Issue {number, url, title, state} の配列\n"
@@ -1108,35 +1108,35 @@ def build_parser():
              "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}",
              _exit_help("満たす", "満たさない項目がある・形の誤り", "gh が失敗した (検査できなかった)"))
     _add_issue_args(p)
-    p.add_argument("--role", required=True, choices=closecheck.ROLES, help="閉じる Issue の種類")
+    p.add_argument("--role", required=True, choices=closecheck.ROLES, help="クローズする Issue の種類")
     p.add_argument("--managing", help="管理 Issue の参照 (--role working のとき)")
 
-    g = groups.add_parser("dependents", help="閉じる Issue を依存先とする Issue に、片付いたことを書く").add_subparsers(
+    g = groups.add_parser("dependents", help="クローズする Issue を依存先とする Issue に、片付いたことを書く").add_subparsers(
         dest="command", required=True)
     dependents_output = (
-        "  issue・url・state  閉じる Issue の参照・URL・状態\n"
+        "  issue・url・state  クローズする Issue の参照・URL・状態\n"
         "  dependents  この Issue を依存先とする開いた Issue {number, url, sha256, actions} の配列。actions は\n"
         "              {action: comment, line (記録のコメントの 1 行目)} と {action: edit-dependencies, removed (消す行),\n"
         "              section_removed (節ごと消すか)}。記録が既にあり、消す項目も無ければ空\n"
         "  errors      満たさない理由の配列\n"
         "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
     p = _add(g, "plan", cmd_dependents_plan,
-             "閉じる Issue を依存先とする開いた Issue (blocking) に行う書き込みを示す (示す)。書き込まない。\n"
-             "書き込みは、記録のコメント dependency-resolved と、節「依存先」から閉じる Issue の項目を消すこと",
+             "クローズする Issue を依存先とする開いた Issue (blocking) に行う書き込みを示す (示す)。書き込まない。\n"
+             "書き込みは、記録のコメント dependency-resolved と、節「依存先」からクローズする Issue の項目を消すこと",
              dependents_output, _exit_help("示せた", "使わない", "gh が失敗した"))
     _add_issue_args(p)
     p = _add(g, "resolve", cmd_dependents_resolve,
-             "plan の書き込みを行う (実行する)。Issue が閉じていなければ書かない。もう一度実行しても、書いた記録と\n"
+             "plan の書き込みを行う (実行する)。Issue がクローズされていなければ書かない。もう一度実行しても、書いた記録と\n"
              "消した項目は書かない",
              dependents_output + "\n  done        行った書き込み {number, action, url} の配列",
-             _exit_help("書き込んだ", "Issue が閉じていない", "gh が失敗した (done までは書き込んだ)"))
+             _exit_help("書き込んだ", "Issue がクローズされていない", "gh が失敗した (done までは書き込んだ)"))
     _add_issue_args(p)
 
     g = groups.add_parser("sessions", help="記録のコメントからセッションを集める").add_subparsers(dest="command", required=True)
     p = _add(g, "active", cmd_sessions_active,
              "管理 Issue の管理セッションと、作業 Issue (管理 Issue の sub-issue のうち、記録のコメント approval があるもの) の\n"
              "動いている作業セッションを、記録のコメント session から集める。読むだけ。作業 Issue ごとに最後の session の記録を\n"
-             "使い、閉じた作業 Issue・session の記録が無い作業 Issue・そのセッションの abandon の記録がある作業 Issue を除く。\n"
+             "使い、クローズした作業 Issue・session の記録が無い作業 Issue・そのセッションの abandon の記録がある作業 Issue を除く。\n"
              "名前は記録の本文の「- 作業セッションの名前: 」の行。管理 Issue の本文に PR マージ計画が無ければ誤り",
              "  issue・url  管理 Issue の参照と URL\n"
              "  managing    管理 Issue の最後の session の記録 (role=managing) {session, previous, branch, name, record_url}。\n"
