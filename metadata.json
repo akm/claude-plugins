@@ -1,0 +1,33 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01MAS3SSBBNW0NPMMK8TPP4H0C",
+  "strategy": "manual-commit",
+  "branch": "fix/382-skill-gaps",
+  "checkpoints_count": 10,
+  "files_touched": [
+    "commit-squash/.claude-plugin/plugin.json"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "redaction": {
+    "replacements": 169,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 120,
+      "key_context": 47,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
