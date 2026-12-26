@@ -4,7 +4,7 @@
 
 架空のプロジェクトは、家計簿の Web アプリ kakeibo です。デフォルトのブランチは `main` で、`tmp/` は `.gitignore` で git に無視されています (計画案のファイルを git に入れないため)。リリースの手順は、プロジェクトの文書 `RELEASE.md` にあります (リリースの PR で `CHANGELOG.md` を更新してマージし、タグを付けて、告知する)。
 
-このシナリオは、確認用のリポジトリ [akm/issue-practice-sandbox2](https://github.com/akm/issue-practice-sandbox2) で、この順に実際に実行しました ([#270](https://github.com/akm/claude-plugins/issues/270))。Issue と PR の番号は、そのときの番号です。実行したのは、Issue の分類 ([issue-categories.md](issue-categories.md)) を足す前の版です。そのため、確認用のリポジトリの Issue には分類の Issue type が無く、本文も分類ごとのテンプレートの形ではありません。下の手順には、スキル `new-issue` が決める分類を書き添えます。題名は、実行したときのままです (#344)。
+このシナリオは、確認用のリポジトリ [akm/issue-practice-sandbox2](https://github.com/akm/issue-practice-sandbox2) で、この順に実際に実行しました ([#270](https://github.com/akm/claude-plugins/issues/270))。Issue と PR の番号は、そのときの番号です。実行したのは、Issue の分類 ([issue-categories.md](issue-categories.md)) を足す前の版です。そのため、確認用のリポジトリの Issue には分類の Issue type が無く、本文も分類ごとのテンプレートの形ではありません。下の手順には、スキル `new-issue` が決める分類を書き添えます。題名は、実行したときのままです。
 
 | シナリオ | 使うスキルの順 |
 | --- | --- |

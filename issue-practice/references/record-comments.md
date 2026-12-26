@@ -1,6 +1,6 @@
 # 記録のコメントの形
 
-記録のコメント (用語は [terms.md](terms.md)) は、スキルが Issue に書くコメントのうち、1 行目を決まった形にしたものです。Issue の本文には決めたことだけを書き、経緯 (承認・変更・報告・確認の結果) は記録のコメントに書きます (計画の R3)。1 行目で種類が分かるので、検査のスクリプトが確実に読め、人もコメントの一覧で種類を判別できます。
+記録のコメント (用語は [terms.md](terms.md)) は、スキルが Issue に書くコメントのうち、1 行目を決まった形にしたものです。Issue の本文には決めたことだけを書き、経緯 (承認・変更・報告・確認の結果) は記録のコメントに書きます。1 行目で種類が分かるので、検査のスクリプトが確実に読め、人もコメントの一覧で種類を判別できます。
 
 この文書と、モジュール `issue-practice/scripts/issue_practice/records.py` が、形の [SSOT](../../CONCEPTS.md#ssot) です。テスト (ファイル `issue-practice/tests/test_docs.py`) が、下の表の種類とキーが、モジュールの定数と一致することを確認します。
 
@@ -33,7 +33,7 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 
 - **投稿者が、`gh` の認証のログイン (`gh api user` の `login`) と同じコメントだけを読みます。** 投稿者が違うコメントは、1 行目が記録の形でも記録として読みません。公開のリポジトリでは第三者もコメントを書けるので、1 行目の形だけで受け入れると、第三者のコメントで承認や報告を装えてしまうためです。このプラグインは 1 つの GitHub アカウントで使う前提なので、ログインで絞っても、スキルが書いた記録は除かれません。ログインは大文字と小文字を区別せずに比べます。
 - 1 行目が `issue-practice:` で始まらないコメントは、記録ではないので読みません。
-- 1 行目が `issue-practice:` で始まるのに形が違うコメントは、誤りの一覧 (`invalid`) に入れ、終了コード 3 を返します。スキルは中断し、見つけたことを示して利用者に質問します (計画の R8)。
+- 1 行目が `issue-practice:` で始まるのに形が違うコメントは、誤りの一覧 (`invalid`) に入れ、終了コード 3 を返します。スキルは中断し、見つけたことを示して利用者に質問します。
 
 ## 種類
 
@@ -41,21 +41,21 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 
 | 種類 | 必須のキー | 任意のキー | 書くとき |
 | --- | --- | --- | --- |
-| `session` | `role`・`session` | `branch`・`previous` | セッションを起動した・受け持った・交代した (計画の R27〜R29 と #344)。セッションの名前は本文に書く |
-| `approval` | `draft` | なし | 利用者が計画案を承認した (R2) |
-| `plan-change` | なし | `draft` | 計画・クローズ条件・PR マージ計画を変えた・既にあるリリース対象に名前を付けた (R24・R34・R41・R46)。何を変えたか・理由・決めた人は本文に書く |
-| `report` | `type` | `pr` | 作業セッションが報告する (R30)。報告の中身は本文に書く |
+| `session` | `role`・`session` | `branch`・`previous` | セッションを起動した・受け持った・交代した。セッションの名前は本文に書く |
+| `approval` | `draft` | なし | 利用者が計画案を承認した |
+| `plan-change` | なし | `draft` | 計画・クローズ条件・PR マージ計画を変えた・既にあるリリース対象に名前を付けた。何を変えたか・理由・決めた人は本文に書く |
+| `report` | `type` | `pr` | 作業セッションが報告する。報告の中身は本文に書く |
 | `pr-name-change` | `pr` | なし | Claude Code のセッションが、PR の題名を計画に書いた PR の名前と違う名前にした (PR を作るときと、作った後に題名を変えたとき)。PR に対応する Issue (作業 Issue・自己管理 Issue・管理 Issue・リリース Issue) に書く。計画に書いた名前・実際の題名・変えた理由は本文に書く (下の節「PR の名前を変えた理由の記録」) |
 | `branch-name-change` | `pr`・`planned-branch` | なし | Claude Code のセッションが、PR のブランチの名前を、計画の表の行にある列「ブランチ」と違う名前にした。PR に対応する Issue (作業 Issue・自己管理 Issue) に書く。実際のブランチの名前と変えた理由は本文に書く (下の節「計画と異なる PR の記録」) |
 | `base-change` | `pr`・`base` | なし | Claude Code のセッションが、PR のマージ先を、計画と違うブランチにした。PR に対応する Issue (作業 Issue・自己管理 Issue・管理 Issue) に書く。計画したマージ先・変えた理由・変更が計画したマージ先に届く方法は本文に書く (下の節「計画と異なる PR の記録」) |
 | `unplanned-pr` | `pr` | なし | Claude Code のセッションが、計画の表に行の無い PR を作った。PR に対応する Issue (作業 Issue・自己管理 Issue) に書く。根拠と経緯は本文に書く (下の節「計画と異なる PR の記録」) |
 | `planned-pr-skipped` | `planned-branch` | なし | Claude Code のセッションが、計画の表の行の PR を作らないことにした。その表の行にある列「作業 Issue」の Issue (作業 Issue・自己管理 Issue) に書く。根拠と経緯は本文に書く (下の節「計画と異なる PR の記録」) |
-| `draft-removed` | `date` | `draft` | リリース Issue の計画を承認して、題名の `[DRAFT]` を外した (R44) |
-| `current-swap` | `date` | `old` | ラベル `current` を新しいリリース計画 Issue に付け替えた (R38)。新しく作ったリリース Issue とマイルストーンは本文に書く |
-| `release-start` | なし | なし | リリースの実行を始めた (R46) |
-| `dependency-resolved` | `issue` | なし | 依存先の Issue が閉じた (R50) |
-| `close-check` | `result` | なし | 閉じる前の確認の結果 (R22・R23・R48)。確認した項目と根拠の URL は本文に書く |
-| `abandon` | `session` | なし | 作業 Issue を閉じずに作業セッションを終えた (R29)。理由は本文に書く |
+| `draft-removed` | `date` | `draft` | リリース Issue の計画を承認して、題名の `[DRAFT]` を外した |
+| `current-swap` | `date` | `old` | ラベル `current` を新しいリリース計画 Issue に付け替えた。新しく作ったリリース Issue とマイルストーンは本文に書く |
+| `release-start` | なし | なし | リリースの実行を始めた |
+| `dependency-resolved` | `issue` | なし | 依存先の Issue が閉じた |
+| `close-check` | `result` | なし | 閉じる前の確認の結果。確認した項目と根拠の URL は本文に書く |
+| `abandon` | `session` | なし | 作業 Issue を閉じずに作業セッションを終えた。理由は本文に書く |
 
 ## キー
 
@@ -64,7 +64,7 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 | `role` | セッションの役割。`managing` (管理セッション)・`working` (作業セッション)・`self-managing` (自己管理 Issue を進めるセッション) のどれか |
 | `session` | セッションの ID (英数字で始まり、英数字・`_`・`.`・`-` が続く文字列) |
 | `previous` | 交代する前のセッションの ID (`session` と同じ形) |
-| `branch` | セッションが作業するブランチの名前 (英数字で始まり、英数字・`.`・`_`・`/`・`-` が続く文字列。`..` を含まない)。これから書く記録のコメント `session` には書かない。作業 Issue の PR は 0 個以上あり、ブランチは管理 Issue の PR マージ計画の表で読めるため (#344)。以前に書いた記録を読むために、スクリプトは受け付ける |
+| `branch` | セッションが作業するブランチの名前 (英数字で始まり、英数字・`.`・`_`・`/`・`-` が続く文字列。`..` を含まない)。これから書く記録のコメント `session` には書かない。作業 Issue の PR は 0 個以上あり、ブランチは管理 Issue の PR マージ計画の表で読めるため。以前に書いた記録を読むために、スクリプトは受け付ける |
 | `planned-branch` | 計画の表の行にある列「ブランチ」の値。計画と異なる PR の記録が、どの表の行のものかを表す。形は `branch` と同じ |
 | `base` | PR の実際のマージ先のブランチの名前。形は `branch` と同じ |
 | `draft` | 計画案のファイル名 (形は [draft-plan.md](draft-plan.md) の節「ファイル名」) |
@@ -84,7 +84,7 @@ issue-practice: session role=working session=local_89aab7c6-87c8-432f-97dc-4de4f
 | --- | --- |
 | `split` | `merge-plan-change` |
 
-- `split` (分けたい) は、1 つの作業 Issue の PR を分けたいときに使っていました。節「PR マージ計画」の表の 1 行が PR 1 つになったので (#344)、PR を分けることも PR マージ計画の変更の 1 つとして、`merge-plan-change` で報告します。
+- `split` (分けたい) は、1 つの作業 Issue の PR を分けたいときに使っていました。節「PR マージ計画」の表の 1 行が PR 1 つになったので、PR を分けることも PR マージ計画の変更の 1 つとして、`merge-plan-change` で報告します。
 
 ## PR の名前を変えた理由の記録
 
@@ -161,7 +161,7 @@ issue-practice: planned-pr-skipped planned-branch=<計画の表の行にある�
 
 ## 作る Issue の本文の末尾の行
 
-スキルが計画案から Issue を作るときは、Issue の本文の最後の行に、次の行を書きます (計画の KTD5)。記録のコメントと同じ形ですが、コメントではなく Issue の本文に書くもので、種類 `created-from` はこの行だけで使います。コメントの 1 行目に書いたものは、誤りとして扱います。
+スキルが計画案から Issue を作るときは、Issue の本文の最後の行に、次の行を書きます。記録のコメントと同じ形ですが、コメントではなく Issue の本文に書くもので、種類 `created-from` はこの行だけで使います。コメントの 1 行目に書いたものは、誤りとして扱います。
 
 ```text
 issue-practice: created-from draft=<計画案のファイル名> key=<計画案の中のキー>

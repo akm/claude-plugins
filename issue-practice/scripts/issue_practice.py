@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """issue-practice の検査のスクリプトの入口。サブコマンドごとにパッケージ issue_practice のモジュールの関数を実行する。
 
-出力は標準出力の JSON 1 つ。サブコマンドごとの引数・出力の JSON のキー・終了コードは、`<サブコマンド> --help` が SSOT
-(計画 docs/plans/2026-11-13-2156-feat-issue-practice-plugin-plan.md の KTD2)。スキルの SKILL.md は引数を書かずに `--help` を参照する。
+出力は標準出力の JSON 1 つ。サブコマンドごとの引数・出力の JSON のキー・終了コードは、`<サブコマンド> --help` が SSOT。
+スキルの SKILL.md は引数を書かずに `--help` を参照する。
 
 サブコマンドの一覧:
   refs parse <参照> [--repo <owner/repo>]       Issue か PR の参照を解析する
@@ -41,13 +41,16 @@
   dependents resolve --issue <参照>              閉じた Issue を依存先とする Issue に記録を書き、節「依存先」から消す (実行する)
   merge-plan set-pr --issue <参照> [--work <作業 Issue>] --pr <URL> --expect-sha256 <値>   表の列「PR の URL」か、管理 Issue の PR を書く
 
-終了コード (計画の KTD10):
+終了コード:
   0  検査して満たす (解析できた・決めた形になっている)
   3  検査して満たさない (入力や GitHub の状態が決めた形になっていない)。満たさない項目を JSON の `errors` などで返す
   4  外部のコマンド (gh・git) が失敗して検査できなかった。JSON の `gh_error` か `git_error` に理由を返す
 1 と 2 は Python 自身が使う (捕まえていない例外の 1・引数の誤りの 2)。スキルはこの 2 つをスクリプトの不具合として扱い、
 中断する。例外を捕まえて 3 や 4 にすることはしない (「検査できなかった」を「満たさない」と取り違えないため)。
 """
+
+# コメントと docstring にある R・KD・KTD・U の番号は、計画 docs/plans/2026-11-13-2156-feat-issue-practice-plugin-plan.md の番号。
+# このファイルの docstring は --help に出るので、番号を書かない (--help の決め方は計画の KTD2、終了コードは KTD10)。
 
 import argparse
 import datetime
@@ -809,10 +812,10 @@ def build_parser():
     release_state = ("{number, url, title, state, draft, running, draft_removed (記録の URL か null), release_start (記録の URL か\n"
                      "             null), milestone {number, title, url, state}, errors}")
     p = _add(g, "review", cmd_release_review,
-             "リリースを見直す。読むだけ。決めた形の崩れ (計画の R8: ラベル current の付いた計画が 3 つ以上・表の形・題名の形・\n"
+             "リリースを見直す。読むだけ。決めた形の崩れ (ラベル current の付いた計画が 3 つ以上・表の形・題名の形・\n"
              "リリースマイルストーンが無い・お互いの URL が無い・draft-removed の記録が無いのに [DRAFT] が無い) と、\n"
-             "マイルストーンの無い開いた Issue (R37。リリース計画 Issue・リリース Issue・ラベル no-release の付いた Issue を除く) と、\n"
-             "本文の節「依存先」に閉じた blocked by の Issue が残っている開いた Issue (R50) を返す",
+             "マイルストーンの無い開いた Issue (リリース計画 Issue・リリース Issue・ラベル no-release の付いた Issue を除く) と、\n"
+             "本文の節「依存先」に閉じた blocked by の Issue が残っている開いた Issue を返す",
              "  repo・target・targets  リポジトリ・--target の値・リリース対象の名前の配列\n"
              "  plans      ラベル current の付いたリリース計画 Issue {number, url, title, created_at} の配列\n"
              "  plan       表を読んだリリース計画 Issue {number, url, title} (2 つあれば後に作られたほう)。無ければ null\n"
@@ -852,7 +855,7 @@ def build_parser():
         "  issue_types  作る Issue の分類の識別子 (plan はリリース計画 Issue、release はリリース Issue) から、設定ファイルで\n"
         "               引いた {name, reason} への辞書。作る分類だけを持ち、リリース対象の追加では空。設定しないときは name が\n"
         "               null で reason が理由。create-plan と create-release の type も、この name\n"
-        "  actions      行う書き込み {step, action, ...} の配列 (済んだものは含まない)。step は計画の R38 の手順の番号\n"
+        "  actions      行う書き込み {step, action, ...} の配列 (済んだものは含まない)。step は手順の番号\n"
         "               (0 はラベルの作成、7 は取りやめたリリース)。急ぎのリリースの追加では、1 が approval の記録、2 が\n"
         "               リリース Issue とマイルストーン、3 が表の書き換え、4 が plan-change の記録。リリース対象の追加では、\n"
         "               1 が approval の記録、2 がラベルを付けることと名前を変えること、3 が plan-change の記録。action は\n"
@@ -931,8 +934,9 @@ def build_parser():
         "  errors      決めた形の崩れ (題名・draft-removed の記録・マイルストーン・お互いの URL・項目「完了の条件」が無い) の配列\n"
         "  gh_error    gh が失敗したときだけ {args, exit_code, failure, stderr_tail, json_error}")
     p = _add(g, "close-plan", cmd_release_close_plan,
-             "リリース Issue を閉じる前の検査 (計画の R48 の共通の条件のうち 2・3 と、本文の項目「完了の条件」のチェックと根拠) をし、\n"
-             "行う書き込みを示す (示す)。書き込まない。共通の条件の 1・4 は判定せず、manual で返す",
+             "リリース Issue を閉じる前の検査 (どのリリースにも共通する 4 つの条件のうち、2 の PR のマージと 3 のマイルストーンの\n"
+             "Issue が閉じていること。本文の項目「完了の条件」のチェックと根拠) をし、行う書き込みを示す (示す)。書き込まない。\n"
+             "共通の条件の 1 と 4 は判定せず、manual で返す",
              close_output, _exit_help("検査を満たす", "満たさない項目がある・決めた形の崩れ", "gh が失敗した (検査できなかった)"))
     _add_issue_args(p)
     p = _add(g, "close", cmd_release_close,
@@ -1139,7 +1143,7 @@ def build_parser():
              "              無ければ null\n"
              "  sessions    動いている作業セッション {number, url, session, previous, branch, name, record_url} の配列。\n"
              "              name は記録に名前の行が無ければ null。branch は以前に書いた記録のキー branch で、\n"
-             "              これから書く記録には無いので null (ブランチは PR マージ計画の表で読む。#344)\n"
+             "              これから書く記録には無いので null (ブランチは PR マージ計画の表で読む)\n"
              "  excluded    除いた作業 Issue {number, url, reason (closed・no-session・abandoned)} の配列\n"
              "  unplanned   計画に無い sub-issue (開いている sub-issue のうち、記録のコメント approval が無いもの)\n"
              "              {number, url, title} の配列\n"

@@ -243,7 +243,7 @@ def _plan(path, repo, root):
     for item in parsed["items"]:
         if item["milestone"] != milestone:
             result["errors"].append({"line": item["line"], "message": f"Issue {item['key']}: マイルストーン {item['milestone']!r} が、"
-                                                                       f"計画する Issue のマイルストーン {milestone!r} と違う (R49)"})
+                                                                       f"計画する Issue のマイルストーン {milestone!r} と違う"})
     numbers = {}
     if parsed["items"]:
         shown, _ = issues.plan(path, repo, root)
