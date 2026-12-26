@@ -986,6 +986,37 @@
         "label": "Skill: review-triage:review-triage-fix",
         "default_collapsed": true
       }
+    },
+    {
+      "id": "claude-skill-toolu_01FXKPJNUNYUBAobvqBkUAVN",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "review-triage:review-request"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "2e4780375c8f",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 5966,
+        "end": 5967,
+        "entry_ids": [
+          "d6c88fbb-f8af-44af-93e2-741e50429132"
+        ],
+        "tool_use_id": "toolu_01FXKPJNUNYUBAobvqBkUAVN"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_01FXKPJNUNYUBAobvqBkUAVN"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: review-triage:review-request",
+        "default_collapsed": true
+      }
     }
   ],
   "session_metrics": {
