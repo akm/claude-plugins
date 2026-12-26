@@ -44,7 +44,7 @@ Issue を閉じたら、どの種類の Issue でも次のことをする。
 
 作業 Issue がすべて閉じたら、管理 Issue を閉じる。
 
-1. **管理 Issue の PR (構成 2・3)**: 構成 2 では、draft の PR を ready にするかを利用者に質問する。構成 3 では、ここで管理 Issue の PR を作り (題名は `merge-plan show` の出力の `settings.managing_pr_name`。本文に `Closes` を書かず、管理 Issue へのリンクを書く)、違う題名にしたときは、管理 Issue に記録のコメント `pr-name-change` を書き (本文の形は [record-comments.md](../../references/record-comments.md) の節「PR の名前を変えた理由の記録」)、`issue_practice.py merge-plan set-pr --issue <管理 Issue> --pr <URL> --expect-sha256 <merge-plan show の sha256>` で書く。マージ先を「管理 Issue のブランチのマージ先」と違うブランチにしたときは、管理 Issue に記録のコメント `base-change` を書く (本文の形は [record-comments.md](../../references/record-comments.md) の節「計画と異なる PR の記録」。#344)。PR をマージする人がマージするまで待機する。
+1. **管理 Issue の PR (構成 2・3)**: 構成 2 では、draft の PR を ready にするかを利用者に質問する。構成 3 では、ここで管理 Issue の PR を作り (題名は `merge-plan show` の出力の `settings.managing_pr_name`。本文に `Closes` を書かず、管理 Issue へのリンクを書く)、違う題名にしたときは、管理 Issue に記録のコメント `pr-name-change` を書き (本文の形は [record-comments.md](../../references/record-comments.md) の節「PR の名前を変えた理由の記録」)、`issue_practice.py merge-plan set-pr --issue <管理 Issue> --pr <URL> --expect-sha256 <merge-plan show の sha256>` で書く。マージ先を「管理 Issue のブランチのマージ先」と違うブランチにしたときは、管理 Issue に記録のコメント `base-change` を書く (本文の形は [record-comments.md](../../references/record-comments.md) の節「計画と異なる PR の記録」。#344)。PR をマージする人がマージするまで待機する。PR をマージする人が管理セッションなら、スキル `managing-issue-run` の節「C. 報告を受ける」と同じく、マージの方法を示して利用者の承認を得てからマージする。
 2. **管理 Issue 自身の条件にチェックを入れる**: マーク `closing-conditions` の中の管理 Issue 自身の条件 (作業 Issue がすべて閉じている・管理 Issue の PR がマージされたなど) を確認し、`issue_practice.py checkboxes check --issue <管理 Issue> --line <行番号> --evidence <根拠の URL> --expect-sha256 <checkboxes list の sha256>` で入れる。根拠は、作業 Issue の `close-check` の記録のコメントや PR の URL。
 3. **検査する**: `issue_practice.py close check --issue <管理 Issue> --role managing` を実行する。
 4. **承認を得て閉じる**: 確認の結果 (満たした項目と根拠の URL・作業 Issue の一覧) を利用者に示し、承認を得てから `gh issue close <管理 Issue の URL> --reason completed` で閉じる (R23)。終了コードが 3 なら、満たさない項目を示して質問する。出力の `unplanned` に計画に無い sub-issue があれば、満たさない項目ではないが、利用者に示す (#344)。
@@ -62,7 +62,7 @@ Issue を閉じたら、どの種類の Issue でも次のことをする。
 
 ## このスキルがしないこと
 
-- PR をマージすること。マージする人は、管理 Issue の計画で決めた人 (スキル `managing-issue-run` の節「C. 報告を受ける」)。
+- 作業 Issue と自己管理 Issue の PR をマージすること。マージする人は、計画で決めた人 (作業 Issue はスキル `managing-issue-run` の節「C. 報告を受ける」、自己管理 Issue はスキル `working-issue` の手順 5)。
 - 満たさない項目が残っている Issue を閉じること。
 - `close check` の終了コード 4 (検査できなかった) を、満たさないものとして扱うこと。
 - 管理 Issue と自己管理 Issue を、利用者の承認の無いまま閉じること。
