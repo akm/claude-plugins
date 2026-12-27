@@ -1,0 +1,43 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01MATZXFD29FNFS6Q2JFAZS02Z",
+  "strategy": "manual-commit",
+  "branch": "fix/381-378-later-prs",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "issue-practice/references/start-instruction.md",
+    "issue-practice/skills/managing-issue-close/SKILL.md",
+    "issue-practice/skills/managing-issue-run/SKILL.md",
+    "issue-practice/skills/working-issue/SKILL.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 3551,
+    "cache_read_tokens": 287478,
+    "output_tokens": 930,
+    "api_call_count": 1
+  },
+  "redaction": {
+    "replacements": 235,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 169,
+      "key_context": 64,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
