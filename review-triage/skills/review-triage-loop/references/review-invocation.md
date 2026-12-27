@@ -72,6 +72,7 @@ sub-agent を立て、[review-request-template.md](../../review-triage/reference
 - **`model` には実効モデル (上の定義) を必ず明示して渡す。** ループが回ごとに勝手に切り替えない (SKILL.md の原則)。
 - `review_args` (無ければ既定の effort。上の定義) と実効モデルは、依頼文に**値で**書いて渡し、skill を呼んだことと実際の effort・モデルを報告させる (上の定義。値で書く理由もそこが引く SSOT にある)。
 - 出力は雛形の「出力様式」の YAML で書き出させる。**地の文で返させない。** `review-triage` の手順 1 がファイル経由で読む形である。
+- **sub-agent の結果を受けるまで、下の「起動の後に確認すること」にも、`review-triage` の呼び出しにも進まない。** デスクトップアプリでは、結果が後のターンで届くことがある。待機の仕方の SSOT は [stage-subagent.md](../../review-triage-fix/references/stage-subagent.md) の「起動の形」で、そこの「検証」は「起動の後に確認すること」と読み替える。
 
 ## `ce-code-review` の場合
 
