@@ -60,7 +60,13 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
 
 3. 必要なら、作業セッションに、判断の結果をメッセージで知らせる。メッセージは作業セッションの名前に宛てる。
 
-PR をマージする人が管理セッションのときは、PR のマージの前に `issue_practice.py close check --issue <作業 Issue> --role working --managing <管理 Issue>` で PR 以外の項目を確認する。確認した後、PR の URL・マージ先・マージの方法 (PR マージ計画の設定の項目「マージの方法」。`merge-plan show` の出力には無いので、`issue_practice.py body show --issue <管理 Issue> --region merge-plan` の出力の `region.content` から読む) を示して利用者の承認を得てから、その方法を指定して `gh pr merge` でマージする (マージコミットは `--merge`、squash は `--squash`、rebase は `--rebase`)。項目「マージの方法」が無ければ、自分で選ばずに、利用者に質問する。承認を求めたときに利用者がほかの方法を選んだら、その方法でマージする。マージした後は、スキル `managing-issue-close` で、着手できるようになった PR を作業セッションに知らせ、作業 Issue をクローズする。
+PR をマージする人が管理セッションのときは、PR のマージの前に `issue_practice.py close check --issue <作業 Issue> --role working --managing <管理 Issue>` で PR 以外の項目を確認する。終了コードが 3 でも、冒頭の表のとおりに質問せずに、満たさない項目 (`unsatisfied`) を次のように分ける。どれに当たるかは、条件の文・確認の方法・報告 (`check`) の本文から判断する。
+
+- PR がまだ無いかマージされていないこと (`kind` が `pr`): 質問しない。
+- 後の行の PR で満たす項目と、マージの後に確認する項目: 質問しない。マージの承認を求めるときに、まだ満たしていない項目として示す。
+- それ以外 (この PR で満たすはずの項目・どれに当たるか決められない項目など): 利用者に示し、どうするかを質問する。回答の無いままマージの承認に進まない。
+
+確認した後、PR の URL・マージ先・マージの方法 (PR マージ計画の設定の項目「マージの方法」。`merge-plan show` の出力には無いので、`issue_practice.py body show --issue <管理 Issue> --region merge-plan` の出力の `region.content` から読む) を示して利用者の承認を得てから、その方法を指定して `gh pr merge` でマージする (マージコミットは `--merge`、squash は `--squash`、rebase は `--rebase`)。項目「マージの方法」が無ければ、自分で選ばずに、利用者に質問する。承認を求めたときに利用者がほかの方法を選んだら、その方法でマージする。マージした後は、スキル `managing-issue-close` で、着手できるようになった PR を作業セッションに知らせ、作業 Issue をクローズする。
 
 ## D. 管理セッションを交代する
 
