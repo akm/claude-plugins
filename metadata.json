@@ -1,0 +1,41 @@
+{
+  "cli_version": "0.13.4",
+  "checkpoint_id": "01MAVK396Q1QVFVG4C9VR4NTCN",
+  "strategy": "manual-commit",
+  "branch": "fix/387-388-session-messages",
+  "checkpoints_count": 6,
+  "files_touched": [
+    "issue-practice/skills/managing-issue-close/SKILL.md",
+    "issue-practice/skills/working-issue/SKILL.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 1966,
+    "cache_read_tokens": 354590,
+    "output_tokens": 770,
+    "api_call_count": 1
+  },
+  "redaction": {
+    "replacements": 265,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 182,
+      "key_context": 81,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}
