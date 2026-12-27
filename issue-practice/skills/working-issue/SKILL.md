@@ -61,6 +61,7 @@ Issue の番号・URL は、文から読み取らず、スクリプトの出力�
    - PR の名前が無いとき (計画の表が、列が 6 つの古い形のとき) は、プロジェクトの規約に従って題名を決める。
    - 作業 Issue なら、報告 (`pr`、`pr=<PR の URL>`) を送る。管理セッションが、PR マージ計画の表に PR の URL を書く。
    - 自己管理 Issue なら、`issue_practice.py merge-plan show --issue <Issue>` の `sha256` を使って、`issue_practice.py merge-plan set-pr --issue <Issue> --work <Issue> --pr <PR の URL> --expect-sha256 <sha256>` で表に書く。計画に無い PR (表に行の無い PR) は、表に書かない。
+   - 次の行の PR を作る前にこの PR のマージを待機するときは、待機する前に、この PR で満たした項目に、節「手順」の 4 のとおりにチェックを入れる。チェックが無いと、管理セッションがマージの前の確認で、この PR で満たすはずの項目がまだ満たされていないとして、利用者に質問するため。
 
 ## 計画と異なる PR
 
