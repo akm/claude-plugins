@@ -126,7 +126,7 @@ review-rally <ループの id> (<識別子>): 依頼の後の 30 分ごとの確
 - 記録の `model` は、`rally.yaml` の `session.model` から `claude-` を除いたもの (`opus-5-5` など)。
 - 記録の `notes` に書く 1 行は、下の「`notes` の固定書式」。
 
-`review-triage` が返ったら、`rally.yaml` の `waiting.run_id` を空にする。
+`review-triage` を呼び出す前に、`rally.yaml` の `waiting.run_id` を空にする。`review-triage` が sub-agent の結果を待機する間に届いた、待機の通知やターンの終了の通知で、同じ結果をもう一度取り込まないようにするためである。
 
 ## `notes` の固定書式
 
