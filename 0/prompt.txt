@@ -1,0 +1,9 @@
+<cross-session-message from="local_1db67d86-bd94-424f-b7bd-b154e9484345" from-name="review-rally 20261227-0904-fix-383-subagent-wait のレビュー">
+review-rally 20261227-0904-fix-383-subagent-wait 20261227-0905-fix-383-subagent-wait-6-code-review-sonnet: done /Users/akima/workspace/claude-plugins/.claude/worktrees/review-rally-7c6301/tmp/review-rally/20261227-0904-fix-383-subagent-wait/review-20261227-0905-fix-383-subagent-wait-6-code-review-sonnet.yaml
+- skill: Skill ツールで code-review を実際に呼んだ (args は「high 8013cf6f..ccc964cc」)。
+- effort: high を渡した。
+- モデル: Skill ツールにモデルの引数は無いので渡していない。このセッションのモデル claude-sonnet-5-6 (sonnet) で実行した。
+- finder の 4 観点はこのセッション内で実行した。公式ドキュメントの effort の記述を確かめるためにだけ、web-fetch の sub-agent を 1 つ使った。
+- HEAD は前後とも ccc964cc8a177bce3dcc06950bd3380fd8073b8f、git status --porcelain は前後とも空。
+- 指摘は 1 件、residual は 4 件。
+</cross-session-message>
